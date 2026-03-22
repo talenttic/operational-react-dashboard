@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 import type { AppUser } from "@shared";
 
@@ -24,9 +24,13 @@ export interface AppSessionView {
 
 export class SqliteSessionStore {
   private readonly db: DatabaseSync;
+  private readonly encryptionKey: Buffer;
+  private readonly algorithm = 'aes-256-gcm';
+  private readonly rotationIntervalMs = 30 * 60 * 1000; // 30 minutes
 
   constructor(filePath: string) {
     this.db = new DatabaseSync(filePath);
+    this.encryptionKey = this.getOrCreateEncryptionKey();
     this.db.exec(`
       CREATE TABLE IF NOT EXISTS app_sessions (
         id TEXT PRIMARY KEY,
@@ -43,6 +47,47 @@ export class SqliteSessionStore {
     `);
   }
 
+  private getOrCreateEncryptionKey(): Buffer {
+    // In production, this should be stored securely (e.g., environment variable, key management service)
+    const key = process.env.SESSION_ENCRYPTION_KEY;
+    if (key) {
+      return Buffer.from(key, 'hex');
+    }
+    
+    // For development, generate a key and warn
+    const newKey = randomBytes(32);
+    // eslint-disable-next-line no-console
+    console.warn('[SessionStore] Using generated encryption key for development. Set SESSION_ENCRYPTION_KEY in production.');
+    return newKey;
+  }
+
+  private encryptUserJson(userJson: string): string {
+    const iv = randomBytes(16);
+    const cipher = createCipheriv(this.algorithm, this.encryptionKey, iv);
+    const encrypted = Buffer.concat([cipher.update(userJson, 'utf8'), cipher.final()]);
+    const authTag = cipher.getAuthTag();
+    
+    return Buffer.concat([iv, authTag, encrypted]).toString('base64');
+  }
+
+  private decryptUserJson(encryptedData: string): string {
+    try {
+      const buffer = Buffer.from(encryptedData, 'base64');
+      const iv = buffer.subarray(0, 16);
+      const authTag = buffer.subarray(16, 32);
+      const encrypted = buffer.subarray(32);
+      
+      const decipher = createDecipheriv(this.algorithm, this.encryptionKey, iv);
+      decipher.setAuthTag(authTag);
+      
+      return Buffer.concat([decipher.update(encrypted), decipher.final()]).toString('utf8');
+    } catch (error) {
+      // eslint-disable-next-line no-console
+      console.warn('[SessionStore] Failed to decrypt session data:', error);
+      throw new Error('Session decryption failed');
+    }
+  }
+
   private hashToken(token: string): string {
     return createHash("sha256").update(token, "utf8").digest("hex");
   }
@@ -55,6 +100,9 @@ export class SqliteSessionStore {
     const expiresAtIso = new Date(expiresAt).toISOString();
     const nowIso = now.toISOString();
 
+    // Encrypt user data before storing
+    const encryptedUserJson = this.encryptUserJson(JSON.stringify(user));
+
     this.db
       .prepare(
         `
@@ -66,7 +114,7 @@ export class SqliteSessionStore {
         `sess_${crypto.randomUUID()}`,
         user.id,
         tokenHash,
-        JSON.stringify(user),
+        encryptedUserJson,
         nowIso,
         expiresAtIso,
       );
@@ -99,11 +147,43 @@ export class SqliteSessionStore {
     }
 
     try {
-      const user = JSON.parse(row.user_json) as AppUser;
+      // Decrypt user data
+      const userJson = this.decryptUserJson(row.user_json);
+      const user = JSON.parse(userJson) as AppUser;
+      
+      // Check if session needs rotation
+      const createdAt = new Date(row.created_at).getTime();
+      if (Date.now() - createdAt > this.rotationIntervalMs) {
+        this.rotateSession(token, user);
+      }
+      
       return { user, expiresAt };
     } catch {
       this.revokeSession(token, "invalid_session_payload");
       return null;
+    }
+  }
+
+  private rotateSession(token: string, user: AppUser): void {
+    try {
+      const tokenHash = this.hashToken(token);
+      const newToken = crypto.randomUUID();
+      const newTokenHash = this.hashToken(newToken);
+      const encryptedUserJson = this.encryptUserJson(JSON.stringify(user));
+      
+      this.db
+        .prepare(
+          `
+            UPDATE app_sessions 
+            SET token_hash = ?, user_json = ?, created_at = ?
+            WHERE token_hash = ?
+          `,
+        )
+        .run(newTokenHash, encryptedUserJson, new Date().toISOString(), tokenHash);
+    } catch (error) {
+      // eslint-disable-next-line no-console
+      console.warn('[SessionStore] Session rotation failed:', error);
+      // Don't throw - rotation failure shouldn't break the session
     }
   }
 
@@ -175,7 +255,9 @@ export class SqliteSessionStore {
 
     return rows.flatMap((row) => {
       try {
-        const user = JSON.parse(row.user_json) as AppUser;
+        // Decrypt user data
+        const userJson = this.decryptUserJson(row.user_json);
+        const user = JSON.parse(userJson) as AppUser;
         return [
           {
             id: row.id,
@@ -210,7 +292,9 @@ export class SqliteSessionStore {
     }
 
     try {
-      const user = JSON.parse(row.user_json) as AppUser;
+      // Decrypt user data
+      const userJson = this.decryptUserJson(row.user_json);
+      const user = JSON.parse(userJson) as AppUser;
       return {
         id: row.id,
         userId: row.user_id,

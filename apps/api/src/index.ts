@@ -28,6 +28,7 @@ import {
   createBodyValidationMiddleware,
   createStructuredRequestLoggingMiddleware,
 } from "./middleware/template";
+import { InputValidator, schemas } from "./middleware/inputValidation";
 import { createHttpMetrics } from "./observability";
 import type {
   AppUser,
@@ -764,6 +765,7 @@ const serializeCsrfCookie = (token: string) => {
   const parts = [
     `${envConfig.session.csrfCookieName}=${encodeURIComponent(token)}`,
     "Path=/",
+    "HttpOnly",
     `SameSite=${sameSite[0].toUpperCase()}${sameSite.slice(1)}`,
     `Max-Age=${maxAgeSeconds}`,
   ];
@@ -771,6 +773,30 @@ const serializeCsrfCookie = (token: string) => {
     parts.push("Secure");
   }
   return parts.join("; ");
+};
+
+const generateSecureCsrfToken = (): string => {
+  // Generate a cryptographically secure CSRF token
+  const randomBytes = crypto.getRandomValues(new Uint8Array(32));
+  return Array.from(randomBytes, byte => byte.toString(16).padStart(2, '0')).join('');
+};
+
+const validateCsrfToken = (provided: string | undefined, expected: string | undefined): boolean => {
+  if (!provided || !expected) {
+    return false;
+  }
+  
+  // Constant-time comparison to prevent timing attacks
+  if (provided.length !== expected.length) {
+    return false;
+  }
+  
+  let result = 0;
+  for (let i = 0; i < provided.length; i++) {
+    result |= provided.charCodeAt(i) ^ expected.charCodeAt(i);
+  }
+  
+  return result === 0;
 };
 
 const serializeClearedSessionCookie = () => {
@@ -2571,7 +2597,7 @@ app.post("/config/admin/import", requirePermission("settings:update"), (req, res
   res.json({ ok: true, profile, config: resolveRuntimeConfig(profile) });
 });
 
-app.post("/auth/login", (req, res) => {
+app.post("/auth/login", InputValidator.createMiddleware(schemas.login), (req, res) => {
   const runtimeConfig = resolveRuntimeConfig();
   return authAdapters.direct.login?.({ req, res, runtimeConfig });
 });
@@ -2847,7 +2873,7 @@ app.get("/rbac/roles", requirePermission("rbac.roles:list"), (_req, res) => {
   res.json({ data: rbacStore.getRoles() });
 });
 
-app.post("/rbac/roles", requirePermission("rbac.roles:create"), (req: AuthedRequest, res) => {
+app.post("/rbac/roles", InputValidator.createMiddleware(schemas.createRole), requirePermission("rbac.roles:create"), (req: AuthedRequest, res) => {
   const name = String(req.body?.name ?? "").trim();
   const description = String(req.body?.description ?? "").trim();
 
