@@ -44,7 +44,13 @@ export const resolveRoleFromOidcClaims = (
   email: string,
   options: OidcRoleResolutionOptions,
 ): AppUser["role"] => {
-  if (options.adminEmails.includes(email.toLowerCase())) {
+  // Validate email format before processing
+  const normalizedEmail = email.trim().toLowerCase();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
+    return "user"; // Default to user for invalid emails
+  }
+
+  if (options.adminEmails.includes(normalizedEmail)) {
     return "admin";
   }
 
@@ -64,11 +70,17 @@ export const resolveRoleFromSamlIdentity = (
   roleHints: string[],
   options: SamlRoleResolutionOptions,
 ): AppUser["role"] => {
-  if (options.adminEmails.includes(email.toLowerCase())) {
+  // Validate email format before processing
+  const normalizedEmail = email.trim().toLowerCase();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
+    return "user"; // Default to user for invalid emails
+  }
+
+  if (options.adminEmails.includes(normalizedEmail)) {
     return "admin";
   }
 
-  const normalizedRoleHints = roleHints.map((value) => value.toLowerCase());
+  const normalizedRoleHints = roleHints.map((value) => value.trim().toLowerCase());
   if (normalizedRoleHints.some((value) => options.adminRoleValues.includes(value))) {
     return "admin";
   }

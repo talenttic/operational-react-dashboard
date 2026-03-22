@@ -30,6 +30,7 @@ import {
 } from "./middleware/template";
 import { InputValidator, schemas } from "./middleware/inputValidation";
 import { createHttpMetrics } from "./observability";
+import { createCacheMiddleware } from "./middleware/caching";
 import type {
   AppUser,
   AuthProviderKey,
@@ -648,6 +649,17 @@ const defaultAppLogSettings: AppLogSettings = {
 let appLogRuntimeSettings = appLogStore.readSettings(defaultAppLogSettings);
 const httpMetrics = createHttpMetrics({
   enabled: envConfig.observability.metricsEnabled,
+});
+
+// Create cache middleware for frequently accessed endpoints
+const configCacheMiddleware = createCacheMiddleware({
+  ttl: 60000, // 1 minute cache for config
+  condition: (req) => req.method === "GET",
+});
+
+const rbacCacheMiddleware = createCacheMiddleware({
+  ttl: 300000, // 5 minutes cache for RBAC data
+  condition: (req) => req.method === "GET" && req.path.includes("/rbac"),
 });
 const oidcPendingStates = new Map<
   string,
@@ -2461,7 +2473,7 @@ app.get("/auth/permissions", requireAuth, (req: AuthedRequest, res) => {
   res.json({ roles, permissions });
 });
 
-app.get("/config/public", (req, res) => {
+app.get("/config/public", configCacheMiddleware, (req, res) => {
   const profile = getRequestedConfigProfile(req.query.profile);
   res.json(resolveRuntimeConfig(profile));
 });
@@ -2869,7 +2881,7 @@ app.post("/auth/logout", requireAuth, (req: AuthedRequest, res) => {
   res.json({ ok: true, invalidatedSessions });
 });
 
-app.get("/rbac/roles", requirePermission("rbac.roles:list"), (_req, res) => {
+app.get("/rbac/roles", rbacCacheMiddleware, requirePermission("rbac.roles:list"), (_req, res) => {
   res.json({ data: rbacStore.getRoles() });
 });
 
@@ -2939,7 +2951,7 @@ app.delete("/rbac/roles/:id", requirePermission("rbac.roles:delete"), (req: Auth
   res.json({ ok: true });
 });
 
-app.get("/rbac/permissions", requirePermission("rbac.permissions:list"), (_req, res) => {
+app.get("/rbac/permissions", rbacCacheMiddleware, requirePermission("rbac.permissions:list"), (_req, res) => {
   res.json({ data: rbacStore.getPermissions() });
 });
 
