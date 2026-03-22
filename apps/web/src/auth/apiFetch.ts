@@ -1,0 +1,44 @@
+const CSRF_COOKIE_NAME = "enterprise_csrf";
+
+const readCookie = (name: string): string | null => {
+  if (typeof document === "undefined") {
+    return null;
+  }
+  const parts = document.cookie.split(";");
+  for (const part of parts) {
+    const [rawKey, ...rest] = part.split("=");
+    if (!rawKey || rest.length === 0) {
+      continue;
+    }
+    if (rawKey.trim() !== name) {
+      continue;
+    }
+    try {
+      return decodeURIComponent(rest.join("="));
+    } catch {
+      return null;
+    }
+  }
+  return null;
+};
+
+const isUnsafeMethod = (method: string): boolean => {
+  const normalized = method.toUpperCase();
+  return normalized === "POST" || normalized === "PUT" || normalized === "PATCH" || normalized === "DELETE";
+};
+
+export const apiFetch = (input: string | URL | Request, init: RequestInit = {}) => {
+  const method = (init.method ?? "GET").toUpperCase();
+  const headers = new Headers(init.headers);
+  if (isUnsafeMethod(method) && !headers.has("x-csrf-token")) {
+    const csrf = readCookie(CSRF_COOKIE_NAME);
+    if (csrf) {
+      headers.set("x-csrf-token", csrf);
+    }
+  }
+  return fetch(input, {
+    ...init,
+    headers,
+    credentials: "include",
+  });
+};

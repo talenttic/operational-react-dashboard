@@ -1,0 +1,96 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+      - master
+
+jobs:
+  core-guardrail:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Block direct edits to core paths
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PUSH_BEFORE_SHA: ${{ github.event.before }}
+          PUSH_AFTER_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+
+          if [ "${EVENT_NAME}" = "pull_request" ]; then
+            base_sha="${PR_BASE_SHA}"
+            head_sha="${PR_HEAD_SHA}"
+          else
+            base_sha="${PUSH_BEFORE_SHA}"
+            head_sha="${PUSH_AFTER_SHA}"
+          fi
+
+          if [ -z "${base_sha}" ] || [ "${base_sha}" = "0000000000000000000000000000000000000000" ]; then
+            base_sha="$(git rev-parse "${head_sha}^" 2>/dev/null || true)"
+          fi
+
+          if [ -z "${base_sha}" ]; then
+            echo "Unable to resolve diff base SHA; skipping core guardrail check."
+            exit 0
+          fi
+
+          changed_files="$(git diff --name-only "${base_sha}" "${head_sha}")"
+          if [ -z "${changed_files}" ]; then
+            echo "No changed files detected."
+            exit 0
+          fi
+
+          blocked_files="$(printf '%s\n' "${changed_files}" | grep -E '^apps/(api|web)/src/core/' || true)"
+          if [ -z "${blocked_files}" ]; then
+            echo "No forbidden core file edits detected."
+            exit 0
+          fi
+
+          echo "Direct edits to core paths are blocked:"
+          printf '%s\n' "${blocked_files}"
+          echo ""
+          echo "Move project-specific changes to custom paths:"
+          echo "- apps/web/src/custom/*"
+          echo "- apps/api/src/custom/*"
+          exit 1
+
+  quality:
+    needs: core-guardrail
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: API integration tests
+        run: npm run test -w @enterprise/api
+
+      - name: Web access-control tests
+        run: npm run test -w @enterprise/web

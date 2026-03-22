@@ -1,0 +1,571 @@
+# Core Plugin Implementation Checklist
+
+Goal: provide implementation-ready plugin blueprints for enterprise-grade extensions.
+
+## Design Principle: Thin Plugins
+
+- [ ] Keep plugins thin and composable: validate input, enforce RBAC, emit events, dispatch to bounded services.
+- [ ] Avoid heavy side effects directly inside plugin route handlers.
+- [ ] Put long-running logic in workflow/worker services with retries and idempotency keys.
+- [ ] Prefer event-driven communication between plugins over direct plugin-to-plugin imports.
+
+## Shared Plugin Standards (Apply to Every Plugin)
+
+- [ ] Register frontend plugin in `apps/web/src/custom/plugins/customPlugins.tsx`.
+- [ ] Register backend plugin in `apps/api/src/custom/plugins/customPlugins.ts`.
+- [ ] Define route-level permission keys (`resource:action`) in API RBAC seed list.
+- [ ] Add API middleware guards with `context.guards.permission("<key>")`.
+- [ ] Add request body validation with `context.validateBody(...)`.
+- [ ] Add activity audit events for create/update/delete/execute actions.
+- [ ] Add retention policy implications (logs, history, payloads) to docs.
+- [ ] Add integration tests for deny/allow authorization behavior.
+- [ ] Add contract tests for response payload shape.
+- [ ] Add frontend empty/loading/error states and role-aware action controls.
+
+## Priority Tiers (Start Here)
+
+### Tier 0: Operational Foundation (completed)
+- [x] Logging Center Plugin
+- [x] Data Retention & Lifecycle Plugin
+- [x] Notification Center Plugin
+
+### Tier 1: Enterprise Control Plane (implement first)
+- [ ] Incident Management Plugin
+- [ ] Approval Workflows Plugin
+- [ ] Policy Engine Plugin
+- [ ] Integration Hub Plugin
+
+### Tier 2: Governance and Scale
+- [ ] Audit & Compliance Center Plugin
+- [ ] Secrets & Credential Health Plugin
+- [ ] Tenant / Environment Management Plugin
+- [ ] Change Management Plugin
+
+### Tier 3: Advanced Automation
+- [ ] Cronjob Orchestrator Plugin
+- [ ] AI Workflow Orchestrator Plugin
+
+## Immediate Execution Plan (Next 3 Plugins)
+
+### A) Incident Management Plugin (Start Now)
+- [ ] Phase 1 API scaffold:
+  - [ ] Create plugin module + route registration (`/plugin/incidents`).
+  - [ ] Add sqlite tables: `incidents`, `incident_events`, `incident_comments`.
+  - [ ] Seed RBAC permissions: `incidents:list|create|update|assign|resolve`.
+- [ ] Phase 1 endpoints:
+  - [ ] `GET /plugin/incidents` (filters: status, severity, owner, overdue).
+  - [ ] `POST /plugin/incidents` (validate title/severity/owner/slaDueAt).
+  - [ ] `PUT /plugin/incidents/:id` (status/severity/summary updates).
+  - [ ] `POST /plugin/incidents/:id/assign`.
+  - [ ] `POST /plugin/incidents/:id/resolve`.
+- [ ] Phase 1 UI:
+  - [ ] Route `/plugins/incidents`.
+  - [ ] List + severity/status badges + overdue flag.
+  - [ ] Detail panel with timeline from `incident_events`.
+- [ ] Phase 1 tests:
+  - [ ] API allow/deny authz tests.
+  - [ ] Incident state transition validation tests.
+
+### B) Approval Workflows Plugin (Immediately After Incidents)
+- [ ] Phase 1 API scaffold + tables (`approval_requests`, `approval_steps`, `approval_actions`).
+- [ ] Implement approve/reject endpoints with strict state validation.
+- [ ] Add queue UI (`pending`, `mine`, `closed`) and approval drawer.
+- [ ] Add policy hook integration point (future link with Policy Engine).
+
+### C) Policy Engine Plugin (Third)
+- [ ] Phase 1 deterministic rules engine only (no agentic execution).
+- [ ] `POST /plugin/policies/simulate` for dry-run gate checks.
+- [ ] Bind policies to high-risk actions (config writes, deploy, dispatch).
+- [ ] Enforce `allow|warn|deny|require_approval` outcomes.
+
+---
+
+## 1) Incident Management Plugin
+
+### Scope
+- [ ] Incident CRUD with severity, status, owner, SLA due date.
+- [ ] Timeline/comments and state transitions.
+- [ ] Queue views: open, critical, overdue.
+
+### Backend
+- [ ] Mount path: `/plugin/incidents`.
+- [ ] Endpoints:
+  - [ ] `GET /plugin/incidents`
+  - [ ] `POST /plugin/incidents`
+  - [ ] `PUT /plugin/incidents/:id`
+  - [ ] `POST /plugin/incidents/:id/assign`
+  - [ ] `POST /plugin/incidents/:id/resolve`
+- [ ] DB tables: `incidents`, `incident_events`, `incident_comments`.
+
+### Permissions
+- [ ] `incidents:list`
+- [ ] `incidents:create`
+- [ ] `incidents:update`
+- [ ] `incidents:assign`
+- [ ] `incidents:resolve`
+
+### Frontend
+- [ ] Routes: `/plugins/incidents`, `/plugins/incidents/:id`.
+- [ ] Board/list view + details panel + SLA indicators.
+
+### Tests
+- [ ] API authz deny/allow by permission.
+- [ ] State transition validation tests.
+- [ ] Frontend role-based action visibility tests.
+
+---
+
+## 2) Approval Workflows Plugin
+
+### Scope
+- [ ] Approval requests for risky actions (config changes, automation runs).
+- [ ] Multi-step approvals and approval history.
+
+### Backend
+- [ ] Mount path: `/plugin/approvals`.
+- [ ] Endpoints:
+  - [ ] `GET /plugin/approvals/requests`
+  - [ ] `POST /plugin/approvals/requests`
+  - [ ] `POST /plugin/approvals/requests/:id/approve`
+  - [ ] `POST /plugin/approvals/requests/:id/reject`
+- [ ] DB tables: `approval_requests`, `approval_steps`, `approval_actions`.
+
+### Permissions
+- [ ] `approvals:list`
+- [ ] `approvals:create`
+- [ ] `approvals:approve`
+- [ ] `approvals:reject`
+
+### Frontend
+- [ ] Route: `/plugins/approvals`.
+- [ ] Queue tabs: pending/mine/closed.
+- [ ] Approval detail drawer with timeline.
+
+### Tests
+- [ ] Unauthorized approve/reject denied.
+- [ ] Valid approval chain behavior.
+- [ ] UI disables actions without permission.
+
+---
+
+## 3) Audit & Compliance Center Plugin
+
+### Scope
+- [ ] Unified audit explorer (auth/admin/rbac/plugin actions).
+- [ ] Compliance controls dashboard and export.
+
+### Backend
+- [ ] Mount path: `/plugin/compliance`.
+- [ ] Endpoints:
+  - [ ] `GET /plugin/compliance/events`
+  - [ ] `GET /plugin/compliance/controls`
+  - [ ] `POST /plugin/compliance/reports/export`
+- [ ] DB table: `compliance_reports` (metadata and generated file refs).
+
+### Permissions
+- [ ] `compliance:list`
+- [ ] `compliance:export`
+
+### Frontend
+- [ ] Route: `/plugins/compliance`.
+- [ ] Filters, saved views, export actions.
+
+### Tests
+- [ ] Export endpoint authz tests.
+- [ ] Filter contract tests.
+
+---
+
+## 4) Secrets & Credential Health Plugin
+
+### Scope
+- [ ] Track integration credential metadata (expiry/owner/rotation date).
+- [ ] Flag expiring or stale secrets.
+
+### Backend
+- [ ] Mount path: `/plugin/credentials`.
+- [ ] Endpoints:
+  - [ ] `GET /plugin/credentials/health`
+  - [ ] `POST /plugin/credentials/items`
+  - [ ] `PUT /plugin/credentials/items/:id`
+- [ ] DB table: `credential_inventory` (metadata only, no secret value).
+
+### Permissions
+- [ ] `credentials:list`
+- [ ] `credentials:update`
+
+### Frontend
+- [ ] Route: `/plugins/credentials`.
+- [ ] Risk badges (expired, expires soon, stale rotation).
+
+### Tests
+- [ ] Metadata-only storage validation.
+- [ ] Expiry calculation tests.
+
+---
+
+## 5) Notification Center Plugin
+
+### Scope
+- [x] Alert routing rules by severity/event type.
+- [x] Destination channels baseline (phase-1 webhook/default channel implementation).
+
+### Backend
+- [x] Mount path: `/plugin/notifications`.
+- [ ] Endpoints:
+  - [x] `GET /plugin/notifications/rules`
+  - [x] `POST /plugin/notifications/rules`
+  - [x] `PUT /plugin/notifications/rules/:id`
+  - [x] `POST /plugin/notifications/test`
+  - [x] `GET /plugin/notifications/deliveries`
+- [x] DB tables: `notification_rules`, `notification_channels`, `notification_deliveries`.
+
+### Permissions
+- [x] `notifications:list`
+- [x] `notifications:update`
+- [x] `notifications:test`
+
+### Frontend
+- [x] Route: `/plugins/notifications`.
+- [x] Rules builder + test-send action.
+- [x] Delivery status history table.
+
+### Tests
+- [x] Authz deny/allow tests (list/create).
+- [x] Rule update and delivery history tests.
+- [ ] Delivery retry behavior tests (phase-2 reliability enhancement).
+
+---
+
+## 6) Change Management Plugin
+
+### Scope
+- [ ] Change request lifecycle (draft, submitted, approved, deployed).
+- [ ] Maintenance windows and risk score.
+
+### Backend
+- [ ] Mount path: `/plugin/change-management`.
+- [ ] Endpoints:
+  - [ ] `GET /plugin/change-management/requests`
+  - [ ] `POST /plugin/change-management/requests`
+  - [ ] `POST /plugin/change-management/requests/:id/submit`
+  - [ ] `POST /plugin/change-management/requests/:id/deploy`
+- [ ] DB tables: `change_requests`, `change_windows`, `change_events`.
+
+### Permissions
+- [ ] `changes:list`
+- [ ] `changes:create`
+- [ ] `changes:submit`
+- [ ] `changes:deploy`
+
+### Frontend
+- [ ] Route: `/plugins/change-management`.
+- [ ] Calendar view for change windows.
+
+### Tests
+- [ ] State machine tests.
+- [ ] Deploy permission tests.
+
+---
+
+## 7) Policy Engine Plugin
+
+### Scope
+- [ ] Policy definitions for pre-action checks (allow/warn/deny/require approval).
+- [ ] Dry-run and policy simulation.
+
+### Backend
+- [ ] Mount path: `/plugin/policies`.
+- [ ] Endpoints:
+  - [ ] `GET /plugin/policies`
+  - [ ] `POST /plugin/policies`
+  - [ ] `PUT /plugin/policies/:id`
+  - [ ] `POST /plugin/policies/simulate`
+- [ ] DB tables: `policy_rules`, `policy_bindings`, `policy_evaluations`.
+
+### Permissions
+- [ ] `policies:list`
+- [ ] `policies:update`
+- [ ] `policies:simulate`
+
+### Frontend
+- [ ] Route: `/plugins/policies`.
+- [ ] Rule editor + simulation panel.
+
+### Tests
+- [ ] Deterministic policy evaluation tests.
+- [ ] Simulation contract tests.
+
+---
+
+## 8) Integration Hub Plugin
+
+### Scope
+- [ ] Connector inventory and connection status.
+- [ ] Retry/backoff and sync diagnostics.
+
+### Backend
+- [ ] Mount path: `/plugin/integrations`.
+- [ ] Endpoints:
+  - [ ] `GET /plugin/integrations/connectors`
+  - [ ] `POST /plugin/integrations/connectors`
+  - [ ] `POST /plugin/integrations/connectors/:id/test`
+  - [ ] `GET /plugin/integrations/sync-runs`
+- [ ] DB tables: `integration_connectors`, `integration_sync_runs`.
+
+### Permissions
+- [ ] `integrations:list`
+- [ ] `integrations:update`
+- [ ] `integrations:test`
+
+### Frontend
+- [ ] Route: `/plugins/integrations`.
+- [ ] Health/status table and per-connector diagnostics.
+
+### Tests
+- [ ] Connector authz tests.
+- [ ] Sync run status contract tests.
+
+---
+
+## 9) Data Retention & Lifecycle Plugin
+
+### Scope
+- [x] Central retention policies baseline for log datasets.
+- [x] Dry-run purge estimation and manual purge run.
+
+### Backend
+- [x] Mount path: `/plugin/retention`.
+- [ ] Endpoints:
+  - [x] `GET /plugin/retention/policies`
+  - [x] `PUT /plugin/retention/policies/:id`
+  - [x] `POST /plugin/retention/purge/dry-run`
+  - [x] `POST /plugin/retention/purge/run`
+  - [x] `GET /plugin/retention/jobs`
+- [x] DB tables: `retention_policies`, `retention_jobs`.
+
+### Permissions
+- [x] `retention:list`
+- [x] `retention:update`
+- [x] `retention:run`
+
+### Frontend
+- [x] Route: `/plugins/retention`.
+- [x] Policy matrix + dry-run/run controls.
+- [x] Retention job history table.
+
+### Tests
+- [x] Authz deny/allow tests (policies + dry-run).
+- [x] Purge safety tests.
+- [x] Retention boundary tests.
+
+---
+
+## 10) Tenant / Environment Management Plugin
+
+### Scope
+- [ ] Tenant/environment inventory and scoped settings.
+- [ ] Safe context switching and profile-aware operations.
+
+### Backend
+- [ ] Mount path: `/plugin/tenancy`.
+- [ ] Endpoints:
+  - [ ] `GET /plugin/tenancy/tenants`
+  - [ ] `POST /plugin/tenancy/tenants`
+  - [ ] `PUT /plugin/tenancy/tenants/:id`
+  - [ ] `GET /plugin/tenancy/environments`
+- [ ] DB tables: `tenants`, `tenant_environments`, `tenant_memberships`.
+
+### Permissions
+- [ ] `tenancy:list`
+- [ ] `tenancy:update`
+
+### Frontend
+- [ ] Route: `/plugins/tenancy`.
+- [ ] Tenant selector + scoped operations summary.
+
+### Tests
+- [ ] Cross-tenant access isolation tests.
+- [ ] Scoped query enforcement tests.
+
+---
+
+## 11) Cronjob Orchestrator Plugin
+
+### Scope
+- [ ] Central scheduler for recurring jobs (cron and interval).
+- [ ] Job registry with enable/disable, concurrency policy, retry policy, timeout.
+- [ ] Execution history and manual run trigger.
+- [ ] Dispatch jobs to plugin endpoints/events (thin-orchestrator model).
+
+### Backend
+- [ ] Mount path: `/plugin/cronjobs`.
+- [ ] Endpoints:
+  - [ ] `GET /plugin/cronjobs/jobs`
+  - [ ] `POST /plugin/cronjobs/jobs`
+  - [ ] `PUT /plugin/cronjobs/jobs/:id`
+  - [ ] `POST /plugin/cronjobs/jobs/:id/run`
+  - [ ] `GET /plugin/cronjobs/runs`
+  - [ ] `GET /plugin/cronjobs/runs/:id`
+- [ ] DB tables:
+  - [ ] `cron_jobs`
+  - [ ] `cron_runs`
+  - [ ] `cron_dispatches`
+  - [ ] `cron_lock_state` (leader lock / single-runner coordination)
+
+### Permissions
+- [ ] `cronjobs:list`
+- [ ] `cronjobs:create`
+- [ ] `cronjobs:update`
+- [ ] `cronjobs:run`
+
+### Runtime/Execution Controls
+- [ ] Validate cron expression and timezone at create/update.
+- [ ] Enforce max run timeout and retry limits.
+- [ ] Add idempotency key per scheduled fire window.
+- [ ] Prevent overlapping runs based on job concurrency policy.
+- [ ] Add dead-letter state for exhausted retries.
+- [ ] Emit activity audit events (`cron.job.updated`, `cron.run.started`, `cron.run.failed`, `cron.run.succeeded`).
+
+### Frontend
+- [ ] Routes: `/plugins/cronjobs`, `/plugins/cronjobs/runs`.
+- [ ] Job table with next run, last run, status, enabled flag.
+- [ ] Run history with error details and retry metadata.
+- [ ] Manual run action (permission-gated).
+
+### Tests
+- [ ] Authz allow/deny tests for management and run actions.
+- [ ] Scheduler correctness tests (next-fire computation + timezone handling).
+- [ ] Concurrency/idempotency tests (no duplicate side effects).
+- [ ] Retry/dead-letter behavior tests.
+
+---
+
+## 12) AI Workflow Orchestrator Plugin
+
+### Scope
+- [ ] Ingest external instructions (Trello/API/webhook trigger).
+- [ ] Execute decision flow: retrieval (RAG) + JSON rule evaluation + model assessment.
+- [ ] Produce structured decision output.
+- [ ] Dispatch action requests to internal endpoints/events (for example design decision workflows).
+
+### Backend
+- [ ] Mount path: `/plugin/ai-workflows`.
+- [ ] Endpoints:
+  - [ ] `POST /plugin/ai-workflows/triggers/trello`
+  - [ ] `POST /plugin/ai-workflows/runs`
+  - [ ] `GET /plugin/ai-workflows/runs`
+  - [ ] `GET /plugin/ai-workflows/runs/:id`
+  - [ ] `POST /plugin/ai-workflows/runs/:id/replay`
+  - [ ] `POST /plugin/ai-workflows/runs/:id/dispatch`
+- [ ] DB tables:
+  - [ ] `workflow_runs`
+  - [ ] `workflow_steps`
+  - [ ] `workflow_decisions`
+  - [ ] `workflow_dispatches`
+  - [ ] `workflow_sources` (external source metadata)
+
+### Permissions
+- [ ] `aiworkflows:list`
+- [ ] `aiworkflows:create`
+- [ ] `aiworkflows:replay`
+- [ ] `aiworkflows:dispatch`
+- [ ] `aiworkflows:update`
+
+### Runtime/Execution Controls
+- [ ] Enforce JSON schema for model outputs before decision acceptance.
+- [ ] Add idempotency key support on trigger and run creation.
+- [ ] Add retry/backoff + dead-letter handling for dispatch failures.
+- [ ] Store correlation IDs across trigger -> decision -> dispatch chain.
+- [ ] Add per-step audit events (`workflow.triggered`, `workflow.assessed`, `workflow.dispatched`, `workflow.failed`).
+
+### Agent Introduction Policy
+- [ ] Phase 1 (default): deterministic workflow engine only (rules + RAG + typed decision output).
+- [ ] Phase 2 (optional): enable agentic steps only for bounded tasks (classification/summarization/proposal generation).
+- [ ] Never allow autonomous direct side effects from agent output without explicit policy/approval gate.
+- [ ] Require strict structured output contracts (JSON schema) for all agent responses.
+- [ ] Require human approval for high-risk actions (config writes, production dispatch, destructive operations).
+- [ ] Persist full execution trace for agent runs (inputs, prompts/templates, outputs, validation result, chosen action).
+- [ ] Define kill-switch env/config to disable agentic mode at runtime.
+- [ ] Define fallback path: on agent failure/low confidence, revert to deterministic rules-only flow.
+
+### Frontend
+- [ ] Routes: `/plugins/ai-workflows`, `/plugins/ai-workflows/:id`.
+- [ ] Run timeline UI: trigger payload, retrieved context summary, rule evaluation, model output, final decision.
+- [ ] Replay + manual dispatch controls (permission-gated).
+
+### Tests
+- [ ] Authz allow/deny tests for each endpoint.
+- [ ] Idempotency tests (duplicate trigger does not duplicate side effects).
+- [ ] Decision schema validation tests.
+- [ ] Dispatch retry/dead-letter tests.
+- [ ] Contract tests for run detail payload shape.
+
+---
+
+## 13) Logging Center Plugin
+
+### Scope
+- [x] Unified operational logs across API + UI + plugin actions.
+- [x] Severity model (`debug`, `info`, `warn`, `error`) with actor, action, correlation, trace context.
+- [ ] Advanced filtering and saved views.
+
+### Backend
+- [ ] Mount path: `/plugin/logging` (or extend core `/logs` with plugin UI).
+- [ ] Endpoints:
+  - [x] `GET /logs` with filters (`level`, `source`, `status`, `method`, `path`, `actor`, `query`, `from`, `to`, `correlationId`, `traceId`, `limit`).
+  - [x] `GET /plugin/logging/exports`
+  - [x] `GET /plugin/logging/saved-views`
+  - [x] `POST /plugin/logging/saved-views`
+  - [x] `DELETE /plugin/logging/saved-views/:id`
+  - [x] `GET /plugin/logging/settings`
+  - [x] `PUT /plugin/logging/settings`
+- [ ] DB tables:
+  - [x] `app_logs`
+  - [x] `log_saved_views`
+  - [x] `log_settings`
+
+### Permissions
+- [x] `logs:list`
+- [x] `logs.settings:update`
+- [x] `logs.exports:list` (global export history)
+
+### Runtime/Execution Controls
+- [x] Structured log output with correlation + trace IDs on every request.
+- [x] Payload scrubbing/redaction for secrets/PII fields.
+- [x] Retention policy and scheduled purge for `app_logs` and `log_export_events`.
+- [ ] Optional external sink support (Loki/ELK/OpenSearch) without breaking local mode.
+
+### Frontend
+- [x] Route: `/logs` (Logging Center).
+- [x] Filter controls for level/source/status/method/path/actor/query/date range.
+- [ ] Correlation/trace drilldown view.
+- [x] Runtime logging settings controls (retention/purge/redaction).
+- [x] Retention impact preview before save.
+- [x] Saved view presets.
+- [x] Export option (CSV/JSON).
+- [x] Export history list.
+- [x] Admin/global export history list (cross-user).
+
+### Tests
+- [ ] Authz tests for logs access and settings updates.
+- [ ] Filter query correctness tests.
+- [ ] Redaction tests for sensitive payload fields.
+- [ ] Retention purge tests.
+
+---
+
+## Delivery Plan (Recommended Order)
+
+- [ ] Wave 1 (Critical): Incident Management, Approval Workflows, Policy Engine, Integration Hub.
+- [ ] Wave 2 (Operations): Notification Center, Retention Lifecycle, Compliance Center, Credential Health.
+- [ ] Wave 3 (Scale): Tenant Management, Change Management, Cronjob Orchestrator.
+- [ ] Wave 4 (Advanced): AI Workflow Orchestrator + optional agentic mode rollout.
+
+## Definition of Done Per Plugin
+
+- [ ] Backend routes implemented and documented.
+- [ ] RBAC permissions seeded + UI action guards in place.
+- [ ] Frontend pages operational with loading/error/empty states.
+- [ ] Integration + contract + authz tests passing.
+- [ ] README/docs links updated.

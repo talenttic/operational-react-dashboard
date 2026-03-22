@@ -1,0 +1,231 @@
+import { useCallback, useEffect, useState } from "react";
+import { useCan } from "@refinedev/core";
+import { API_URL } from "../../config/runtime";
+import { apiFetch } from "../../auth/apiFetch";
+import { SectionHeader, SurfaceCard } from "../../components/Infographic";
+
+interface NotificationRule {
+  id: string;
+  name: string;
+  eventType: string;
+  severity: "info" | "warn" | "error";
+  channelId: string;
+  enabled: boolean;
+  updatedAt: string;
+}
+
+interface NotificationDelivery {
+  id: string;
+  eventType: string;
+  severity: "info" | "warn" | "error";
+  status: "success" | "failed";
+  detail: string;
+  createdAt: string;
+}
+
+export const NotificationsPage = () => {
+  const { data: canList } = useCan({ resource: "notifications", action: "list" });
+  const { data: canUpdate } = useCan({ resource: "notifications", action: "update" });
+  const { data: canTest } = useCan({ resource: "notifications", action: "test" });
+  const [rules, setRules] = useState<NotificationRule[]>([]);
+  const [deliveries, setDeliveries] = useState<NotificationDelivery[]>([]);
+  const [name, setName] = useState("");
+  const [eventType, setEventType] = useState("incident.created");
+  const [severity, setSeverity] = useState<"info" | "warn" | "error">("warn");
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    setError("");
+    try {
+      const response = await apiFetch(`${API_URL}/plugin/notifications/rules`);
+      if (!response.ok) {
+        throw new Error(`Failed to load rules (${response.status})`);
+      }
+      const payload = (await response.json()) as { data?: NotificationRule[] };
+      setRules(Array.isArray(payload.data) ? payload.data : []);
+
+      const deliveriesResponse = await apiFetch(`${API_URL}/plugin/notifications/deliveries?limit=10`);
+      if (deliveriesResponse.ok) {
+        const deliveriesPayload = (await deliveriesResponse.json()) as { data?: NotificationDelivery[] };
+        setDeliveries(Array.isArray(deliveriesPayload.data) ? deliveriesPayload.data : []);
+      } else {
+        setDeliveries([]);
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Unable to load rules");
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (canList?.can) {
+      void load();
+    }
+  }, [canList?.can, load]);
+
+  const createRule = async () => {
+    setError("");
+    const response = await apiFetch(`${API_URL}/plugin/notifications/rules`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        name,
+        eventType,
+        severity,
+        channelId: "channel_default",
+        enabled: true,
+      }),
+    });
+    if (!response.ok) {
+      setError(`Failed to create rule (${response.status})`);
+      return;
+    }
+    setName("");
+    await load();
+  };
+
+  const sendTest = async () => {
+    setError("");
+    const response = await apiFetch(`${API_URL}/plugin/notifications/test`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ eventType, severity }),
+    });
+    if (!response.ok) {
+      setError(`Failed to send test (${response.status})`);
+    }
+  };
+
+  return (
+    <div className="space-y-8">
+      <SectionHeader
+        title="Notification Center"
+        subtitle="Manage alert rules and send test notifications."
+      />
+
+      {!canList?.can ? (
+        <SurfaceCard className="p-6">
+          <p className="text-sm text-red-600">Missing permission: notifications:list</p>
+        </SurfaceCard>
+      ) : null}
+
+      {canList?.can ? (
+        <>
+          <SurfaceCard className="p-6">
+            <h3 className="text-sm font-semibold uppercase tracking-wide text-ink-500 dark:text-slate-400">
+              Create Rule
+            </h3>
+            <div className="mt-3 grid grid-cols-1 gap-3 md:grid-cols-3">
+              <input
+                value={name}
+                onChange={(event) => setName(event.target.value)}
+                placeholder="Rule name"
+                className="rounded-xl border border-surface-200 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-900"
+              />
+              <input
+                value={eventType}
+                onChange={(event) => setEventType(event.target.value)}
+                placeholder="Event type"
+                className="rounded-xl border border-surface-200 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-900"
+              />
+              <select
+                value={severity}
+                onChange={(event) => setSeverity(event.target.value as "info" | "warn" | "error")}
+                className="rounded-xl border border-surface-200 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-900"
+              >
+                <option value="info">info</option>
+                <option value="warn">warn</option>
+                <option value="error">error</option>
+              </select>
+            </div>
+            <div className="mt-3 flex items-center gap-3">
+              <button
+                type="button"
+                onClick={() => void createRule()}
+                disabled={!canUpdate?.can || !name.trim()}
+                className="rounded-xl bg-brand-500 px-4 py-2 text-sm font-semibold text-white disabled:opacity-60"
+              >
+                Add Rule
+              </button>
+              <button
+                type="button"
+                onClick={() => void sendTest()}
+                disabled={!canTest?.can}
+                className="rounded-xl border border-surface-300 px-4 py-2 text-sm font-semibold text-ink-700 dark:border-slate-700 dark:text-slate-200 disabled:opacity-60"
+              >
+                Send Test
+              </button>
+              {error ? <p className="text-sm text-red-600">{error}</p> : null}
+            </div>
+          </SurfaceCard>
+
+          <SurfaceCard className="p-6">
+            <h3 className="text-sm font-semibold uppercase tracking-wide text-ink-500 dark:text-slate-400">
+              Rules
+            </h3>
+            {loading ? <p className="mt-3 text-sm text-ink-500">Loading...</p> : null}
+            {!loading ? (
+              <div className="mt-3 overflow-x-auto">
+                <table className="min-w-full text-left text-sm text-ink-800 dark:text-slate-200">
+                  <thead className="text-xs uppercase tracking-wide text-ink-500 dark:text-slate-400">
+                    <tr>
+                      <th className="px-2 py-2">Name</th>
+                      <th className="px-2 py-2">Event</th>
+                      <th className="px-2 py-2">Severity</th>
+                      <th className="px-2 py-2">Enabled</th>
+                      <th className="px-2 py-2">Updated</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {rules.map((rule) => (
+                      <tr key={rule.id} className="border-t border-surface-200 dark:border-slate-800">
+                        <td className="px-2 py-2">{rule.name}</td>
+                        <td className="px-2 py-2">{rule.eventType}</td>
+                        <td className="px-2 py-2">{rule.severity}</td>
+                        <td className="px-2 py-2">{rule.enabled ? "yes" : "no"}</td>
+                        <td className="px-2 py-2">{rule.updatedAt}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            ) : null}
+          </SurfaceCard>
+
+          <SurfaceCard className="p-6">
+            <h3 className="text-sm font-semibold uppercase tracking-wide text-ink-500 dark:text-slate-400">
+              Recent Deliveries
+            </h3>
+            <div className="mt-3 overflow-x-auto">
+              <table className="min-w-full text-left text-sm text-ink-800 dark:text-slate-200">
+                <thead className="text-xs uppercase tracking-wide text-ink-500 dark:text-slate-400">
+                  <tr>
+                    <th className="px-2 py-2">Event</th>
+                    <th className="px-2 py-2">Severity</th>
+                    <th className="px-2 py-2">Status</th>
+                    <th className="px-2 py-2">Detail</th>
+                    <th className="px-2 py-2">Created</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {deliveries.map((delivery) => (
+                    <tr key={delivery.id} className="border-t border-surface-200 dark:border-slate-800">
+                      <td className="px-2 py-2">{delivery.eventType}</td>
+                      <td className="px-2 py-2">{delivery.severity}</td>
+                      <td className="px-2 py-2">{delivery.status}</td>
+                      <td className="px-2 py-2">{delivery.detail}</td>
+                      <td className="px-2 py-2">{delivery.createdAt}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </SurfaceCard>
+        </>
+      ) : null}
+    </div>
+  );
+};

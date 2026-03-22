@@ -1,0 +1,26 @@
+{
+  "name": "refine-react-dashboard",
+  "version": "0.1.0",
+  "private": true,
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "dev": "npm run dev:all",
+    "dev:all": "npm run dev --workspaces --if-present --parallel",
+    "dev:web": "npm run dev -w @enterprise/web",
+    "dev:api": "npm run dev -w @enterprise/api",
+    "lint": "npm run lint -ws --if-present",
+    "bootstrap": "node scripts/bootstrap.mjs",
+    "seed": "npm run seed -w @enterprise/api",
+    "db:migrate": "node scripts/db-migrate.mjs",
+    "db:rollback": "node scripts/db-rollback.mjs",
+    "release:check": "node scripts/release-check.mjs",
+    "release:tag": "node scripts/release-tag.mjs",
+    "create:module": "node scripts/create-module.mjs",
+    "create:plugin": "node scripts/create-plugin.mjs",
+    "build": "npm run build -ws --if-present",
+    "typecheck": "npm run typecheck -ws --if-present"
+  }
+}
