@@ -5,6 +5,9 @@ import { ApprovalsPluginPage } from "../pages/ApprovalsPluginPage";
 import { WebhooksPage } from "../pages/WebhooksPage";
 import { NotificationsPage } from "../pages/NotificationsPage";
 import { RetentionPage } from "../pages/RetentionPage";
+import { IncidentManagementPage } from "../pages/IncidentManagementPage";
+import { ApprovalWorkflowsPage } from "../pages/ApprovalWorkflowsPage";
+import { PolicyEnginePage } from "../pages/PolicyEnginePage";
 
 const asBoolean = (value: string | boolean | undefined, fallback: boolean): boolean => {
   if (value === undefined) {
@@ -89,6 +92,39 @@ export const customPlugins: AppPluginDefinition[] = [
     route: {
       path: "/plugins/retention",
       render: () => <RetentionPage />,
+    },
+  },
+  {
+    id: "incident-management",
+    name: "Incident Management",
+    status: templateModeEnabled ? "inactive" : "active",
+    description: "Track and manage incidents with severity levels, assignments, and status tracking.",
+    resource: { name: "incidentManagement", list: "/plugins/incident-management" },
+    route: {
+      path: "/plugins/incident-management",
+      render: () => <IncidentManagementPage />,
+    },
+  },
+  {
+    id: "approval-workflows",
+    name: "Approval Workflows",
+    status: templateModeEnabled ? "inactive" : "active",
+    description: "Create and manage approval workflows with multi-step approval processes.",
+    resource: { name: "approvalWorkflows", list: "/plugins/approval-workflows" },
+    route: {
+      path: "/plugins/approval-workflows",
+      render: () => <ApprovalWorkflowsPage />,
+    },
+  },
+  {
+    id: "policy-engine",
+    name: "Policy Engine",
+    status: templateModeEnabled ? "inactive" : "active",
+    description: "Policy engine with rules, gates, and evaluation capabilities for access control.",
+    resource: { name: "policyEngine", list: "/plugins/policy-engine" },
+    route: {
+      path: "/plugins/policy-engine",
+      render: () => <PolicyEnginePage />,
     },
   },
 ];

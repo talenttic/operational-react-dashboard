@@ -17,6 +17,15 @@ System plugin management permissions:
 - Keep `plugins:update` limited to trusted admin roles.
 - Default seed behavior: `admin` has both permissions; `user` and `viewer` do not.
 
+Incident management API permissions:
+- `incidents:list`
+- `incidents:read`
+- `incidents:create`
+- `incidents:update`
+- `incidents:assign`
+- `incidents:comment`
+- Default seed behavior: `admin` includes all of the above; `user` and `viewer` do not.
+
 Quick scaffold command:
 
 ```bash

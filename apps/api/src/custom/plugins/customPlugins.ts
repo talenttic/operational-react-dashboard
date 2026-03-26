@@ -5,6 +5,9 @@ import { approvalsPluginApiPlugin } from "./approvals-plugin";
 import { webhooksApiPlugin } from "./webhooks";
 import { notificationsApiPlugin } from "./notifications";
 import { retentionApiPlugin } from "./retention";
+import { incidentManagementApiPlugin } from "./incidentManagement";
+import { approvalWorkflowsApiPlugin } from "./approvalWorkflows";
+import { policyEngineApiPlugin } from "./policyEngine";
 
 const asBoolean = (value: string | undefined, fallback: boolean): boolean => {
   if (value === undefined) {
@@ -26,4 +29,7 @@ export const customApiPlugins: ApiPluginDefinition[] = templateModeEnabled
       webhooksApiPlugin,
       notificationsApiPlugin,
       retentionApiPlugin,
+      incidentManagementApiPlugin,
+      approvalWorkflowsApiPlugin,
+      policyEngineApiPlugin,
     ];

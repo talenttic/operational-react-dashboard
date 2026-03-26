@@ -21,6 +21,14 @@
     "create:module": "node scripts/create-module.mjs",
     "create:plugin": "node scripts/create-plugin.mjs",
     "build": "npm run build -ws --if-present",
-    "typecheck": "npm run typecheck -ws --if-present"
+    "typecheck": "npm run typecheck -ws --if-present",
+    "test:e2e": "npm run test:e2e:api && npm run test:e2e:ui",
+    "test:e2e:ui": "cd e2e/ui && npm test",
+    "test:e2e:ui:headed": "cd e2e/ui && npm run test:headed",
+    "test:e2e:ui:debug": "cd e2e/ui && npm run test:debug",
+    "test:e2e:ui:report": "cd e2e/ui && npm run report",
+    "test:e2e:api": "cd e2e/api && npm test",
+    "test:e2e:api:watch": "cd e2e/api && npm run test:watch",
+    "test:e2e:api:coverage": "cd e2e/api && npm run test:coverage"
   }
 }
