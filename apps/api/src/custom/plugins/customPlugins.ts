@@ -12,6 +12,7 @@ import { queueOpsApiPlugin } from "./queueOps";
 import { integrationHubApiPlugin } from "./integrationHub";
 import { aiWorkflowsApiPlugin } from "./aiWorkflows";
 import { credentialsHealthApiPlugin } from "./credentialsHealth";
+import { complianceCenterApiPlugin } from "./complianceCenter";
 
 const asBoolean = (value: string | undefined, fallback: boolean): boolean => {
   if (value === undefined) {
@@ -40,4 +41,5 @@ export const customApiPlugins: ApiPluginDefinition[] = templateModeEnabled
       integrationHubApiPlugin,
       aiWorkflowsApiPlugin,
       credentialsHealthApiPlugin,
+      complianceCenterApiPlugin,
     ];

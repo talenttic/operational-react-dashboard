@@ -12,6 +12,7 @@ import { QueueOpsPage } from "../pages/QueueOpsPage";
 import { IntegrationHubPage } from "../pages/IntegrationHubPage";
 import { AiWorkflowOrchestratorPage } from "../pages/AiWorkflowOrchestratorPage";
 import { CredentialHealthPage } from "../pages/CredentialHealthPage";
+import { ComplianceCenterPage } from "../pages/ComplianceCenterPage";
 
 const asBoolean = (value: string | boolean | undefined, fallback: boolean): boolean => {
   if (value === undefined) {
@@ -173,6 +174,17 @@ export const customPlugins: AppPluginDefinition[] = [
     route: {
       path: "/plugins/credentials",
       render: () => <CredentialHealthPage />,
+    },
+  },
+  {
+    id: "compliance-center",
+    name: "Audit & Compliance Center",
+    status: templateModeEnabled ? "inactive" : "active",
+    description: "Unified audit explorer and controls dashboard with compliance exports.",
+    resource: { name: "compliance", list: "/plugins/compliance" },
+    route: {
+      path: "/plugins/compliance",
+      render: () => <ComplianceCenterPage />,
     },
   },
 ];
