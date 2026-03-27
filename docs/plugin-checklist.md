@@ -37,7 +37,7 @@ Goal: provide implementation-ready plugin blueprints for enterprise-grade extens
 
 ### Tier 2: Governance and Scale
 - [ ] Audit & Compliance Center Plugin
-- [ ] Secrets & Credential Health Plugin
+- [x] Secrets & Credential Health Plugin
 - [ ] Tenant / Environment Management Plugin
 - [ ] Change Management Plugin
 - [x] Queue / Workflow Ops Plugin
@@ -184,28 +184,28 @@ Goal: provide implementation-ready plugin blueprints for enterprise-grade extens
 ## 4) Secrets & Credential Health Plugin
 
 ### Scope
-- [ ] Track integration credential metadata (expiry/owner/rotation date).
-- [ ] Flag expiring or stale secrets.
+- [x] Track integration credential metadata (expiry/owner/rotation date).
+- [x] Flag expiring or stale secrets.
 
 ### Backend
-- [ ] Mount path: `/plugin/credentials`.
-- [ ] Endpoints:
-  - [ ] `GET /plugin/credentials/health`
-  - [ ] `POST /plugin/credentials/items`
-  - [ ] `PUT /plugin/credentials/items/:id`
-- [ ] DB table: `credential_inventory` (metadata only, no secret value).
+- [x] Mount path: `/plugin/credentials`.
+- [x] Endpoints:
+  - [x] `GET /plugin/credentials/health`
+  - [x] `POST /plugin/credentials/items`
+  - [x] `PUT /plugin/credentials/items/:id`
+- [x] DB table: `credential_inventory` (metadata only, no secret value).
 
 ### Permissions
-- [ ] `credentials:list`
-- [ ] `credentials:update`
+- [x] `credentials:list`
+- [x] `credentials:update`
 
 ### Frontend
-- [ ] Route: `/plugins/credentials`.
-- [ ] Risk badges (expired, expires soon, stale rotation).
+- [x] Route: `/plugins/credentials`.
+- [x] Risk badges (expired, expires soon, stale rotation).
 
 ### Tests
-- [ ] Metadata-only storage validation.
-- [ ] Expiry calculation tests.
+- [x] Metadata-only storage validation.
+- [x] Expiry calculation tests.
 
 ---
 

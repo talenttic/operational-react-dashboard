@@ -44,6 +44,13 @@ Integration hub API permissions:
 - `integrations:test`
 - Default seed behavior: `admin` includes all of the above; `user` and `viewer` do not.
 
+Secrets & credential health API permissions:
+- `credentials:list`
+- `credentials:update`
+- Default seed behavior: `admin` includes all of the above; `user` and `viewer` do not.
+- Endpoint set is mounted at `/plugin/credentials` for health summary, metadata item create, and metadata item update.
+- Storage policy: `credential_inventory` stores metadata only (owner, expiry, rotation fields, notes); no secret values are persisted.
+
 Approval workflows API permissions:
 - `approvals:list`
 - `approvals:read`
