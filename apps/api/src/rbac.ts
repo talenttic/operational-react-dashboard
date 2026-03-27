@@ -60,6 +60,8 @@ const permissionSeedKeys = [
   "integrations:list",
   "integrations:update",
   "integrations:test",
+  "credentials:list",
+  "credentials:update",
   "queues:list",
   "queues:pause",
   "queues:retry",

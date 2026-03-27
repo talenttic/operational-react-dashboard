@@ -11,6 +11,7 @@ import { PolicyEnginePage } from "../pages/PolicyEnginePage";
 import { QueueOpsPage } from "../pages/QueueOpsPage";
 import { IntegrationHubPage } from "../pages/IntegrationHubPage";
 import { AiWorkflowOrchestratorPage } from "../pages/AiWorkflowOrchestratorPage";
+import { CredentialHealthPage } from "../pages/CredentialHealthPage";
 
 const asBoolean = (value: string | boolean | undefined, fallback: boolean): boolean => {
   if (value === undefined) {
@@ -161,6 +162,17 @@ export const customPlugins: AppPluginDefinition[] = [
     route: {
       path: "/plugins/ai-workflows",
       render: () => <AiWorkflowOrchestratorPage />,
+    },
+  },
+  {
+    id: "credentials-health",
+    name: "Credentials Health",
+    status: templateModeEnabled ? "inactive" : "active",
+    description: "Inventory credential metadata and identify expiry/rotation risks.",
+    resource: { name: "credentials", list: "/plugins/credentials" },
+    route: {
+      path: "/plugins/credentials",
+      render: () => <CredentialHealthPage />,
     },
   },
 ];
