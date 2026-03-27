@@ -39,11 +39,11 @@ Goal: provide implementation-ready plugin blueprints for enterprise-grade extens
 - [x] Audit & Compliance Center Plugin
 - [x] Secrets & Credential Health Plugin
 - [ ] Tenant / Environment Management Plugin
-- [ ] Change Management Plugin
+- [x] Change Management Plugin
 - [x] Queue / Workflow Ops Plugin
 
 ### Tier 3: Advanced Automation
-- [ ] Cronjob Orchestrator Plugin
+- [x] Cronjob Orchestrator Plugin
 - [x] AI Workflow Orchestrator Plugin
 
 ## Immediate Execution Plan (Next 3 Plugins)
@@ -245,23 +245,23 @@ Goal: provide implementation-ready plugin blueprints for enterprise-grade extens
 ## 6) Change Management Plugin
 
 ### Scope
-- [ ] Change request lifecycle (draft, submitted, approved, deployed).
-- [ ] Maintenance windows and risk score.
+- [x] Change request lifecycle (draft, submitted, approved, deployed).
+- [x] Maintenance windows and risk score.
 
 ### Backend
-- [ ] Mount path: `/plugin/change-management`.
-- [ ] Endpoints:
-  - [ ] `GET /plugin/change-management/requests`
-  - [ ] `POST /plugin/change-management/requests`
-  - [ ] `POST /plugin/change-management/requests/:id/submit`
-  - [ ] `POST /plugin/change-management/requests/:id/deploy`
-- [ ] DB tables: `change_requests`, `change_windows`, `change_events`.
+- [x] Mount path: `/plugin/change-management`.
+- [x] Endpoints:
+  - [x] `GET /plugin/change-management/requests`
+  - [x] `POST /plugin/change-management/requests`
+  - [x] `POST /plugin/change-management/requests/:id/submit`
+  - [x] `POST /plugin/change-management/requests/:id/deploy`
+- [x] DB tables: `change_requests`, `change_windows`, `change_events`.
 
 ### Permissions
-- [ ] `changes:list`
-- [ ] `changes:create`
-- [ ] `changes:submit`
-- [ ] `changes:deploy`
+- [x] `changes:list`
+- [x] `changes:create`
+- [x] `changes:submit`
+- [x] `changes:deploy`
 
 ---
 
@@ -297,12 +297,12 @@ Goal: provide implementation-ready plugin blueprints for enterprise-grade extens
 - [ ] UI action availability follows RBAC permissions.
 
 ### Frontend
-- [ ] Route: `/plugins/change-management`.
-- [ ] Calendar view for change windows.
+- [x] Route: `/plugins/change-management`.
+- [x] Calendar view for change windows.
 
 ### Tests
-- [ ] State machine tests.
-- [ ] Deploy permission tests.
+- [x] State machine tests.
+- [x] Deploy permission tests.
 
 ---
 
@@ -433,51 +433,51 @@ Goal: provide implementation-ready plugin blueprints for enterprise-grade extens
 ## 11) Cronjob Orchestrator Plugin
 
 ### Scope
-- [ ] Central scheduler for recurring jobs (cron and interval).
-- [ ] Job registry with enable/disable, concurrency policy, retry policy, timeout.
-- [ ] Execution history and manual run trigger.
-- [ ] Dispatch jobs to plugin endpoints/events (thin-orchestrator model).
+- [x] Central scheduler for recurring jobs (cron and interval).
+- [x] Job registry with enable/disable, concurrency policy, retry policy, timeout.
+- [x] Execution history and manual run trigger.
+- [x] Dispatch jobs to plugin endpoints/events (thin-orchestrator model).
 
 ### Backend
-- [ ] Mount path: `/plugin/cronjobs`.
-- [ ] Endpoints:
-  - [ ] `GET /plugin/cronjobs/jobs`
-  - [ ] `POST /plugin/cronjobs/jobs`
-  - [ ] `PUT /plugin/cronjobs/jobs/:id`
-  - [ ] `POST /plugin/cronjobs/jobs/:id/run`
-  - [ ] `GET /plugin/cronjobs/runs`
-  - [ ] `GET /plugin/cronjobs/runs/:id`
-- [ ] DB tables:
-  - [ ] `cron_jobs`
-  - [ ] `cron_runs`
-  - [ ] `cron_dispatches`
-  - [ ] `cron_lock_state` (leader lock / single-runner coordination)
+- [x] Mount path: `/plugin/cronjobs`.
+- [x] Endpoints:
+  - [x] `GET /plugin/cronjobs/jobs`
+  - [x] `POST /plugin/cronjobs/jobs`
+  - [x] `PUT /plugin/cronjobs/jobs/:id`
+  - [x] `POST /plugin/cronjobs/jobs/:id/run`
+  - [x] `GET /plugin/cronjobs/runs`
+  - [x] `GET /plugin/cronjobs/runs/:id`
+- [x] DB tables:
+  - [x] `cron_jobs`
+  - [x] `cron_runs`
+  - [x] `cron_dispatches`
+  - [x] `cron_lock_state` (leader lock / single-runner coordination)
 
 ### Permissions
-- [ ] `cronjobs:list`
-- [ ] `cronjobs:create`
-- [ ] `cronjobs:update`
-- [ ] `cronjobs:run`
+- [x] `cronjobs:list`
+- [x] `cronjobs:create`
+- [x] `cronjobs:update`
+- [x] `cronjobs:run`
 
 ### Runtime/Execution Controls
-- [ ] Validate cron expression and timezone at create/update.
-- [ ] Enforce max run timeout and retry limits.
-- [ ] Add idempotency key per scheduled fire window.
-- [ ] Prevent overlapping runs based on job concurrency policy.
-- [ ] Add dead-letter state for exhausted retries.
-- [ ] Emit activity audit events (`cron.job.updated`, `cron.run.started`, `cron.run.failed`, `cron.run.succeeded`).
+- [x] Validate cron expression and timezone at create/update.
+- [x] Enforce max run timeout and retry limits.
+- [x] Add idempotency key per scheduled fire window.
+- [x] Prevent overlapping runs based on job concurrency policy.
+- [x] Add dead-letter state for exhausted retries.
+- [x] Emit activity audit events (`cron.job.updated`, `cron.run.started`, `cron.run.failed`, `cron.run.succeeded`).
 
 ### Frontend
-- [ ] Routes: `/plugins/cronjobs`, `/plugins/cronjobs/runs`.
-- [ ] Job table with next run, last run, status, enabled flag.
-- [ ] Run history with error details and retry metadata.
-- [ ] Manual run action (permission-gated).
+- [x] Routes: `/plugins/cronjobs`, `/plugins/cronjobs/runs`.
+- [x] Job table with next run, last run, status, enabled flag.
+- [x] Run history with error details and retry metadata.
+- [x] Manual run action (permission-gated).
 
 ### Tests
-- [ ] Authz allow/deny tests for management and run actions.
-- [ ] Scheduler correctness tests (next-fire computation + timezone handling).
-- [ ] Concurrency/idempotency tests (no duplicate side effects).
-- [ ] Retry/dead-letter behavior tests.
+- [x] Authz allow/deny tests for management and run actions.
+- [x] Scheduler correctness tests (next-fire computation + timezone handling).
+- [x] Concurrency/idempotency tests (no duplicate side effects).
+- [x] Retry/dead-letter behavior tests.
 
 ---
 

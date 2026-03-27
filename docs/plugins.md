@@ -58,6 +58,23 @@ Audit & compliance API permissions:
 - Endpoint set is mounted at `/plugin/compliance` for unified event exploration, controls status, and export metadata records.
 - Export persistence: `compliance_reports` stores report metadata and file references (`file_ref`) for generated compliance artifacts.
 
+Change management API permissions:
+- `changes:list`
+- `changes:create`
+- `changes:submit`
+- `changes:deploy`
+- Default seed behavior: `admin` includes all of the above; `user` and `viewer` do not.
+- Endpoint set is mounted at `/plugin/change-management` for request lifecycle (`draft -> submitted -> approved -> deployed`) and maintenance window visibility.
+
+Cronjob orchestrator API permissions:
+- `cronjobs:list`
+- `cronjobs:create`
+- `cronjobs:update`
+- `cronjobs:run`
+- Default seed behavior: `admin` includes all of the above; `user` and `viewer` do not.
+- Endpoint set is mounted at `/plugin/cronjobs` for job registry, run execution, and run history.
+- Runtime controls include cron/timezone validation, idempotency by scheduled fire window, retry/dead-letter states, and concurrency guardrails.
+
 Approval workflows API permissions:
 - `approvals:list`
 - `approvals:read`
