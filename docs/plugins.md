@@ -51,6 +51,13 @@ Secrets & credential health API permissions:
 - Endpoint set is mounted at `/plugin/credentials` for health summary, metadata item create, and metadata item update.
 - Storage policy: `credential_inventory` stores metadata only (owner, expiry, rotation fields, notes); no secret values are persisted.
 
+Audit & compliance API permissions:
+- `compliance:list`
+- `compliance:export`
+- Default seed behavior: `admin` includes all of the above; `user` and `viewer` do not.
+- Endpoint set is mounted at `/plugin/compliance` for unified event exploration, controls status, and export metadata records.
+- Export persistence: `compliance_reports` stores report metadata and file references (`file_ref`) for generated compliance artifacts.
+
 Approval workflows API permissions:
 - `approvals:list`
 - `approvals:read`

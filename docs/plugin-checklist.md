@@ -36,7 +36,7 @@ Goal: provide implementation-ready plugin blueprints for enterprise-grade extens
 - [x] Integration Hub Plugin
 
 ### Tier 2: Governance and Scale
-- [ ] Audit & Compliance Center Plugin
+- [x] Audit & Compliance Center Plugin
 - [x] Secrets & Credential Health Plugin
 - [ ] Tenant / Environment Management Plugin
 - [ ] Change Management Plugin
@@ -156,28 +156,28 @@ Goal: provide implementation-ready plugin blueprints for enterprise-grade extens
 ## 3) Audit & Compliance Center Plugin
 
 ### Scope
-- [ ] Unified audit explorer (auth/admin/rbac/plugin actions).
-- [ ] Compliance controls dashboard and export.
+- [x] Unified audit explorer (auth/admin/rbac/plugin actions).
+- [x] Compliance controls dashboard and export.
 
 ### Backend
-- [ ] Mount path: `/plugin/compliance`.
-- [ ] Endpoints:
-  - [ ] `GET /plugin/compliance/events`
-  - [ ] `GET /plugin/compliance/controls`
-  - [ ] `POST /plugin/compliance/reports/export`
-- [ ] DB table: `compliance_reports` (metadata and generated file refs).
+- [x] Mount path: `/plugin/compliance`.
+- [x] Endpoints:
+  - [x] `GET /plugin/compliance/events`
+  - [x] `GET /plugin/compliance/controls`
+  - [x] `POST /plugin/compliance/reports/export`
+- [x] DB table: `compliance_reports` (metadata and generated file refs).
 
 ### Permissions
-- [ ] `compliance:list`
-- [ ] `compliance:export`
+- [x] `compliance:list`
+- [x] `compliance:export`
 
 ### Frontend
-- [ ] Route: `/plugins/compliance`.
-- [ ] Filters, saved views, export actions.
+- [x] Route: `/plugins/compliance`.
+- [x] Filters, saved views, export actions.
 
 ### Tests
-- [ ] Export endpoint authz tests.
-- [ ] Filter contract tests.
+- [x] Export endpoint authz tests.
+- [x] Filter contract tests.
 
 ---
 
