@@ -40,6 +40,7 @@ Goal: provide implementation-ready plugin blueprints for enterprise-grade extens
 - [ ] Secrets & Credential Health Plugin
 - [ ] Tenant / Environment Management Plugin
 - [ ] Change Management Plugin
+- [ ] Queue / Workflow Ops Plugin
 
 ### Tier 3: Advanced Automation
 - [ ] Cronjob Orchestrator Plugin
@@ -257,6 +258,39 @@ Goal: provide implementation-ready plugin blueprints for enterprise-grade extens
 - [ ] `changes:create`
 - [ ] `changes:submit`
 - [ ] `changes:deploy`
+
+---
+
+## 7) Queue / Workflow Ops Plugin
+
+### Scope
+- [ ] Operational control plane for queued workflow execution.
+- [ ] Queue health, backlog visibility, and failed-job recovery actions.
+
+### Backend
+- [ ] Mount path: `/plugin/queue-ops`.
+- [ ] Endpoints:
+  - [ ] `GET /plugin/queue-ops/health`
+  - [ ] `GET /plugin/queue-ops/jobs`
+  - [ ] `POST /plugin/queue-ops/queues/:queueName/pause`
+  - [ ] `POST /plugin/queue-ops/queues/:queueName/resume`
+  - [ ] `POST /plugin/queue-ops/jobs/:id/retry`
+- [ ] DB tables: `workflow_queue_jobs`, `workflow_queue_controls`.
+
+### Permissions
+- [ ] `queues:list`
+- [ ] `queues:pause`
+- [ ] `queues:retry`
+
+### Frontend
+- [ ] Route: `/plugins/queue-ops`.
+- [ ] Queue health cards + pause/resume controls.
+- [ ] Job table with status filters and retry action for failed jobs.
+
+### Tests
+- [ ] Authz deny/allow tests for pause/retry actions.
+- [ ] Retry transitions failed job back to queued.
+- [ ] UI action availability follows RBAC permissions.
 
 ### Frontend
 - [ ] Route: `/plugins/change-management`.
