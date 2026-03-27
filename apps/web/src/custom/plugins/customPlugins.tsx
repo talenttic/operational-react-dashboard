@@ -106,9 +106,19 @@ export const customPlugins: AppPluginDefinition[] = [
     name: "Incident Management",
     status: templateModeEnabled ? "inactive" : "active",
     description: "Track and manage incidents with severity levels, assignments, and status tracking.",
-    resource: { name: "incidentManagement", list: "/plugins/incident-management" },
+    resource: { name: "incidentManagement", list: "/plugins/incidents" },
     route: {
-      path: "/plugins/incident-management",
+      path: "/plugins/incidents",
+      render: () => <IncidentManagementPage />,
+    },
+  },
+  {
+    id: "incident-management-detail",
+    name: "Incident Detail",
+    status: templateModeEnabled ? "inactive" : "active",
+    description: "Direct incident detail route alias.",
+    route: {
+      path: "/plugins/incidents/:id",
       render: () => <IncidentManagementPage />,
     },
   },

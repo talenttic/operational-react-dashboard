@@ -90,6 +90,7 @@ const permissionSeedKeys = [
   "incidents:create",
   "incidents:update",
   "incidents:assign",
+  "incidents:resolve",
   "incidents:comment",
   "rbac.roles:list",
   "rbac.roles:create",

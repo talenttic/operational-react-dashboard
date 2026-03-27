@@ -57,7 +57,7 @@ export const IncidentManagementPage = () => {
         offset: pagination.offset.toString(),
       });
 
-      const response = await apiFetch(`${API_URL}/plugin/incident-management/incidents?${params}`);
+      const response = await apiFetch(`${API_URL}/plugin/incidents/incidents?${params}`);
       if (!response.ok) {
         throw new Error(`Failed to fetch incidents (${response.status})`);
       }
@@ -73,7 +73,7 @@ export const IncidentManagementPage = () => {
 
   const fetchHealth = async () => {
     try {
-      const response = await apiFetch(`${API_URL}/plugin/incident-management/health`);
+      const response = await apiFetch(`${API_URL}/plugin/incidents/health`);
       if (!response.ok) {
         throw new Error(`Failed to fetch module health (${response.status})`);
       }
@@ -91,7 +91,7 @@ export const IncidentManagementPage = () => {
 
   const handleUpdateStatus = async (incidentId: string, status: string) => {
     try {
-      const response = await apiFetch(`${API_URL}/plugin/incident-management/incidents/${incidentId}`, {
+      const response = await apiFetch(`${API_URL}/plugin/incidents/incidents/${incidentId}`, {
         method: "PUT",
         headers: {
           "Content-Type": "application/json",
@@ -124,7 +124,7 @@ export const IncidentManagementPage = () => {
     }
 
     try {
-      const response = await apiFetch(`${API_URL}/plugin/incident-management/incidents`, {
+      const response = await apiFetch(`${API_URL}/plugin/incidents/incidents`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -169,7 +169,7 @@ export const IncidentManagementPage = () => {
           </div>
           
           <div className="text-sm text-ink-600 dark:text-slate-300">
-            Module endpoint: <code>/plugin/incident-management/health</code>
+            Module endpoint: <code>/plugin/incidents/health</code>
           </div>
         </div>
 
@@ -264,7 +264,7 @@ export const IncidentManagementPage = () => {
                     </td>
                     <td className="px-6 py-4 whitespace-nowrap text-sm font-medium space-x-2">
                       <Link
-                        to={`/plugins/incident-management/incidents/${incident.id}`}
+                        to={`/plugins/incidents/${incident.id}`}
                         className="text-brand-600 hover:text-brand-900 dark:text-brand-400 dark:hover:text-brand-300"
                       >
                         View Details

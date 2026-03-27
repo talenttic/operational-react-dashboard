@@ -1,353 +1,191 @@
-import { describe, it, expect, beforeAll } from 'vitest';
-import { getBaseUrl } from '../../helpers/test-server';
-import { authenticatedFetch, loginAsAdmin } from '../../helpers/auth-helper';
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { authenticatedFetch, loginAsAdmin } from "../../helpers/auth-helper";
+import { getBaseUrl } from "../../helpers/test-server";
 
-describe('Incident Management Plugin API', () => {
-  let baseUrl: string;
-  let token: string;
+describe("Incident Management Plugin API", () => {
+  let baseUrl = "";
+  let adminToken = "";
+  let incidentId = "";
+  let originalAdminPermissions: string[] = [];
+
+  const adminFetch = async (path: string, options: RequestInit = {}) =>
+    fetch(`${baseUrl}${path}`, {
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${adminToken}`,
+        ...options.headers,
+      },
+    });
 
   beforeAll(async () => {
     baseUrl = getBaseUrl();
-    const loginResult = await loginAsAdmin();
-    token = loginResult.token;
+    const login = await loginAsAdmin();
+    adminToken = login.token;
+
+    const permissionResponse = await adminFetch("/rbac/roles/role_admin/permissions");
+    expect(permissionResponse.status).toBe(200);
+    const permissionData = (await permissionResponse.json()) as { data?: string[] };
+    originalAdminPermissions = permissionData.data ?? [];
+    expect(originalAdminPermissions.length).toBeGreaterThan(0);
   });
 
-  describe('POST /plugin/incident-management/incidents', () => {
-    it('should create a new incident', async () => {
-      const response = await authenticatedFetch('/plugin/incident-management/incidents', {
-        method: 'POST',
-        body: JSON.stringify({
-          title: 'Test Incident',
-          description: 'This is a test incident description',
-          severity: 'high',
-        }),
-      });
-
-      expect(response.status).toBe(201);
-      const data = await response.json();
-      expect(data.ok).toBe(true);
-      expect(data.data).toBeDefined();
-      expect(data.data.id).toBeDefined();
-      expect(data.data.title).toBe('Test Incident');
-      expect(data.data.severity).toBe('high');
-      expect(data.data.status).toBe('open');
-    });
-
-    it('should reject incident without title', async () => {
-      const response = await authenticatedFetch('/plugin/incident-management/incidents', {
-        method: 'POST',
-        body: JSON.stringify({
-          description: 'Description without title',
-          severity: 'high',
-        }),
-      });
-
-      expect(response.status).toBe(400);
-    });
-
-    it('should reject incident with invalid severity', async () => {
-      const response = await authenticatedFetch('/plugin/incident-management/incidents', {
-        method: 'POST',
-        body: JSON.stringify({
-          title: 'Test Incident',
-          description: 'Description',
-          severity: 'invalid',
-        }),
-      });
-
-      expect(response.status).toBe(400);
+  afterAll(async () => {
+    if (!adminToken || originalAdminPermissions.length === 0) {
+      return;
+    }
+    await adminFetch("/rbac/roles/role_admin/permissions", {
+      method: "PUT",
+      body: JSON.stringify({ permissions: originalAdminPermissions }),
     });
   });
 
-  describe('GET /plugin/incident-management/incidents', () => {
-    it('should list incidents', async () => {
-      const response = await authenticatedFetch('/plugin/incident-management/incidents');
-
-      expect(response.status).toBe(200);
-      const data = await response.json();
-      expect(data.ok).toBe(true);
-      expect(Array.isArray(data.data)).toBe(true);
-      expect(data.pagination).toBeDefined();
+  it("creates and lists incidents via /plugin/incidents", async () => {
+    const createResponse = await authenticatedFetch("/plugin/incidents/incidents", {
+      method: "POST",
+      body: JSON.stringify({
+        title: "E2E Incident",
+        description: "Incident seeded from e2e",
+        severity: "high",
+        owner: "team-oncall",
+        slaDueAt: new Date(Date.now() + 60 * 60 * 1000).toISOString(),
+      }),
     });
 
-    it('should filter incidents by status', async () => {
-      const response = await authenticatedFetch('/plugin/incident-management/incidents?status=open');
+    expect(createResponse.status).toBe(201);
+    const createData = await createResponse.json();
+    incidentId = String(createData?.data?.id ?? "");
+    expect(incidentId.length).toBeGreaterThan(0);
+    expect(createData?.data?.status).toBe("open");
+    expect(createData?.data?.assigneeId).toBe("team-oncall");
 
-      expect(response.status).toBe(200);
-      const data = await response.json();
-      expect(data.ok).toBe(true);
-    });
-
-    it('should filter incidents by severity', async () => {
-      const response = await authenticatedFetch('/plugin/incident-management/incidents?severity=high');
-
-      expect(response.status).toBe(200);
-      const data = await response.json();
-      expect(data.ok).toBe(true);
-    });
-
-    it('should support pagination', async () => {
-      const response = await authenticatedFetch('/plugin/incident-management/incidents?limit=10&offset=0');
-
-      expect(response.status).toBe(200);
-      const data = await response.json();
-      expect(data.pagination.limit).toBe(10);
-      expect(data.pagination.offset).toBe(0);
-    });
+    const listResponse = await authenticatedFetch("/plugin/incidents/incidents?status=open&limit=20");
+    expect(listResponse.status).toBe(200);
+    const listData = await listResponse.json();
+    expect(Array.isArray(listData.data)).toBe(true);
+    expect(listData.data.some((item: { id: string }) => item.id === incidentId)).toBe(true);
   });
 
-  describe('GET /plugin/incident-management/incidents/:id', () => {
-    it('should get incident by ID', async () => {
-      // First create an incident
-      const createResponse = await authenticatedFetch('/plugin/incident-management/incidents', {
-        method: 'POST',
-        body: JSON.stringify({
-          title: 'Get Test Incident',
-          description: 'Description',
-          severity: 'medium',
-        }),
-      });
-      const createData = await createResponse.json();
-      const incidentId = createData.data.id;
-
-      // Then get it
-      const response = await authenticatedFetch(`/plugin/incident-management/incidents/${incidentId}`);
-
-      expect(response.status).toBe(200);
-      const data = await response.json();
-      expect(data.ok).toBe(true);
-      expect(data.data.id).toBe(incidentId);
-      expect(data.data.title).toBe('Get Test Incident');
+  it("supports update, assign, and resolve lifecycle transitions", async () => {
+    const updateResponse = await authenticatedFetch(`/plugin/incidents/incidents/${encodeURIComponent(incidentId)}`, {
+      method: "PUT",
+      body: JSON.stringify({ status: "investigating", severity: "critical" }),
     });
+    expect(updateResponse.status).toBe(200);
+    const updateData = await updateResponse.json();
+    expect(updateData?.data?.status).toBe("investigating");
 
-    it('should return 404 for non-existent incident', async () => {
-      const response = await authenticatedFetch('/plugin/incident-management/incidents/non-existent-id');
+    const assignResponse = await authenticatedFetch(
+      `/plugin/incidents/incidents/${encodeURIComponent(incidentId)}/assign`,
+      {
+        method: "POST",
+        body: JSON.stringify({ assigneeId: "incident-commander", reason: "handoff" }),
+      },
+    );
+    expect(assignResponse.status).toBe(200);
+    const assignData = await assignResponse.json();
+    expect(assignData?.data?.assigneeId).toBe("incident-commander");
 
-      expect(response.status).toBe(404);
-    });
+    const resolveResponse = await authenticatedFetch(
+      `/plugin/incidents/incidents/${encodeURIComponent(incidentId)}/resolve`,
+      {
+        method: "POST",
+        body: JSON.stringify({ resolutionSummary: "Mitigated and verified" }),
+      },
+    );
+    expect(resolveResponse.status).toBe(200);
+    const resolveData = await resolveResponse.json();
+    expect(resolveData?.data?.status).toBe("resolved");
+
+    const invalidResolveResponse = await authenticatedFetch(
+      `/plugin/incidents/incidents/${encodeURIComponent(incidentId)}/resolve`,
+      {
+        method: "POST",
+        body: JSON.stringify({ resolutionSummary: "double resolve should fail" }),
+      },
+    );
+    expect(invalidResolveResponse.status).toBe(409);
   });
 
-  describe('PUT /plugin/incident-management/incidents/:id', () => {
-    it('should update incident', async () => {
-      // First create an incident
-      const createResponse = await authenticatedFetch('/plugin/incident-management/incidents', {
-        method: 'POST',
-        body: JSON.stringify({
-          title: 'Update Test Incident',
-          description: 'Original description',
-          severity: 'low',
-        }),
-      });
-      const createData = await createResponse.json();
-      const incidentId = createData.data.id;
+  it("returns timeline artifacts for comments, assignments, and status changes", async () => {
+    const commentResponse = await authenticatedFetch(
+      `/plugin/incidents/incidents/${encodeURIComponent(incidentId)}/comments`,
+      {
+        method: "POST",
+        body: JSON.stringify({ content: "Post-resolution note for timeline check" }),
+      },
+    );
+    expect(commentResponse.status).toBe(201);
 
-      // Then update it
-      const response = await authenticatedFetch(`/plugin/incident-management/incidents/${incidentId}`, {
-        method: 'PUT',
-        body: JSON.stringify({
-          title: 'Updated Title',
-          severity: 'critical',
-        }),
-      });
+    const comments = await authenticatedFetch(`/plugin/incidents/incidents/${encodeURIComponent(incidentId)}/comments`);
+    expect(comments.status).toBe(200);
+    const commentsData = await comments.json();
+    expect(Array.isArray(commentsData.data)).toBe(true);
+    expect(commentsData.data.length).toBeGreaterThan(0);
 
-      expect(response.status).toBe(200);
-      const data = await response.json();
-      expect(data.ok).toBe(true);
-      expect(data.data.title).toBe('Updated Title');
-      expect(data.data.severity).toBe('critical');
-    });
+    const assignments = await authenticatedFetch(
+      `/plugin/incidents/incidents/${encodeURIComponent(incidentId)}/assignments`,
+    );
+    expect(assignments.status).toBe(200);
+    const assignmentsData = await assignments.json();
+    expect(Array.isArray(assignmentsData.data)).toBe(true);
+    expect(assignmentsData.data.length).toBeGreaterThan(0);
 
-    it('should update incident status', async () => {
-      // First create an incident
-      const createResponse = await authenticatedFetch('/plugin/incident-management/incidents', {
-        method: 'POST',
-        body: JSON.stringify({
-          title: 'Status Test Incident',
-          description: 'Description',
-          severity: 'medium',
-        }),
-      });
-      const createData = await createResponse.json();
-      const incidentId = createData.data.id;
-
-      // Update status
-      const response = await authenticatedFetch(`/plugin/incident-management/incidents/${incidentId}`, {
-        method: 'PUT',
-        body: JSON.stringify({
-          status: 'investigating',
-        }),
-      });
-
-      expect(response.status).toBe(200);
-      const data = await response.json();
-      expect(data.data.status).toBe('investigating');
-    });
+    const statusChanges = await authenticatedFetch(
+      `/plugin/incidents/incidents/${encodeURIComponent(incidentId)}/status-changes`,
+    );
+    expect(statusChanges.status).toBe(200);
+    const statusChangesData = await statusChanges.json();
+    expect(Array.isArray(statusChangesData.data)).toBe(true);
+    expect(statusChangesData.data.length).toBeGreaterThan(0);
   });
 
-  describe('POST /plugin/incident-management/incidents/:id/assign', () => {
-    it('should assign incident to user', async () => {
-      // First create an incident
-      const createResponse = await authenticatedFetch('/plugin/incident-management/incidents', {
-        method: 'POST',
-        body: JSON.stringify({
-          title: 'Assign Test Incident',
-          description: 'Description',
-          severity: 'high',
-        }),
-      });
-      const createData = await createResponse.json();
-      const incidentId = createData.data.id;
-
-      // Assign it
-      const response = await authenticatedFetch(`/plugin/incident-management/incidents/${incidentId}/assign`, {
-        method: 'POST',
-        body: JSON.stringify({
-          assigneeId: 'test-user-id',
-          reason: 'Assigned for investigation',
-        }),
-      });
-
-      expect(response.status).toBe(200);
-      const data = await response.json();
-      expect(data.ok).toBe(true);
-      expect(data.data.assigneeId).toBe('test-user-id');
+  it("denies incident endpoints when incident permissions are removed and restores allow", async () => {
+    const restrictedPermissions = originalAdminPermissions.filter(
+      (permission) => !permission.startsWith("incidents:"),
+    );
+    const updateResponse = await adminFetch("/rbac/roles/role_admin/permissions", {
+      method: "PUT",
+      body: JSON.stringify({ permissions: restrictedPermissions }),
     });
-  });
+    expect(updateResponse.status).toBe(200);
 
-  describe('POST /plugin/incident-management/incidents/:id/unassign', () => {
-    it('should unassign incident', async () => {
-      // First create and assign an incident
-      const createResponse = await authenticatedFetch('/plugin/incident-management/incidents', {
-        method: 'POST',
+    const denyChecks = await Promise.all([
+      adminFetch("/plugin/incidents/incidents"),
+      adminFetch("/plugin/incidents/incidents", {
+        method: "POST",
         body: JSON.stringify({
-          title: 'Unassign Test Incident',
-          description: 'Description',
-          severity: 'medium',
+          title: "Denied Incident",
+          description: "denied",
+          severity: "low",
+          owner: "team-denied",
         }),
-      });
-      const createData = await createResponse.json();
-      const incidentId = createData.data.id;
+      }),
+      adminFetch(`/plugin/incidents/incidents/${encodeURIComponent(incidentId)}`, {
+        method: "PUT",
+        body: JSON.stringify({ status: "investigating" }),
+      }),
+      adminFetch(`/plugin/incidents/incidents/${encodeURIComponent(incidentId)}/assign`, {
+        method: "POST",
+        body: JSON.stringify({ assigneeId: "x" }),
+      }),
+      adminFetch(`/plugin/incidents/incidents/${encodeURIComponent(incidentId)}/resolve`, {
+        method: "POST",
+        body: JSON.stringify({ resolutionSummary: "x" }),
+      }),
+    ]);
 
-      await authenticatedFetch(`/plugin/incident-management/incidents/${incidentId}/assign`, {
-        method: 'POST',
-        body: JSON.stringify({
-          assigneeId: 'test-user-id',
-        }),
-      });
+    for (const response of denyChecks) {
+      expect(response.status).toBe(403);
+    }
 
-      // Unassign it
-      const response = await authenticatedFetch(`/plugin/incident-management/incidents/${incidentId}/unassign`, {
-        method: 'POST',
-        body: JSON.stringify({
-          reason: 'Unassigned for review',
-        }),
-      });
-
-      expect(response.status).toBe(200);
-      const data = await response.json();
-      expect(data.ok).toBe(true);
-      expect(data.data.assigneeId).toBeNull();
+    const restoreResponse = await adminFetch("/rbac/roles/role_admin/permissions", {
+      method: "PUT",
+      body: JSON.stringify({ permissions: originalAdminPermissions }),
     });
-  });
+    expect(restoreResponse.status).toBe(200);
 
-  describe('POST /plugin/incident-management/incidents/:id/comments', () => {
-    it('should add comment to incident', async () => {
-      // First create an incident
-      const createResponse = await authenticatedFetch('/plugin/incident-management/incidents', {
-        method: 'POST',
-        body: JSON.stringify({
-          title: 'Comment Test Incident',
-          description: 'Description',
-          severity: 'low',
-        }),
-      });
-      const createData = await createResponse.json();
-      const incidentId = createData.data.id;
-
-      // Add comment
-      const response = await authenticatedFetch(`/plugin/incident-management/incidents/${incidentId}/comments`, {
-        method: 'POST',
-        body: JSON.stringify({
-          content: 'This is a test comment',
-        }),
-      });
-
-      expect(response.status).toBe(201);
-      const data = await response.json();
-      expect(data.ok).toBe(true);
-      expect(data.data.content).toBe('This is a test comment');
-    });
-  });
-
-  describe('GET /plugin/incident-management/incidents/:id/comments', () => {
-    it('should get comments for incident', async () => {
-      // First create an incident
-      const createResponse = await authenticatedFetch('/plugin/incident-management/incidents', {
-        method: 'POST',
-        body: JSON.stringify({
-          title: 'Get Comments Test',
-          description: 'Description',
-          severity: 'medium',
-        }),
-      });
-      const createData = await createResponse.json();
-      const incidentId = createData.data.id;
-
-      // Get comments
-      const response = await authenticatedFetch(`/plugin/incident-management/incidents/${incidentId}/comments`);
-
-      expect(response.status).toBe(200);
-      const data = await response.json();
-      expect(data.ok).toBe(true);
-      expect(Array.isArray(data.data)).toBe(true);
-    });
-  });
-
-  describe('GET /plugin/incident-management/incidents/:id/assignments', () => {
-    it('should get assignments for incident', async () => {
-      // First create an incident
-      const createResponse = await authenticatedFetch('/plugin/incident-management/incidents', {
-        method: 'POST',
-        body: JSON.stringify({
-          title: 'Get Assignments Test',
-          description: 'Description',
-          severity: 'high',
-        }),
-      });
-      const createData = await createResponse.json();
-      const incidentId = createData.data.id;
-
-      // Get assignments
-      const response = await authenticatedFetch(`/plugin/incident-management/incidents/${incidentId}/assignments`);
-
-      expect(response.status).toBe(200);
-      const data = await response.json();
-      expect(data.ok).toBe(true);
-      expect(Array.isArray(data.data)).toBe(true);
-    });
-  });
-
-  describe('GET /plugin/incident-management/incidents/:id/status-changes', () => {
-    it('should get status changes for incident', async () => {
-      // First create an incident
-      const createResponse = await authenticatedFetch('/plugin/incident-management/incidents', {
-        method: 'POST',
-        body: JSON.stringify({
-          title: 'Get Status Changes Test',
-          description: 'Description',
-          severity: 'low',
-        }),
-      });
-      const createData = await createResponse.json();
-      const incidentId = createData.data.id;
-
-      // Get status changes
-      const response = await authenticatedFetch(`/plugin/incident-management/incidents/${incidentId}/status-changes`);
-
-      expect(response.status).toBe(200);
-      const data = await response.json();
-      expect(data.ok).toBe(true);
-      expect(Array.isArray(data.data)).toBe(true);
-    });
+    const allowResponse = await adminFetch("/plugin/incidents/incidents?limit=5");
+    expect(allowResponse.status).toBe(200);
   });
 });

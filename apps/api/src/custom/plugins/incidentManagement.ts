@@ -21,6 +21,7 @@ interface Incident {
   severity: "critical" | "high" | "medium" | "low";
   status: "open" | "investigating" | "resolved" | "closed";
   assigneeId: string | null;
+  slaDueAt: string | null;
   reporterId: string;
   createdAt: string;
   updatedAt: string;
@@ -62,6 +63,7 @@ const mapIncidentRow = (row: any): Incident => ({
   severity: row.severity,
   status: row.status,
   assigneeId: row.assignee_id,
+  slaDueAt: row.sla_due_at,
   reporterId: row.reporter_id,
   createdAt: row.created_at,
   updatedAt: row.updated_at,
@@ -85,10 +87,20 @@ class IncidentManagementService {
         severity TEXT NOT NULL,
         status TEXT NOT NULL,
         assignee_id TEXT,
+        sla_due_at TEXT,
         reporter_id TEXT NOT NULL,
         created_at TEXT NOT NULL,
         updated_at TEXT NOT NULL,
         resolved_at TEXT
+      );
+
+      CREATE TABLE IF NOT EXISTS incident_events (
+        id TEXT PRIMARY KEY,
+        incident_id TEXT NOT NULL,
+        event_type TEXT NOT NULL,
+        actor_id TEXT,
+        detail TEXT,
+        created_at TEXT NOT NULL
       );
 
       CREATE TABLE IF NOT EXISTS incident_comments (
@@ -119,12 +131,36 @@ class IncidentManagementService {
         reason TEXT
       );
     `);
+
+    try {
+      this.db.exec("ALTER TABLE incidents ADD COLUMN sla_due_at TEXT");
+    } catch {
+      // Column exists on upgraded databases.
+    }
+  }
+
+  private addEvent(
+    incidentId: string,
+    eventType: string,
+    actorId: string | null,
+    detail: string | null,
+  ) {
+    this.db
+      .prepare(
+        `
+          INSERT INTO incident_events (id, incident_id, event_type, actor_id, detail, created_at)
+          VALUES (?, ?, ?, ?, ?, ?)
+        `,
+      )
+      .run(generateUUID(), incidentId, eventType, actorId, detail, new Date().toISOString());
   }
 
   createIncident(
     title: string,
     description: string,
     severity: Incident["severity"],
+    ownerId: string,
+    slaDueAt: string | null,
     reporterId: string,
   ): Incident {
     const id = generateUUID();
@@ -136,7 +172,8 @@ class IncidentManagementService {
       description: description.trim(),
       severity,
       status: "open",
-      assigneeId: null,
+      assigneeId: ownerId,
+      slaDueAt,
       reporterId,
       createdAt: now,
       updatedAt: now,
@@ -144,8 +181,8 @@ class IncidentManagementService {
     };
 
     this.db.prepare(`
-      INSERT INTO incidents (id, title, description, severity, status, assignee_id, reporter_id, created_at, updated_at, resolved_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      INSERT INTO incidents (id, title, description, severity, status, assignee_id, sla_due_at, reporter_id, created_at, updated_at, resolved_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `).run(
       incident.id,
       incident.title,
@@ -153,11 +190,14 @@ class IncidentManagementService {
       incident.severity,
       incident.status,
       incident.assigneeId,
+      incident.slaDueAt,
       incident.reporterId,
       incident.createdAt,
       incident.updatedAt,
       incident.resolvedAt,
     );
+
+    this.addEvent(incident.id, "incident.created", reporterId, `severity=${incident.severity}`);
 
     return incident;
   }
@@ -178,6 +218,7 @@ class IncidentManagementService {
       severity?: string[];
       assigneeId?: string;
       reporterId?: string;
+      overdue?: boolean;
     },
   ): { incidents: Incident[]; total: number } {
     let query = `
@@ -207,6 +248,11 @@ class IncidentManagementService {
       params.push(filters.reporterId);
     }
 
+    if (filters?.overdue) {
+      query += " AND i.sla_due_at IS NOT NULL AND i.sla_due_at < ? AND i.status NOT IN ('resolved', 'closed')";
+      params.push(new Date().toISOString());
+    }
+
     query += " ORDER BY i.created_at DESC LIMIT ? OFFSET ?";
     params.push(limit, offset);
 
@@ -224,7 +270,7 @@ class IncidentManagementService {
 
   updateIncident(
     id: string,
-    updates: Partial<Pick<Incident, "title" | "description" | "severity" | "status">>,
+    updates: Partial<Pick<Incident, "title" | "description" | "severity" | "status" | "slaDueAt">>,
     updatedById: string,
   ): Incident | null {
     const incident = this.getIncident(id);
@@ -249,6 +295,11 @@ class IncidentManagementService {
     if (updates.severity !== undefined) {
       updateFields.push("severity = ?");
       params.push(updates.severity);
+    }
+
+    if (updates.slaDueAt !== undefined) {
+      updateFields.push("sla_due_at = ?");
+      params.push(updates.slaDueAt);
     }
 
     if (updates.status !== undefined && updates.status !== incident.status) {
@@ -276,6 +327,8 @@ class IncidentManagementService {
         updateFields.push("resolved_at = ?");
         params.push(null);
       }
+
+      this.addEvent(id, "incident.status.changed", updatedById, `${incident.status} -> ${updates.status}`);
     }
 
     if (updateFields.length === 0) {
@@ -290,6 +343,8 @@ class IncidentManagementService {
       SET ${updateFields.join(", ")}
       WHERE id = ?
     `).run(...params, id);
+
+    this.addEvent(id, "incident.updated", updatedById, null);
 
     return this.getIncident(id);
   }
@@ -320,6 +375,8 @@ class IncidentManagementService {
       WHERE id = ?
     `).run(assigneeId, now, incidentId);
 
+    this.addEvent(incidentId, "incident.assigned", assignedById, assigneeId);
+
     return this.getIncident(incidentId);
   }
 
@@ -349,6 +406,8 @@ class IncidentManagementService {
       WHERE id = ?
     `).run(now, incidentId);
 
+    this.addEvent(incidentId, "incident.unassigned", unassignedById, reason ?? null);
+
     return this.getIncident(incidentId);
   }
 
@@ -373,7 +432,40 @@ class IncidentManagementService {
       VALUES (?, ?, ?, ?, ?)
     `).run(comment.id, comment.incidentId, comment.userId, comment.content, comment.createdAt);
 
+    this.addEvent(incidentId, "incident.comment.added", userId, content.trim().slice(0, 200));
+
     return comment;
+  }
+
+  resolveIncident(
+    incidentId: string,
+    resolvedById: string,
+    resolutionSummary?: string,
+  ): Incident | null {
+    const incident = this.getIncident(incidentId);
+    if (!incident) {
+      return null;
+    }
+    if (incident.status === "resolved" || incident.status === "closed") {
+      return incident;
+    }
+
+    const now = new Date().toISOString();
+    this.db
+      .prepare(
+        `
+          INSERT INTO incident_status_changes (id, incident_id, old_status, new_status, changed_by_id, changed_at, reason)
+          VALUES (?, ?, ?, 'resolved', ?, ?, ?)
+        `,
+      )
+      .run(generateUUID(), incidentId, incident.status, resolvedById, now, resolutionSummary ?? "Resolved via API");
+
+    this.db
+      .prepare("UPDATE incidents SET status = 'resolved', resolved_at = ?, updated_at = ? WHERE id = ?")
+      .run(now, now, incidentId);
+
+    this.addEvent(incidentId, "incident.resolved", resolvedById, resolutionSummary ?? null);
+    return this.getIncident(incidentId);
   }
 
   getComments(incidentId: string, limit: number = 50, offset: number = 0): IncidentComment[] {
@@ -468,14 +560,34 @@ const buildIncidentManagementRouter = (context: ApiPluginContext) => {
           required: true,
           enum: ["critical", "high", "medium", "low"],
         },
+        owner: {
+          type: "string",
+          required: true,
+          minLength: 1,
+          maxLength: 100,
+        },
+        slaDueAt: {
+          type: "string",
+        },
       },
     }),
     context.guards.permission("incidents:create"),
     (req: any, res) => {
       const user = req.authUser as AppUser;
-      const { title, description, severity } = req.body;
+      const { title, description, severity, owner, slaDueAt } = req.body;
+      const normalizedSlaDueAt =
+        typeof slaDueAt === "string" && !Number.isNaN(Date.parse(slaDueAt))
+          ? new Date(slaDueAt).toISOString()
+          : null;
 
-      const incident = incidentService.createIncident(title, description, severity, user.id);
+      const incident = incidentService.createIncident(
+        title,
+        description,
+        severity,
+        String(owner).trim(),
+        normalizedSlaDueAt,
+        user.id,
+      );
       res.status(201).json({ ok: true, data: incident });
     },
   );
@@ -503,6 +615,9 @@ const buildIncidentManagementRouter = (context: ApiPluginContext) => {
       }
       if (req.query.reporterId) {
         filters.reporterId = String(req.query.reporterId);
+      }
+      if (req.query.overdue === "true" || req.query.overdue === "1") {
+        filters.overdue = true;
       }
 
       const result = await incidentService.listIncidents(limit, offset, filters);
@@ -560,12 +675,57 @@ const buildIncidentManagementRouter = (context: ApiPluginContext) => {
           type: "string",
           enum: ["open", "investigating", "resolved", "closed"],
         },
+        slaDueAt: {
+          type: "string",
+        },
       },
     }),
     context.guards.permission("incidents:update"),
     (req: any, res) => {
       const user = req.authUser as AppUser;
-      const incident = incidentService.updateIncident(req.params.id, req.body, user.id);
+      const updates = { ...req.body };
+      if (req.body?.slaDueAt !== undefined) {
+        updates.slaDueAt =
+          typeof req.body.slaDueAt === "string" && !Number.isNaN(Date.parse(req.body.slaDueAt))
+            ? new Date(req.body.slaDueAt).toISOString()
+            : null;
+      }
+      const incident = incidentService.updateIncident(req.params.id, updates, user.id);
+      if (!incident) {
+        return res.status(404).json({ ok: false, error: "Incident not found" });
+      }
+      res.json({ ok: true, data: incident });
+    },
+  );
+
+  router.post(
+    "/incidents/:id/resolve",
+    InputValidator.createMiddleware({
+      params: {
+        id: commonRules.id,
+      },
+      body: {
+        resolutionSummary: {
+          type: "string",
+          maxLength: 1000,
+        },
+      },
+    }),
+    context.guards.permission("incidents:resolve"),
+    (req: any, res) => {
+      const user = req.authUser as AppUser;
+      const current = incidentService.getIncident(req.params.id);
+      if (!current) {
+        return res.status(404).json({ ok: false, error: "Incident not found" });
+      }
+      if (current.status === "resolved" || current.status === "closed") {
+        return res.status(409).json({ ok: false, error: "Incident is already resolved or closed", data: current });
+      }
+      const incident = incidentService.resolveIncident(
+        req.params.id,
+        user.id,
+        typeof req.body?.resolutionSummary === "string" ? req.body.resolutionSummary : undefined,
+      );
       if (!incident) {
         return res.status(404).json({ ok: false, error: "Incident not found" });
       }
@@ -691,13 +851,22 @@ const buildIncidentManagementRouter = (context: ApiPluginContext) => {
     },
   );
 
+  router.get("/health", (_req, res) => {
+    res.json({
+      module: "incident-management",
+      ok: true,
+      timestamp: new Date().toISOString(),
+    });
+  });
+
   return router;
 };
 
 export const incidentManagementApiPlugin: ApiPluginDefinition = {
   id: "incident-management",
-  mountPath: "/plugin/incident-management",
+  mountPath: "/plugin/incidents",
   register: (app, context) => {
+    app.use("/plugin/incidents", buildIncidentManagementRouter(context));
     app.use("/plugin/incident-management", buildIncidentManagementRouter(context));
   },
 };
