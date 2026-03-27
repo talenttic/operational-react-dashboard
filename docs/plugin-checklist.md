@@ -31,7 +31,7 @@ Goal: provide implementation-ready plugin blueprints for enterprise-grade extens
 
 ### Tier 1: Enterprise Control Plane (implement first)
 - [ ] Incident Management Plugin
-- [ ] Approval Workflows Plugin
+- [x] Approval Workflows Plugin
 - [x] Policy Engine Plugin
 - [x] Integration Hub Plugin
 
@@ -68,8 +68,8 @@ Goal: provide implementation-ready plugin blueprints for enterprise-grade extens
   - [ ] Incident state transition validation tests.
 
 ### B) Approval Workflows Plugin (Immediately After Incidents)
-- [ ] Phase 1 API scaffold + tables (`approval_requests`, `approval_steps`, `approval_actions`).
-- [ ] Implement approve/reject endpoints with strict state validation.
+- [x] Phase 1 API scaffold + tables (`approval_workflows`, `approval_requests`, `approval_decisions`, `approval_notifications`).
+- [x] Implement approve/reject endpoints with strict state validation.
 - [ ] Add queue UI (`pending`, `mine`, `closed`) and approval drawer.
 - [ ] Add policy hook integration point (future link with Policy Engine).
 
@@ -119,32 +119,36 @@ Goal: provide implementation-ready plugin blueprints for enterprise-grade extens
 ## 2) Approval Workflows Plugin
 
 ### Scope
-- [ ] Approval requests for risky actions (config changes, automation runs).
-- [ ] Multi-step approvals and approval history.
+- [x] Approval requests for risky actions (config changes, automation runs).
+- [x] Multi-step approvals and approval history.
 
 ### Backend
-- [ ] Mount path: `/plugin/approvals`.
+- [x] Mount path: `/plugin/approval-workflows`.
 - [ ] Endpoints:
-  - [ ] `GET /plugin/approvals/requests`
-  - [ ] `POST /plugin/approvals/requests`
-  - [ ] `POST /plugin/approvals/requests/:id/approve`
-  - [ ] `POST /plugin/approvals/requests/:id/reject`
-- [ ] DB tables: `approval_requests`, `approval_steps`, `approval_actions`.
+  - [x] `GET /plugin/approval-workflows/requests`
+  - [x] `POST /plugin/approval-workflows/requests`
+  - [x] `POST /plugin/approval-workflows/requests/:id/decision` (`approve|reject`)
+  - [x] `GET /plugin/approval-workflows/workflows`
+  - [x] `POST /plugin/approval-workflows/workflows`
+  - [x] `PUT /plugin/approval-workflows/workflows/:id`
+- [x] DB tables: `approval_workflows`, `approval_requests`, `approval_decisions`, `approval_notifications`.
 
 ### Permissions
-- [ ] `approvals:list`
-- [ ] `approvals:create`
-- [ ] `approvals:approve`
-- [ ] `approvals:reject`
+- [x] `approvals:list`
+- [x] `approvals:read`
+- [x] `approvals:create`
+- [x] `approvals:update`
+- [x] `approvals:request`
+- [x] `approvals:decide`
 
 ### Frontend
-- [ ] Route: `/plugins/approvals`.
+- [x] Route: `/plugins/approval-workflows`.
 - [ ] Queue tabs: pending/mine/closed.
-- [ ] Approval detail drawer with timeline.
+- [x] Approval detail drawer with timeline.
 
 ### Tests
-- [ ] Unauthorized approve/reject denied.
-- [ ] Valid approval chain behavior.
+- [x] Unauthorized approve/reject denied.
+- [x] Valid approval chain behavior.
 - [ ] UI disables actions without permission.
 
 ---

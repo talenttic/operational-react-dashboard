@@ -64,6 +64,64 @@ class ApprovalWorkflowsService {
 
   constructor(dbPath: string) {
     this.db = new DatabaseSync(dbPath);
+    this.db.exec(`
+      CREATE TABLE IF NOT EXISTS approval_workflows (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        description TEXT NOT NULL,
+        status TEXT NOT NULL,
+        approvers TEXT NOT NULL,
+        conditions TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_approval_workflows_status_created
+        ON approval_workflows(status, created_at DESC);
+
+      CREATE TABLE IF NOT EXISTS approval_requests (
+        id TEXT PRIMARY KEY,
+        workflow_id TEXT NOT NULL,
+        resource_type TEXT NOT NULL,
+        resource_id TEXT NOT NULL,
+        action TEXT NOT NULL,
+        requester_id TEXT NOT NULL,
+        status TEXT NOT NULL,
+        metadata TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        approved_at TEXT,
+        rejected_at TEXT
+      );
+      CREATE INDEX IF NOT EXISTS idx_approval_requests_status_created
+        ON approval_requests(status, created_at DESC);
+      CREATE INDEX IF NOT EXISTS idx_approval_requests_workflow
+        ON approval_requests(workflow_id, created_at DESC);
+
+      CREATE TABLE IF NOT EXISTS approval_decisions (
+        id TEXT PRIMARY KEY,
+        request_id TEXT NOT NULL,
+        approver_id TEXT NOT NULL,
+        decision TEXT NOT NULL,
+        comments TEXT,
+        created_at TEXT NOT NULL
+      );
+      CREATE UNIQUE INDEX IF NOT EXISTS idx_approval_decisions_unique
+        ON approval_decisions(request_id, approver_id);
+      CREATE INDEX IF NOT EXISTS idx_approval_decisions_request_created
+        ON approval_decisions(request_id, created_at DESC);
+
+      CREATE TABLE IF NOT EXISTS approval_notifications (
+        id TEXT PRIMARY KEY,
+        request_id TEXT NOT NULL,
+        approver_id TEXT NOT NULL,
+        notification_type TEXT NOT NULL,
+        sent_at TEXT NOT NULL,
+        delivered_at TEXT,
+        read_at TEXT
+      );
+      CREATE INDEX IF NOT EXISTS idx_approval_notifications_approver_sent
+        ON approval_notifications(approver_id, sent_at DESC);
+    `);
   }
 
   async createWorkflow(
@@ -369,10 +427,28 @@ class ApprovalWorkflowsService {
     approverId: string,
     decision: "approve" | "reject",
     comments?: string,
-  ): Promise<ApprovalRequest | null> {
+  ): Promise<{ request: ApprovalRequest | null; error?: "not_found" | "not_pending" | "already_decided" }> {
     const request = await this.getRequest(requestId);
     if (!request) {
-      return null;
+      return { request: null, error: "not_found" };
+    }
+
+    if (request.status !== "pending") {
+      return { request: null, error: "not_pending" };
+    }
+
+    const existingDecision = this.db
+      .prepare(
+        `
+          SELECT id
+          FROM approval_decisions
+          WHERE request_id = ? AND approver_id = ?
+          LIMIT 1
+        `,
+      )
+      .get(requestId, approverId) as { id: string } | undefined;
+    if (existingDecision) {
+      return { request: null, error: "already_decided" };
     }
 
     const now = new Date().toISOString();
@@ -423,7 +499,7 @@ class ApprovalWorkflowsService {
       }
     }
 
-    return await this.getRequest(requestId);
+    return { request: await this.getRequest(requestId) };
   }
 
   async getDecisions(requestId: string): Promise<ApprovalDecision[]> {
@@ -545,9 +621,9 @@ const buildApprovalWorkflowsRouter = (context: ApiPluginContext) => {
       },
     }),
     context.guards.permission("approvals:create"),
-    (req: any, res) => {
+    async (req: any, res) => {
       const { name, description, approvers, conditions } = req.body;
-      const workflow = approvalService.createWorkflow(name, description, approvers, conditions);
+      const workflow = await approvalService.createWorkflow(name, description, approvers, conditions);
       res.status(201).json({ ok: true, data: workflow });
     },
   );
@@ -591,8 +667,8 @@ const buildApprovalWorkflowsRouter = (context: ApiPluginContext) => {
     "/workflows/:id",
     approvalCacheMiddleware,
     context.guards.permission("approvals:read"),
-    (req, res) => {
-      const workflow = approvalService.getWorkflow(req.params.id);
+    async (req, res) => {
+      const workflow = await approvalService.getWorkflow(req.params.id);
       if (!workflow) {
         return res.status(404).json({ ok: false, error: "Workflow not found" });
       }
@@ -642,8 +718,8 @@ const buildApprovalWorkflowsRouter = (context: ApiPluginContext) => {
       },
     }),
     context.guards.permission("approvals:update"),
-    (req: any, res) => {
-      const workflow = approvalService.updateWorkflow(req.params.id, req.body);
+    async (req: any, res) => {
+      const workflow = await approvalService.updateWorkflow(req.params.id, req.body);
       if (!workflow) {
         return res.status(404).json({ ok: false, error: "Workflow not found" });
       }
@@ -687,10 +763,17 @@ const buildApprovalWorkflowsRouter = (context: ApiPluginContext) => {
       },
     }),
     context.guards.permission("approvals:request"),
-    (req: any, res) => {
+    async (req: any, res) => {
       const user = req.authUser as AppUser;
       const { workflowId, resourceType, resourceId, action, metadata } = req.body;
-      const request = approvalService.createRequest(workflowId, resourceType, resourceId, action, user.id, metadata);
+      const request = await approvalService.createRequest(
+        workflowId,
+        resourceType,
+        resourceId,
+        action,
+        user.id,
+        metadata,
+      );
       res.status(201).json({ ok: true, data: request });
     },
   );
@@ -743,8 +826,8 @@ const buildApprovalWorkflowsRouter = (context: ApiPluginContext) => {
     "/requests/:id",
     approvalCacheMiddleware,
     context.guards.permission("approvals:read"),
-    (req, res) => {
-      const request = approvalService.getRequest(req.params.id);
+    async (req, res) => {
+      const request = await approvalService.getRequest(req.params.id);
       if (!request) {
         return res.status(404).json({ ok: false, error: "Request not found" });
       }
@@ -777,14 +860,20 @@ const buildApprovalWorkflowsRouter = (context: ApiPluginContext) => {
       },
     }),
     context.guards.permission("approvals:decide"),
-    (req: any, res) => {
+    async (req: any, res) => {
       const user = req.authUser as AppUser;
       const { decision, comments } = req.body;
-      const request = approvalService.makeDecision(req.params.id, user.id, decision, comments);
-      if (!request) {
+      const result = await approvalService.makeDecision(req.params.id, user.id, decision, comments);
+      if (!result.request && result.error === "not_found") {
         return res.status(404).json({ ok: false, error: "Request not found" });
       }
-      res.json({ ok: true, data: request });
+      if (!result.request && result.error === "not_pending") {
+        return res.status(409).json({ ok: false, error: "Request is not pending" });
+      }
+      if (!result.request && result.error === "already_decided") {
+        return res.status(409).json({ ok: false, error: "Approver has already decided this request" });
+      }
+      res.json({ ok: true, data: result.request });
     },
   );
 
@@ -793,8 +882,8 @@ const buildApprovalWorkflowsRouter = (context: ApiPluginContext) => {
     "/requests/:id/decisions",
     approvalCacheMiddleware,
     context.guards.permission("approvals:read"),
-    (req, res) => {
-      const decisions = approvalService.getDecisions(req.params.id);
+    async (req, res) => {
+      const decisions = await approvalService.getDecisions(req.params.id);
       res.json({ ok: true, data: decisions });
     },
   );
@@ -804,11 +893,11 @@ const buildApprovalWorkflowsRouter = (context: ApiPluginContext) => {
     "/notifications",
     approvalCacheMiddleware,
     context.guards.permission("approvals:read"),
-    (req, res) => {
+    async (req, res) => {
       const user = req.authUser as AppUser;
       const limit = Math.min(100, Math.max(1, parseInt(req.query.limit as string) || 50));
       const offset = Math.max(0, parseInt(req.query.offset as string) || 0);
-      const notifications = approvalService.getNotifications(user.id, limit, offset);
+      const notifications = await approvalService.getNotifications(user.id, limit, offset);
       res.json({ ok: true, data: notifications });
     },
   );

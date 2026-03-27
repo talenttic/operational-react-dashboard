@@ -44,6 +44,16 @@ Integration hub API permissions:
 - `integrations:test`
 - Default seed behavior: `admin` includes all of the above; `user` and `viewer` do not.
 
+Approval workflows API permissions:
+- `approvals:list`
+- `approvals:read`
+- `approvals:create`
+- `approvals:update`
+- `approvals:request`
+- `approvals:decide`
+- Default seed behavior: `admin` includes all of the above; `user` and `viewer` do not.
+- Endpoint set is mounted at `/plugin/approval-workflows` for workflows, requests, decision actions, and notifications.
+
 AI workflow orchestrator API permissions:
 - `aiworkflows:list`
 - `aiworkflows:create`
