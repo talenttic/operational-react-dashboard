@@ -8,6 +8,9 @@ import { retentionApiPlugin } from "./retention";
 import { incidentManagementApiPlugin } from "./incidentManagement";
 import { approvalWorkflowsApiPlugin } from "./approvalWorkflows";
 import { policyEngineApiPlugin } from "./policyEngine";
+import { queueOpsApiPlugin } from "./queueOps";
+import { integrationHubApiPlugin } from "./integrationHub";
+import { aiWorkflowsApiPlugin } from "./aiWorkflows";
 
 const asBoolean = (value: string | undefined, fallback: boolean): boolean => {
   if (value === undefined) {
@@ -32,4 +35,7 @@ export const customApiPlugins: ApiPluginDefinition[] = templateModeEnabled
       incidentManagementApiPlugin,
       approvalWorkflowsApiPlugin,
       policyEngineApiPlugin,
+      queueOpsApiPlugin,
+      integrationHubApiPlugin,
+      aiWorkflowsApiPlugin,
     ];

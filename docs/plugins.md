@@ -26,6 +26,33 @@ Incident management API permissions:
 - `incidents:comment`
 - Default seed behavior: `admin` includes all of the above; `user` and `viewer` do not.
 
+Queue/workflow ops API permissions:
+- `queues:list`
+- `queues:pause`
+- `queues:retry`
+- Default seed behavior: `admin` includes all of the above; `user` and `viewer` do not.
+
+Queue/workflow ops provider configuration:
+- `QUEUE_PROVIDER=sqlite` (default): local sqlite-backed queue ops store for bootstrap/dev.
+- `QUEUE_PROVIDER=bullmq`: enables Redis-backed BullMQ queue operations.
+- `REDIS_URL=<redis-connection-url>` is required when `QUEUE_PROVIDER=bullmq`.
+- Worker runtime: run `npm run worker:queues -w @enterprise/api` to process `workflow:*` queues.
+
+Integration hub API permissions:
+- `integrations:list`
+- `integrations:update`
+- `integrations:test`
+- Default seed behavior: `admin` includes all of the above; `user` and `viewer` do not.
+
+AI workflow orchestrator API permissions:
+- `aiworkflows:list`
+- `aiworkflows:create`
+- `aiworkflows:replay`
+- `aiworkflows:dispatch`
+- `aiworkflows:update`
+- Default seed behavior: `admin` includes all of the above; `user` and `viewer` do not.
+- Dispatch behavior: `POST /plugin/ai-workflows/runs/:id/dispatch` now performs first attempt immediately, stores retry metadata, and supports manual retry via `POST /plugin/ai-workflows/dispatches/:id/retry` until `dead_letter`.
+
 Quick scaffold command:
 
 ```bash

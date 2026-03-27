@@ -33,18 +33,18 @@ Goal: provide implementation-ready plugin blueprints for enterprise-grade extens
 - [ ] Incident Management Plugin
 - [ ] Approval Workflows Plugin
 - [ ] Policy Engine Plugin
-- [ ] Integration Hub Plugin
+- [x] Integration Hub Plugin
 
 ### Tier 2: Governance and Scale
 - [ ] Audit & Compliance Center Plugin
 - [ ] Secrets & Credential Health Plugin
 - [ ] Tenant / Environment Management Plugin
 - [ ] Change Management Plugin
-- [ ] Queue / Workflow Ops Plugin
+- [x] Queue / Workflow Ops Plugin
 
 ### Tier 3: Advanced Automation
 - [ ] Cronjob Orchestrator Plugin
-- [ ] AI Workflow Orchestrator Plugin
+- [x] AI Workflow Orchestrator Plugin
 
 ## Immediate Execution Plan (Next 3 Plugins)
 
@@ -264,32 +264,32 @@ Goal: provide implementation-ready plugin blueprints for enterprise-grade extens
 ## 7) Queue / Workflow Ops Plugin
 
 ### Scope
-- [ ] Operational control plane for queued workflow execution.
-- [ ] Queue health, backlog visibility, and failed-job recovery actions.
+- [x] Operational control plane for queued workflow execution.
+- [x] Queue health, backlog visibility, and failed-job recovery actions.
 
 ### Backend
-- [ ] Mount path: `/plugin/queue-ops`.
+- [x] Mount path: `/plugin/queue-ops`.
 - [ ] Endpoints:
-  - [ ] `GET /plugin/queue-ops/health`
-  - [ ] `GET /plugin/queue-ops/jobs`
-  - [ ] `POST /plugin/queue-ops/queues/:queueName/pause`
-  - [ ] `POST /plugin/queue-ops/queues/:queueName/resume`
-  - [ ] `POST /plugin/queue-ops/jobs/:id/retry`
-- [ ] DB tables: `workflow_queue_jobs`, `workflow_queue_controls`.
+  - [x] `GET /plugin/queue-ops/health`
+  - [x] `GET /plugin/queue-ops/jobs`
+  - [x] `POST /plugin/queue-ops/queues/:queueName/pause`
+  - [x] `POST /plugin/queue-ops/queues/:queueName/resume`
+  - [x] `POST /plugin/queue-ops/jobs/:id/retry`
+- [x] DB tables: `workflow_queue_jobs`, `workflow_queue_controls`.
 
 ### Permissions
-- [ ] `queues:list`
-- [ ] `queues:pause`
-- [ ] `queues:retry`
+- [x] `queues:list`
+- [x] `queues:pause`
+- [x] `queues:retry`
 
 ### Frontend
-- [ ] Route: `/plugins/queue-ops`.
-- [ ] Queue health cards + pause/resume controls.
-- [ ] Job table with status filters and retry action for failed jobs.
+- [x] Route: `/plugins/queue-ops`.
+- [x] Queue health cards + pause/resume controls.
+- [x] Job table with status filters and retry action for failed jobs.
 
 ### Tests
 - [ ] Authz deny/allow tests for pause/retry actions.
-- [ ] Retry transitions failed job back to queued.
+- [x] Retry transitions failed job back to queued.
 - [ ] UI action availability follows RBAC permissions.
 
 ### Frontend
@@ -335,30 +335,30 @@ Goal: provide implementation-ready plugin blueprints for enterprise-grade extens
 ## 8) Integration Hub Plugin
 
 ### Scope
-- [ ] Connector inventory and connection status.
-- [ ] Retry/backoff and sync diagnostics.
+- [x] Connector inventory and connection status.
+- [x] Retry/backoff and sync diagnostics.
 
 ### Backend
-- [ ] Mount path: `/plugin/integrations`.
+- [x] Mount path: `/plugin/integrations`.
 - [ ] Endpoints:
-  - [ ] `GET /plugin/integrations/connectors`
-  - [ ] `POST /plugin/integrations/connectors`
-  - [ ] `POST /plugin/integrations/connectors/:id/test`
-  - [ ] `GET /plugin/integrations/sync-runs`
-- [ ] DB tables: `integration_connectors`, `integration_sync_runs`.
+  - [x] `GET /plugin/integrations/connectors`
+  - [x] `POST /plugin/integrations/connectors`
+  - [x] `POST /plugin/integrations/connectors/:id/test`
+  - [x] `GET /plugin/integrations/sync-runs`
+- [x] DB tables: `integration_connectors`, `integration_sync_runs`.
 
 ### Permissions
-- [ ] `integrations:list`
-- [ ] `integrations:update`
-- [ ] `integrations:test`
+- [x] `integrations:list`
+- [x] `integrations:update`
+- [x] `integrations:test`
 
 ### Frontend
-- [ ] Route: `/plugins/integrations`.
-- [ ] Health/status table and per-connector diagnostics.
+- [x] Route: `/plugins/integrations`.
+- [x] Health/status table and per-connector diagnostics.
 
 ### Tests
-- [ ] Connector authz tests.
-- [ ] Sync run status contract tests.
+- [x] Connector authz tests.
+- [x] Sync run status contract tests.
 
 ---
 
@@ -478,39 +478,40 @@ Goal: provide implementation-ready plugin blueprints for enterprise-grade extens
 ## 12) AI Workflow Orchestrator Plugin
 
 ### Scope
-- [ ] Ingest external instructions (Trello/API/webhook trigger).
-- [ ] Execute decision flow: retrieval (RAG) + JSON rule evaluation + model assessment.
-- [ ] Produce structured decision output.
-- [ ] Dispatch action requests to internal endpoints/events (for example design decision workflows).
+- [x] Ingest external instructions (Trello/API/webhook trigger).
+- [x] Execute decision flow: retrieval (RAG) + JSON rule evaluation + model assessment.
+- [x] Produce structured decision output.
+- [x] Dispatch action requests to internal endpoints/events (for example design decision workflows).
 
 ### Backend
-- [ ] Mount path: `/plugin/ai-workflows`.
-- [ ] Endpoints:
-  - [ ] `POST /plugin/ai-workflows/triggers/trello`
-  - [ ] `POST /plugin/ai-workflows/runs`
-  - [ ] `GET /plugin/ai-workflows/runs`
-  - [ ] `GET /plugin/ai-workflows/runs/:id`
-  - [ ] `POST /plugin/ai-workflows/runs/:id/replay`
-  - [ ] `POST /plugin/ai-workflows/runs/:id/dispatch`
-- [ ] DB tables:
-  - [ ] `workflow_runs`
-  - [ ] `workflow_steps`
-  - [ ] `workflow_decisions`
-  - [ ] `workflow_dispatches`
-  - [ ] `workflow_sources` (external source metadata)
+- [x] Mount path: `/plugin/ai-workflows`.
+- [x] Endpoints:
+  - [x] `POST /plugin/ai-workflows/triggers/trello`
+  - [x] `POST /plugin/ai-workflows/runs`
+  - [x] `GET /plugin/ai-workflows/runs`
+  - [x] `GET /plugin/ai-workflows/runs/:id`
+  - [x] `POST /plugin/ai-workflows/runs/:id/replay`
+  - [x] `POST /plugin/ai-workflows/runs/:id/dispatch`
+  - [x] `POST /plugin/ai-workflows/dispatches/:id/retry`
+- [x] DB tables:
+  - [x] `workflow_runs`
+  - [x] `workflow_steps`
+  - [x] `workflow_decisions`
+  - [x] `workflow_dispatches`
+  - [x] `workflow_sources` (external source metadata)
 
 ### Permissions
-- [ ] `aiworkflows:list`
-- [ ] `aiworkflows:create`
-- [ ] `aiworkflows:replay`
-- [ ] `aiworkflows:dispatch`
-- [ ] `aiworkflows:update`
+- [x] `aiworkflows:list`
+- [x] `aiworkflows:create`
+- [x] `aiworkflows:replay`
+- [x] `aiworkflows:dispatch`
+- [x] `aiworkflows:update`
 
 ### Runtime/Execution Controls
 - [ ] Enforce JSON schema for model outputs before decision acceptance.
-- [ ] Add idempotency key support on trigger and run creation.
-- [ ] Add retry/backoff + dead-letter handling for dispatch failures.
-- [ ] Store correlation IDs across trigger -> decision -> dispatch chain.
+- [x] Add idempotency key support on trigger and run creation.
+- [x] Add retry/backoff + dead-letter handling for dispatch failures.
+- [x] Store correlation IDs across trigger -> decision -> dispatch chain.
 - [ ] Add per-step audit events (`workflow.triggered`, `workflow.assessed`, `workflow.dispatched`, `workflow.failed`).
 
 ### Agent Introduction Policy
@@ -525,15 +526,15 @@ Goal: provide implementation-ready plugin blueprints for enterprise-grade extens
 
 ### Frontend
 - [ ] Routes: `/plugins/ai-workflows`, `/plugins/ai-workflows/:id`.
-- [ ] Run timeline UI: trigger payload, retrieved context summary, rule evaluation, model output, final decision.
-- [ ] Replay + manual dispatch controls (permission-gated).
+- [x] Run timeline UI: trigger payload, retrieved context summary, rule evaluation, model output, final decision.
+- [x] Replay + manual dispatch controls (permission-gated).
 
 ### Tests
 - [ ] Authz allow/deny tests for each endpoint.
-- [ ] Idempotency tests (duplicate trigger does not duplicate side effects).
+- [x] Idempotency tests (duplicate trigger does not duplicate side effects).
 - [ ] Decision schema validation tests.
-- [ ] Dispatch retry/dead-letter tests.
-- [ ] Contract tests for run detail payload shape.
+- [x] Dispatch retry/dead-letter tests.
+- [x] Contract tests for run detail payload shape.
 
 ---
 

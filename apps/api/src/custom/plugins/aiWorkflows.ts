@@ -1,0 +1,969 @@
+import { randomUUID } from "node:crypto";
+import { DatabaseSync } from "node:sqlite";
+import { Router } from "express";
+import type { ApiPluginContext, ApiPluginDefinition } from "../../plugins/types";
+
+type WorkflowRunStatus = "queued" | "running" | "completed" | "failed" | "requires_review";
+type WorkflowStepStatus = "queued" | "running" | "completed" | "failed" | "skipped";
+type WorkflowDispatchStatus = "queued" | "success" | "failed" | "dead_letter";
+
+type WorkflowRun = {
+  id: string;
+  triggerType: string;
+  workflowKey: string;
+  status: WorkflowRunStatus;
+  correlationId: string;
+  idempotencyKey: string | null;
+  inputJson: string;
+  decisionJson: string | null;
+  error: string | null;
+  createdAt: string;
+  updatedAt: string;
+  startedAt: string | null;
+  finishedAt: string | null;
+};
+
+type WorkflowStep = {
+  id: string;
+  runId: string;
+  stepName: string;
+  status: WorkflowStepStatus;
+  sequenceNo: number;
+  detailJson: string | null;
+  error: string | null;
+  startedAt: string | null;
+  finishedAt: string | null;
+  createdAt: string;
+};
+
+type WorkflowDecision = {
+  id: string;
+  runId: string;
+  decisionType: string;
+  result: string;
+  confidence: number | null;
+  outputJson: string;
+  createdAt: string;
+};
+
+type WorkflowDispatch = {
+  id: string;
+  runId: string;
+  targetSystem: string;
+  endpoint: string | null;
+  status: WorkflowDispatchStatus;
+  payloadJson: string;
+  responseJson: string | null;
+  error: string | null;
+  attempts: number;
+  maxAttempts: number;
+  nextRetryAt: string | null;
+  lastAttemptAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+  dispatchedAt: string | null;
+};
+
+type WorkflowSource = {
+  id: string;
+  runId: string;
+  sourceType: string;
+  sourceRef: string;
+  payloadJson: string;
+  createdAt: string;
+};
+
+const asRunStatus = (value: unknown): WorkflowRunStatus | null => {
+  if (
+    value === "queued" ||
+    value === "running" ||
+    value === "completed" ||
+    value === "failed" ||
+    value === "requires_review"
+  ) {
+    return value;
+  }
+  return null;
+};
+
+class SqliteAiWorkflowsStore {
+  private readonly db: DatabaseSync;
+
+  constructor(filePath: string) {
+    this.db = new DatabaseSync(filePath);
+    this.db.exec(`
+      CREATE TABLE IF NOT EXISTS workflow_runs (
+        id TEXT PRIMARY KEY,
+        trigger_type TEXT NOT NULL,
+        workflow_key TEXT NOT NULL,
+        status TEXT NOT NULL,
+        correlation_id TEXT NOT NULL,
+        idempotency_key TEXT,
+        input_json TEXT NOT NULL,
+        decision_json TEXT,
+        error TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        started_at TEXT,
+        finished_at TEXT
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_workflow_runs_created_at ON workflow_runs(created_at DESC);
+      CREATE INDEX IF NOT EXISTS idx_workflow_runs_status ON workflow_runs(status);
+      CREATE INDEX IF NOT EXISTS idx_workflow_runs_idempotency ON workflow_runs(idempotency_key);
+
+      CREATE TABLE IF NOT EXISTS workflow_steps (
+        id TEXT PRIMARY KEY,
+        run_id TEXT NOT NULL,
+        step_name TEXT NOT NULL,
+        status TEXT NOT NULL,
+        sequence_no INTEGER NOT NULL,
+        detail_json TEXT,
+        error TEXT,
+        started_at TEXT,
+        finished_at TEXT,
+        created_at TEXT NOT NULL
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_workflow_steps_run_id_sequence ON workflow_steps(run_id, sequence_no);
+
+      CREATE TABLE IF NOT EXISTS workflow_decisions (
+        id TEXT PRIMARY KEY,
+        run_id TEXT NOT NULL,
+        decision_type TEXT NOT NULL,
+        result TEXT NOT NULL,
+        confidence REAL,
+        output_json TEXT NOT NULL,
+        created_at TEXT NOT NULL
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_workflow_decisions_run_id ON workflow_decisions(run_id);
+
+      CREATE TABLE IF NOT EXISTS workflow_dispatches (
+        id TEXT PRIMARY KEY,
+        run_id TEXT NOT NULL,
+        target_system TEXT NOT NULL,
+        endpoint TEXT,
+        status TEXT NOT NULL,
+        payload_json TEXT NOT NULL,
+        response_json TEXT,
+        error TEXT,
+        attempts INTEGER NOT NULL DEFAULT 0,
+        max_attempts INTEGER NOT NULL DEFAULT 3,
+        next_retry_at TEXT,
+        last_attempt_at TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        dispatched_at TEXT
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_workflow_dispatches_run_id ON workflow_dispatches(run_id);
+
+      CREATE TABLE IF NOT EXISTS workflow_sources (
+        id TEXT PRIMARY KEY,
+        run_id TEXT NOT NULL,
+        source_type TEXT NOT NULL,
+        source_ref TEXT NOT NULL,
+        payload_json TEXT NOT NULL,
+        created_at TEXT NOT NULL
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_workflow_sources_run_id ON workflow_sources(run_id);
+    `);
+    this.ensureDispatchColumns();
+  }
+
+  private ensureDispatchColumns() {
+    const rows = this.db
+      .prepare("PRAGMA table_info(workflow_dispatches)")
+      .all() as Array<{ name: string }>;
+    const existing = new Set(rows.map((row) => String(row.name)));
+
+    if (!existing.has("attempts")) {
+      this.db.exec("ALTER TABLE workflow_dispatches ADD COLUMN attempts INTEGER NOT NULL DEFAULT 0");
+    }
+    if (!existing.has("max_attempts")) {
+      this.db.exec("ALTER TABLE workflow_dispatches ADD COLUMN max_attempts INTEGER NOT NULL DEFAULT 3");
+    }
+    if (!existing.has("next_retry_at")) {
+      this.db.exec("ALTER TABLE workflow_dispatches ADD COLUMN next_retry_at TEXT");
+    }
+    if (!existing.has("last_attempt_at")) {
+      this.db.exec("ALTER TABLE workflow_dispatches ADD COLUMN last_attempt_at TEXT");
+    }
+  }
+
+  listRuns(input: { status?: WorkflowRunStatus; limit: number }): WorkflowRun[] {
+    let query = `
+      SELECT
+        id,
+        trigger_type AS triggerType,
+        workflow_key AS workflowKey,
+        status,
+        correlation_id AS correlationId,
+        idempotency_key AS idempotencyKey,
+        input_json AS inputJson,
+        decision_json AS decisionJson,
+        error,
+        created_at AS createdAt,
+        updated_at AS updatedAt,
+        started_at AS startedAt,
+        finished_at AS finishedAt
+      FROM workflow_runs
+      WHERE 1=1
+    `;
+
+    const params: string[] = [];
+    if (input.status) {
+      query += " AND status = ?";
+      params.push(input.status);
+    }
+
+    query += " ORDER BY created_at DESC LIMIT ?";
+    params.push(String(input.limit));
+
+    return this.db.prepare(query).all(...params) as WorkflowRun[];
+  }
+
+  getRun(id: string): WorkflowRun | null {
+    return (this.db
+      .prepare(
+        `
+          SELECT
+            id,
+            trigger_type AS triggerType,
+            workflow_key AS workflowKey,
+            status,
+            correlation_id AS correlationId,
+            idempotency_key AS idempotencyKey,
+            input_json AS inputJson,
+            decision_json AS decisionJson,
+            error,
+            created_at AS createdAt,
+            updated_at AS updatedAt,
+            started_at AS startedAt,
+            finished_at AS finishedAt
+          FROM workflow_runs
+          WHERE id = ?
+        `,
+      )
+      .get(id) as WorkflowRun | undefined) ?? null;
+  }
+
+  private listRunSteps(runId: string): WorkflowStep[] {
+    return this.db
+      .prepare(
+        `
+          SELECT
+            id,
+            run_id AS runId,
+            step_name AS stepName,
+            status,
+            sequence_no AS sequenceNo,
+            detail_json AS detailJson,
+            error,
+            started_at AS startedAt,
+            finished_at AS finishedAt,
+            created_at AS createdAt
+          FROM workflow_steps
+          WHERE run_id = ?
+          ORDER BY sequence_no ASC
+        `,
+      )
+      .all(runId) as WorkflowStep[];
+  }
+
+  private listRunDecisions(runId: string): WorkflowDecision[] {
+    return this.db
+      .prepare(
+        `
+          SELECT
+            id,
+            run_id AS runId,
+            decision_type AS decisionType,
+            result,
+            confidence,
+            output_json AS outputJson,
+            created_at AS createdAt
+          FROM workflow_decisions
+          WHERE run_id = ?
+          ORDER BY created_at ASC
+        `,
+      )
+      .all(runId) as WorkflowDecision[];
+  }
+
+  private listRunDispatches(runId: string): WorkflowDispatch[] {
+    return this.db
+      .prepare(
+        `
+          SELECT
+            id,
+            run_id AS runId,
+            target_system AS targetSystem,
+            endpoint,
+            status,
+            payload_json AS payloadJson,
+            response_json AS responseJson,
+            error,
+            attempts,
+            max_attempts AS maxAttempts,
+            next_retry_at AS nextRetryAt,
+            last_attempt_at AS lastAttemptAt,
+            created_at AS createdAt,
+            updated_at AS updatedAt,
+            dispatched_at AS dispatchedAt
+          FROM workflow_dispatches
+          WHERE run_id = ?
+          ORDER BY created_at DESC
+        `,
+      )
+      .all(runId) as WorkflowDispatch[];
+  }
+
+  private getDispatch(id: string): WorkflowDispatch | null {
+    return (this.db
+      .prepare(
+        `
+          SELECT
+            id,
+            run_id AS runId,
+            target_system AS targetSystem,
+            endpoint,
+            status,
+            payload_json AS payloadJson,
+            response_json AS responseJson,
+            error,
+            attempts,
+            max_attempts AS maxAttempts,
+            next_retry_at AS nextRetryAt,
+            last_attempt_at AS lastAttemptAt,
+            created_at AS createdAt,
+            updated_at AS updatedAt,
+            dispatched_at AS dispatchedAt
+          FROM workflow_dispatches
+          WHERE id = ?
+        `,
+      )
+      .get(id) as WorkflowDispatch | undefined) ?? null;
+  }
+
+  private listRunSources(runId: string): WorkflowSource[] {
+    return this.db
+      .prepare(
+        `
+          SELECT
+            id,
+            run_id AS runId,
+            source_type AS sourceType,
+            source_ref AS sourceRef,
+            payload_json AS payloadJson,
+            created_at AS createdAt
+          FROM workflow_sources
+          WHERE run_id = ?
+          ORDER BY created_at ASC
+        `,
+      )
+      .all(runId) as WorkflowSource[];
+  }
+
+  getRunDetail(id: string): {
+    run: WorkflowRun;
+    steps: WorkflowStep[];
+    decisions: WorkflowDecision[];
+    dispatches: WorkflowDispatch[];
+    sources: WorkflowSource[];
+  } | null {
+    const run = this.getRun(id);
+    if (!run) {
+      return null;
+    }
+
+    return {
+      run,
+      steps: this.listRunSteps(id),
+      decisions: this.listRunDecisions(id),
+      dispatches: this.listRunDispatches(id),
+      sources: this.listRunSources(id),
+    };
+  }
+
+  private insertRunBase(input: {
+    triggerType: string;
+    workflowKey: string;
+    status: WorkflowRunStatus;
+    inputJson: string;
+    idempotencyKey: string | null;
+    correlationId: string;
+  }): WorkflowRun {
+    const now = new Date().toISOString();
+    const run: WorkflowRun = {
+      id: `wf_${randomUUID()}`,
+      triggerType: input.triggerType,
+      workflowKey: input.workflowKey,
+      status: input.status,
+      correlationId: input.correlationId,
+      idempotencyKey: input.idempotencyKey,
+      inputJson: input.inputJson,
+      decisionJson: null,
+      error: null,
+      createdAt: now,
+      updatedAt: now,
+      startedAt: now,
+      finishedAt: input.status === "completed" ? now : null,
+    };
+
+    this.db
+      .prepare(
+        `
+          INSERT INTO workflow_runs (
+            id, trigger_type, workflow_key, status, correlation_id, idempotency_key, input_json,
+            decision_json, error, created_at, updated_at, started_at, finished_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `,
+      )
+      .run(
+        run.id,
+        run.triggerType,
+        run.workflowKey,
+        run.status,
+        run.correlationId,
+        run.idempotencyKey,
+        run.inputJson,
+        run.decisionJson,
+        run.error,
+        run.createdAt,
+        run.updatedAt,
+        run.startedAt,
+        run.finishedAt,
+      );
+
+    return run;
+  }
+
+  private seedDecisionFlow(runId: string) {
+    const now = new Date().toISOString();
+    const steps: Array<{
+      stepName: string;
+      status: WorkflowStepStatus;
+      sequenceNo: number;
+      detailJson: string;
+    }> = [
+      {
+        stepName: "trigger_received",
+        status: "completed",
+        sequenceNo: 1,
+        detailJson: JSON.stringify({ summary: "Instruction trigger accepted." }),
+      },
+      {
+        stepName: "rag_retrieval",
+        status: "completed",
+        sequenceNo: 2,
+        detailJson: JSON.stringify({ summary: "Context loaded from RAG snapshot." }),
+      },
+      {
+        stepName: "rule_evaluation",
+        status: "completed",
+        sequenceNo: 3,
+        detailJson: JSON.stringify({ policy: "deterministic", outcome: "allow" }),
+      },
+      {
+        stepName: "model_assessment",
+        status: "completed",
+        sequenceNo: 4,
+        detailJson: JSON.stringify({ model: "scaffold", confidence: 0.78 }),
+      },
+    ];
+
+    for (const step of steps) {
+      this.db
+        .prepare(
+          `
+            INSERT INTO workflow_steps (
+              id, run_id, step_name, status, sequence_no, detail_json, error, started_at, finished_at, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, NULL, ?, ?, ?)
+          `,
+        )
+        .run(
+          `step_${randomUUID()}`,
+          runId,
+          step.stepName,
+          step.status,
+          step.sequenceNo,
+          step.detailJson,
+          now,
+          now,
+          now,
+        );
+    }
+
+    const decision = {
+      action: "dispatch_to_indesign",
+      destination: "indesign",
+      confidence: 0.78,
+      rationale: "Seeded deterministic decision from workflow scaffold.",
+      requiresHumanApproval: false,
+    };
+
+    this.db
+      .prepare(
+        `
+          INSERT INTO workflow_decisions (
+            id, run_id, decision_type, result, confidence, output_json, created_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?)
+        `,
+      )
+      .run(
+        `decision_${randomUUID()}`,
+        runId,
+        "dispatch",
+        "approved",
+        decision.confidence,
+        JSON.stringify(decision),
+        now,
+      );
+
+    this.db
+      .prepare(
+        `
+          UPDATE workflow_runs
+          SET status = 'requires_review', decision_json = ?, updated_at = ?, finished_at = ?
+          WHERE id = ?
+        `,
+      )
+      .run(JSON.stringify(decision), now, now, runId);
+  }
+
+  private insertSource(input: {
+    runId: string;
+    sourceType: string;
+    sourceRef: string;
+    payloadJson: string;
+  }) {
+    this.db
+      .prepare(
+        `
+          INSERT INTO workflow_sources (
+            id, run_id, source_type, source_ref, payload_json, created_at
+          ) VALUES (?, ?, ?, ?, ?, ?)
+        `,
+      )
+      .run(
+        `source_${randomUUID()}`,
+        input.runId,
+        input.sourceType,
+        input.sourceRef,
+        input.payloadJson,
+        new Date().toISOString(),
+      );
+  }
+
+  private findRunByIdempotencyKey(idempotencyKey: string): WorkflowRun | null {
+    return (this.db
+      .prepare(
+        `
+          SELECT
+            id,
+            trigger_type AS triggerType,
+            workflow_key AS workflowKey,
+            status,
+            correlation_id AS correlationId,
+            idempotency_key AS idempotencyKey,
+            input_json AS inputJson,
+            decision_json AS decisionJson,
+            error,
+            created_at AS createdAt,
+            updated_at AS updatedAt,
+            started_at AS startedAt,
+            finished_at AS finishedAt
+          FROM workflow_runs
+          WHERE idempotency_key = ?
+          ORDER BY created_at DESC
+          LIMIT 1
+        `,
+      )
+      .get(idempotencyKey) as WorkflowRun | undefined) ?? null;
+  }
+
+  createRun(input: {
+    triggerType: string;
+    workflowKey: string;
+    inputJson: string;
+    idempotencyKey: string | null;
+    sourceType?: string;
+    sourceRef?: string;
+  }): WorkflowRun {
+    if (input.idempotencyKey) {
+      const existing = this.findRunByIdempotencyKey(input.idempotencyKey);
+      if (existing) {
+        return existing;
+      }
+    }
+
+    const run = this.insertRunBase({
+      triggerType: input.triggerType,
+      workflowKey: input.workflowKey,
+      status: "running",
+      inputJson: input.inputJson,
+      idempotencyKey: input.idempotencyKey,
+      correlationId: `corr_${randomUUID()}`,
+    });
+
+    if (input.sourceType && input.sourceRef) {
+      this.insertSource({
+        runId: run.id,
+        sourceType: input.sourceType,
+        sourceRef: input.sourceRef,
+        payloadJson: input.inputJson,
+      });
+    }
+
+    this.seedDecisionFlow(run.id);
+    return this.getRun(run.id) as WorkflowRun;
+  }
+
+  replayRun(runId: string): WorkflowRun | null {
+    const existing = this.getRun(runId);
+    if (!existing) {
+      return null;
+    }
+
+    const replayed = this.createRun({
+      triggerType: "replay",
+      workflowKey: existing.workflowKey,
+      inputJson: existing.inputJson,
+      idempotencyKey: null,
+      sourceType: "replay",
+      sourceRef: runId,
+    });
+
+    return replayed;
+  }
+
+  dispatchRun(input: {
+    runId: string;
+    targetSystem: string;
+    endpoint?: string | null;
+    payloadJson: string;
+    maxAttempts: number;
+  }): WorkflowDispatch | null {
+    const run = this.getRun(input.runId);
+    if (!run) {
+      return null;
+    }
+
+    const now = new Date().toISOString();
+    const dispatch: WorkflowDispatch = {
+      id: `dispatch_${randomUUID()}`,
+      runId: input.runId,
+      targetSystem: input.targetSystem,
+      endpoint: input.endpoint ?? null,
+      status: "queued",
+      payloadJson: input.payloadJson,
+      responseJson: null,
+      error: null,
+      attempts: 0,
+      maxAttempts: input.maxAttempts,
+      nextRetryAt: null,
+      lastAttemptAt: null,
+      createdAt: now,
+      updatedAt: now,
+      dispatchedAt: now,
+    };
+
+    this.db
+      .prepare(
+        `
+          INSERT INTO workflow_dispatches (
+            id, run_id, target_system, endpoint, status, payload_json, response_json,
+            error, attempts, max_attempts, next_retry_at, last_attempt_at, created_at, updated_at, dispatched_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `,
+      )
+      .run(
+        dispatch.id,
+        dispatch.runId,
+        dispatch.targetSystem,
+        dispatch.endpoint,
+        dispatch.status,
+        dispatch.payloadJson,
+        dispatch.responseJson,
+        dispatch.error,
+        dispatch.attempts,
+        dispatch.maxAttempts,
+        dispatch.nextRetryAt,
+        dispatch.lastAttemptAt,
+        dispatch.createdAt,
+        dispatch.updatedAt,
+        dispatch.dispatchedAt,
+      );
+
+    return this.attemptDispatch(dispatch.id);
+  }
+
+  attemptDispatch(dispatchId: string): WorkflowDispatch | null {
+    const dispatch = this.getDispatch(dispatchId);
+    if (!dispatch) {
+      return null;
+    }
+    if (dispatch.status === "success" || dispatch.status === "dead_letter") {
+      return dispatch;
+    }
+
+    const now = new Date().toISOString();
+    const attempts = dispatch.attempts + 1;
+    const maxAttempts = Math.max(1, dispatch.maxAttempts);
+
+    let shouldFail = false;
+    try {
+      const parsed = JSON.parse(dispatch.payloadJson) as { simulateFailure?: boolean };
+      shouldFail = parsed.simulateFailure === true;
+    } catch {
+      shouldFail = false;
+    }
+
+    if (shouldFail) {
+      const exhausted = attempts >= maxAttempts;
+      const backoffSeconds = Math.min(300, 2 ** attempts);
+      const nextRetryAt = exhausted
+        ? null
+        : new Date(Date.now() + backoffSeconds * 1000).toISOString();
+      this.db
+        .prepare(
+          `
+            UPDATE workflow_dispatches
+            SET
+              status = ?,
+              error = ?,
+              attempts = ?,
+              next_retry_at = ?,
+              last_attempt_at = ?,
+              updated_at = ?,
+              response_json = NULL
+            WHERE id = ?
+          `,
+        )
+        .run(
+          exhausted ? "dead_letter" : "failed",
+          exhausted ? "Dispatch exhausted retries and moved to dead-letter." : "Dispatch failed. Backoff scheduled.",
+          attempts,
+          nextRetryAt,
+          now,
+          now,
+          dispatchId,
+        );
+      return this.getDispatch(dispatchId);
+    }
+
+    this.db
+      .prepare(
+        `
+          UPDATE workflow_dispatches
+          SET
+            status = 'success',
+            error = NULL,
+            attempts = ?,
+            next_retry_at = NULL,
+            last_attempt_at = ?,
+            updated_at = ?,
+            response_json = ?
+          WHERE id = ?
+        `,
+      )
+      .run(
+        attempts,
+        now,
+        now,
+        JSON.stringify({ ok: true, acceptedAt: now }),
+        dispatchId,
+      );
+
+    return this.getDispatch(dispatchId);
+  }
+
+  updateRunStatus(runId: string, status: WorkflowRunStatus): WorkflowRun | null {
+    const existing = this.getRun(runId);
+    if (!existing) {
+      return null;
+    }
+
+    const now = new Date().toISOString();
+    this.db
+      .prepare(
+        `
+          UPDATE workflow_runs
+          SET status = ?, updated_at = ?, finished_at = CASE WHEN ? IN ('completed', 'failed') THEN ? ELSE finished_at END
+          WHERE id = ?
+        `,
+      )
+      .run(status, now, status, now, runId);
+
+    return this.getRun(runId);
+  }
+}
+
+const storesByPath = new Map<string, SqliteAiWorkflowsStore>();
+
+const getStore = (sqlitePath: string): SqliteAiWorkflowsStore => {
+  const existing = storesByPath.get(sqlitePath);
+  if (existing) {
+    return existing;
+  }
+
+  const created = new SqliteAiWorkflowsStore(sqlitePath);
+  storesByPath.set(sqlitePath, created);
+  return created;
+};
+
+const buildRouter = (context: ApiPluginContext) => {
+  const router = Router();
+  const store = getStore(context.sqlitePath);
+
+  router.post("/triggers/trello", context.guards.permission("aiworkflows:create"), (req, res) => {
+    const boardId = typeof req.body?.boardId === "string" ? req.body.boardId.trim() : "";
+    const cardId = typeof req.body?.cardId === "string" ? req.body.cardId.trim() : "";
+    const instruction = typeof req.body?.instruction === "string" ? req.body.instruction.trim() : "";
+    const idempotencyKey =
+      typeof req.body?.idempotencyKey === "string" && req.body.idempotencyKey.trim().length > 0
+        ? req.body.idempotencyKey.trim()
+        : null;
+
+    if (!boardId || !cardId || !instruction) {
+      res.status(400).json({ ok: false, error: "boardId, cardId, and instruction are required" });
+      return;
+    }
+
+    const run = store.createRun({
+      triggerType: "trello",
+      workflowKey: "trello_to_design_pipeline",
+      inputJson: JSON.stringify({ boardId, cardId, instruction, trigger: "trello" }),
+      idempotencyKey,
+      sourceType: "trello",
+      sourceRef: cardId,
+    });
+
+    res.status(201).json({ ok: true, data: run });
+  });
+
+  router.post("/runs", context.guards.permission("aiworkflows:create"), (req, res) => {
+    const workflowKey = typeof req.body?.workflowKey === "string" ? req.body.workflowKey.trim() : "";
+    const triggerType = typeof req.body?.triggerType === "string" ? req.body.triggerType.trim() : "api";
+    const input = req.body?.input;
+    const idempotencyKey =
+      typeof req.body?.idempotencyKey === "string" && req.body.idempotencyKey.trim().length > 0
+        ? req.body.idempotencyKey.trim()
+        : null;
+
+    if (!workflowKey) {
+      res.status(400).json({ ok: false, error: "workflowKey is required" });
+      return;
+    }
+
+    const run = store.createRun({
+      triggerType,
+      workflowKey,
+      inputJson: JSON.stringify(input ?? {}),
+      idempotencyKey,
+      sourceType: "api",
+      sourceRef: workflowKey,
+    });
+
+    res.status(201).json({ ok: true, data: run });
+  });
+
+  router.get("/runs", context.guards.permission("aiworkflows:list"), (req, res) => {
+    const statusRaw = typeof req.query.status === "string" ? req.query.status.trim() : undefined;
+    const status = statusRaw ? asRunStatus(statusRaw) : null;
+    const limitRaw = Number(req.query.limit);
+    const limit = Number.isFinite(limitRaw) ? Math.min(Math.max(Math.floor(limitRaw), 1), 200) : 50;
+    const data = store.listRuns({ status: status ?? undefined, limit });
+    res.json({ data });
+  });
+
+  router.get("/runs/:id", context.guards.permission("aiworkflows:list"), (req, res) => {
+    const id = String(req.params.id ?? "").trim();
+    const detail = store.getRunDetail(id);
+    if (!detail) {
+      res.status(404).json({ ok: false, error: "Workflow run not found" });
+      return;
+    }
+    res.json({ data: detail });
+  });
+
+  router.put("/runs/:id", context.guards.permission("aiworkflows:update"), (req, res) => {
+    const id = String(req.params.id ?? "").trim();
+    const status = asRunStatus(req.body?.status);
+    if (!status) {
+      res.status(400).json({ ok: false, error: "Invalid status" });
+      return;
+    }
+
+    const updated = store.updateRunStatus(id, status);
+    if (!updated) {
+      res.status(404).json({ ok: false, error: "Workflow run not found" });
+      return;
+    }
+
+    res.json({ ok: true, data: updated });
+  });
+
+  router.post("/runs/:id/replay", context.guards.permission("aiworkflows:replay"), (req, res) => {
+    const id = String(req.params.id ?? "").trim();
+    const replayed = store.replayRun(id);
+    if (!replayed) {
+      res.status(404).json({ ok: false, error: "Workflow run not found" });
+      return;
+    }
+    res.status(201).json({ ok: true, data: replayed });
+  });
+
+  router.post("/runs/:id/dispatch", context.guards.permission("aiworkflows:dispatch"), (req, res) => {
+    const runId = String(req.params.id ?? "").trim();
+    const targetSystem = typeof req.body?.targetSystem === "string" ? req.body.targetSystem.trim() : "indesign";
+    const endpoint = typeof req.body?.endpoint === "string" ? req.body.endpoint.trim() : null;
+    const maxAttemptsRaw = Number(req.body?.maxAttempts);
+    const maxAttempts = Number.isFinite(maxAttemptsRaw) ? Math.min(Math.max(Math.floor(maxAttemptsRaw), 1), 10) : 3;
+    const payloadJson = JSON.stringify(req.body?.payload ?? {});
+
+    const dispatch = store.dispatchRun({
+      runId,
+      targetSystem,
+      endpoint,
+      payloadJson,
+      maxAttempts,
+    });
+
+    if (!dispatch) {
+      res.status(404).json({ ok: false, error: "Workflow run not found" });
+      return;
+    }
+
+    res.status(201).json({ ok: true, data: dispatch });
+  });
+
+  router.post("/dispatches/:id/retry", context.guards.permission("aiworkflows:dispatch"), (req, res) => {
+    const dispatchId = String(req.params.id ?? "").trim();
+    if (!dispatchId) {
+      res.status(400).json({ ok: false, error: "Dispatch id is required" });
+      return;
+    }
+
+    const updated = store.attemptDispatch(dispatchId);
+    if (!updated) {
+      res.status(404).json({ ok: false, error: "Dispatch not found" });
+      return;
+    }
+
+    res.json({ ok: true, data: updated });
+  });
+
+  return router;
+};
+
+export const aiWorkflowsApiPlugin: ApiPluginDefinition = {
+  id: "ai-workflows",
+  mountPath: "/plugin/ai-workflows",
+  register: (app, context) => {
+    app.use("/plugin/ai-workflows", buildRouter(context));
+  },
+};

@@ -8,6 +8,9 @@ import { RetentionPage } from "../pages/RetentionPage";
 import { IncidentManagementPage } from "../pages/IncidentManagementPage";
 import { ApprovalWorkflowsPage } from "../pages/ApprovalWorkflowsPage";
 import { PolicyEnginePage } from "../pages/PolicyEnginePage";
+import { QueueOpsPage } from "../pages/QueueOpsPage";
+import { IntegrationHubPage } from "../pages/IntegrationHubPage";
+import { AiWorkflowOrchestratorPage } from "../pages/AiWorkflowOrchestratorPage";
 
 const asBoolean = (value: string | boolean | undefined, fallback: boolean): boolean => {
   if (value === undefined) {
@@ -125,6 +128,39 @@ export const customPlugins: AppPluginDefinition[] = [
     route: {
       path: "/plugins/policy-engine",
       render: () => <PolicyEnginePage />,
+    },
+  },
+  {
+    id: "queue-ops",
+    name: "Queue Ops",
+    status: templateModeEnabled ? "inactive" : "active",
+    description: "Queue and workflow operations controls with health and failed-job recovery actions.",
+    resource: { name: "queueOps", list: "/plugins/queue-ops" },
+    route: {
+      path: "/plugins/queue-ops",
+      render: () => <QueueOpsPage />,
+    },
+  },
+  {
+    id: "integration-hub",
+    name: "Integration Hub",
+    status: templateModeEnabled ? "inactive" : "active",
+    description: "Connector inventory, connectivity testing, and sync diagnostics for external pipeline systems.",
+    resource: { name: "integrations", list: "/plugins/integrations" },
+    route: {
+      path: "/plugins/integrations",
+      render: () => <IntegrationHubPage />,
+    },
+  },
+  {
+    id: "ai-workflow-orchestrator",
+    name: "AI Workflow Orchestrator",
+    status: templateModeEnabled ? "inactive" : "active",
+    description: "Stateful orchestration for Trello -> AI/RAG -> InDesign -> Canto pipeline runs.",
+    resource: { name: "aiWorkflows", list: "/plugins/ai-workflows" },
+    route: {
+      path: "/plugins/ai-workflows",
+      render: () => <AiWorkflowOrchestratorPage />,
     },
   },
 ];
