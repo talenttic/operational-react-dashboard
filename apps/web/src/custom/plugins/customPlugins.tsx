@@ -13,6 +13,8 @@ import { IntegrationHubPage } from "../pages/IntegrationHubPage";
 import { AiWorkflowOrchestratorPage } from "../pages/AiWorkflowOrchestratorPage";
 import { CredentialHealthPage } from "../pages/CredentialHealthPage";
 import { ComplianceCenterPage } from "../pages/ComplianceCenterPage";
+import { ChangeManagementPage } from "../pages/ChangeManagementPage";
+import { CronjobRunsPage, CronjobsPage } from "../pages/CronjobsPage";
 
 const asBoolean = (value: string | boolean | undefined, fallback: boolean): boolean => {
   if (value === undefined) {
@@ -185,6 +187,38 @@ export const customPlugins: AppPluginDefinition[] = [
     route: {
       path: "/plugins/compliance",
       render: () => <ComplianceCenterPage />,
+    },
+  },
+  {
+    id: "change-management",
+    name: "Change Management",
+    status: templateModeEnabled ? "inactive" : "active",
+    description: "Change request lifecycle management with maintenance window coordination.",
+    resource: { name: "changeManagement", list: "/plugins/change-management" },
+    route: {
+      path: "/plugins/change-management",
+      render: () => <ChangeManagementPage />,
+    },
+  },
+  {
+    id: "cronjobs",
+    name: "Cronjob Orchestrator",
+    status: templateModeEnabled ? "inactive" : "active",
+    description: "Recurring job scheduling with manual run controls and execution history.",
+    resource: { name: "cronjobs", list: "/plugins/cronjobs" },
+    route: {
+      path: "/plugins/cronjobs",
+      render: () => <CronjobsPage />,
+    },
+  },
+  {
+    id: "cronjobs-runs",
+    name: "Cronjob Runs",
+    status: templateModeEnabled ? "inactive" : "active",
+    description: "Dedicated run history view for cronjob executions.",
+    route: {
+      path: "/plugins/cronjobs/runs",
+      render: () => <CronjobRunsPage />,
     },
   },
 ];
