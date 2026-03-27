@@ -23,8 +23,10 @@ Incident management API permissions:
 - `incidents:create`
 - `incidents:update`
 - `incidents:assign`
+- `incidents:resolve`
 - `incidents:comment`
 - Default seed behavior: `admin` includes all of the above; `user` and `viewer` do not.
+- Endpoint set is mounted at `/plugin/incidents` (legacy alias `/plugin/incident-management` is retained).
 
 Queue/workflow ops API permissions:
 - `queues:list`

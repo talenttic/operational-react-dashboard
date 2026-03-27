@@ -30,7 +30,7 @@ Goal: provide implementation-ready plugin blueprints for enterprise-grade extens
 - [x] Notification Center Plugin
 
 ### Tier 1: Enterprise Control Plane (implement first)
-- [ ] Incident Management Plugin
+- [x] Incident Management Plugin
 - [x] Approval Workflows Plugin
 - [x] Policy Engine Plugin
 - [x] Integration Hub Plugin
@@ -49,23 +49,23 @@ Goal: provide implementation-ready plugin blueprints for enterprise-grade extens
 ## Immediate Execution Plan (Next 3 Plugins)
 
 ### A) Incident Management Plugin (Start Now)
-- [ ] Phase 1 API scaffold:
-  - [ ] Create plugin module + route registration (`/plugin/incidents`).
-  - [ ] Add sqlite tables: `incidents`, `incident_events`, `incident_comments`.
-  - [ ] Seed RBAC permissions: `incidents:list|create|update|assign|resolve`.
-- [ ] Phase 1 endpoints:
-  - [ ] `GET /plugin/incidents` (filters: status, severity, owner, overdue).
-  - [ ] `POST /plugin/incidents` (validate title/severity/owner/slaDueAt).
-  - [ ] `PUT /plugin/incidents/:id` (status/severity/summary updates).
-  - [ ] `POST /plugin/incidents/:id/assign`.
-  - [ ] `POST /plugin/incidents/:id/resolve`.
-- [ ] Phase 1 UI:
-  - [ ] Route `/plugins/incidents`.
-  - [ ] List + severity/status badges + overdue flag.
-  - [ ] Detail panel with timeline from `incident_events`.
-- [ ] Phase 1 tests:
-  - [ ] API allow/deny authz tests.
-  - [ ] Incident state transition validation tests.
+- [x] Phase 1 API scaffold:
+  - [x] Create plugin module + route registration (`/plugin/incidents`).
+  - [x] Add sqlite tables: `incidents`, `incident_events`, `incident_comments`.
+  - [x] Seed RBAC permissions: `incidents:list|create|update|assign|resolve`.
+- [x] Phase 1 endpoints:
+  - [x] `GET /plugin/incidents` (filters: status, severity, owner, overdue).
+  - [x] `POST /plugin/incidents` (validate title/severity/owner/slaDueAt).
+  - [x] `PUT /plugin/incidents/:id` (status/severity/summary updates).
+  - [x] `POST /plugin/incidents/:id/assign`.
+  - [x] `POST /plugin/incidents/:id/resolve`.
+- [x] Phase 1 UI:
+  - [x] Route `/plugins/incidents`.
+  - [x] List + severity/status badges + overdue flag.
+  - [x] Detail panel with timeline from `incident_events`.
+- [x] Phase 1 tests:
+  - [x] API allow/deny authz tests.
+  - [x] Incident state transition validation tests.
 
 ### B) Approval Workflows Plugin (Immediately After Incidents)
 - [x] Phase 1 API scaffold + tables (`approval_workflows`, `approval_requests`, `approval_decisions`, `approval_notifications`).
@@ -84,34 +84,34 @@ Goal: provide implementation-ready plugin blueprints for enterprise-grade extens
 ## 1) Incident Management Plugin
 
 ### Scope
-- [ ] Incident CRUD with severity, status, owner, SLA due date.
-- [ ] Timeline/comments and state transitions.
-- [ ] Queue views: open, critical, overdue.
+- [x] Incident CRUD with severity, status, owner, SLA due date.
+- [x] Timeline/comments and state transitions.
+- [x] Queue views: open, critical, overdue.
 
 ### Backend
-- [ ] Mount path: `/plugin/incidents`.
-- [ ] Endpoints:
-  - [ ] `GET /plugin/incidents`
-  - [ ] `POST /plugin/incidents`
-  - [ ] `PUT /plugin/incidents/:id`
-  - [ ] `POST /plugin/incidents/:id/assign`
-  - [ ] `POST /plugin/incidents/:id/resolve`
-- [ ] DB tables: `incidents`, `incident_events`, `incident_comments`.
+- [x] Mount path: `/plugin/incidents`.
+- [x] Endpoints:
+  - [x] `GET /plugin/incidents`
+  - [x] `POST /plugin/incidents`
+  - [x] `PUT /plugin/incidents/:id`
+  - [x] `POST /plugin/incidents/:id/assign`
+  - [x] `POST /plugin/incidents/:id/resolve`
+- [x] DB tables: `incidents`, `incident_events`, `incident_comments`.
 
 ### Permissions
-- [ ] `incidents:list`
-- [ ] `incidents:create`
-- [ ] `incidents:update`
-- [ ] `incidents:assign`
-- [ ] `incidents:resolve`
+- [x] `incidents:list`
+- [x] `incidents:create`
+- [x] `incidents:update`
+- [x] `incidents:assign`
+- [x] `incidents:resolve`
 
 ### Frontend
-- [ ] Routes: `/plugins/incidents`, `/plugins/incidents/:id`.
-- [ ] Board/list view + details panel + SLA indicators.
+- [x] Routes: `/plugins/incidents`, `/plugins/incidents/:id`.
+- [x] Board/list view + details panel + SLA indicators.
 
 ### Tests
-- [ ] API authz deny/allow by permission.
-- [ ] State transition validation tests.
+- [x] API authz deny/allow by permission.
+- [x] State transition validation tests.
 - [ ] Frontend role-based action visibility tests.
 
 ---
