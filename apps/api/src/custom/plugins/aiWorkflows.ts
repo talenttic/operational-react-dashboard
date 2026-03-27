@@ -73,6 +73,16 @@ type WorkflowSource = {
   createdAt: string;
 };
 
+type WorkflowDecisionPayload = {
+  action: string;
+  destination: string;
+  confidence: number;
+  rationale: string;
+  requiresHumanApproval: boolean;
+};
+
+type DispatchPolicyOutcome = "allow" | "warn" | "deny" | "require_approval";
+
 const asRunStatus = (value: unknown): WorkflowRunStatus | null => {
   if (
     value === "queued" ||
@@ -84,6 +94,58 @@ const asRunStatus = (value: unknown): WorkflowRunStatus | null => {
     return value;
   }
   return null;
+};
+
+const parseDecisionPayload = (
+  candidate: unknown,
+): { ok: true; value: WorkflowDecisionPayload } | { ok: false; error: string } => {
+  const parsed = (() => {
+    if (typeof candidate === "string") {
+      try {
+        return JSON.parse(candidate) as unknown;
+      } catch {
+        return null;
+      }
+    }
+    return candidate;
+  })();
+
+  if (!parsed || typeof parsed !== "object") {
+    return { ok: false, error: "Decision output must be a JSON object" };
+  }
+
+  const decision = parsed as Partial<WorkflowDecisionPayload>;
+  if (typeof decision.action !== "string" || decision.action.trim().length < 1) {
+    return { ok: false, error: "Decision action must be a non-empty string" };
+  }
+  if (typeof decision.destination !== "string" || decision.destination.trim().length < 1) {
+    return { ok: false, error: "Decision destination must be a non-empty string" };
+  }
+  if (
+    typeof decision.confidence !== "number" ||
+    Number.isNaN(decision.confidence) ||
+    decision.confidence < 0 ||
+    decision.confidence > 1
+  ) {
+    return { ok: false, error: "Decision confidence must be a number between 0 and 1" };
+  }
+  if (typeof decision.rationale !== "string" || decision.rationale.trim().length < 1) {
+    return { ok: false, error: "Decision rationale must be a non-empty string" };
+  }
+  if (typeof decision.requiresHumanApproval !== "boolean") {
+    return { ok: false, error: "Decision requiresHumanApproval must be a boolean" };
+  }
+
+  return {
+    ok: true,
+    value: {
+      action: decision.action.trim(),
+      destination: decision.destination.trim(),
+      confidence: decision.confidence,
+      rationale: decision.rationale.trim(),
+      requiresHumanApproval: decision.requiresHumanApproval,
+    },
+  };
 };
 
 class SqliteAiWorkflowsStore {
@@ -191,6 +253,142 @@ class SqliteAiWorkflowsStore {
     if (!existing.has("last_attempt_at")) {
       this.db.exec("ALTER TABLE workflow_dispatches ADD COLUMN last_attempt_at TEXT");
     }
+  }
+
+  private recordWorkflowEvent(input: {
+    runId: string;
+    correlationId: string;
+    message: "workflow.triggered" | "workflow.assessed" | "workflow.dispatched" | "workflow.failed";
+    statusCode: number;
+    payload: Record<string, unknown>;
+    level?: "info" | "warn" | "error";
+  }) {
+    const now = new Date().toISOString();
+    try {
+      this.db
+        .prepare(
+          `
+            INSERT INTO app_logs (
+              id, timestamp, level, direction, source, path, method, status_code,
+              correlation_id, trace_id, actor_user_id, actor_email, message, payload
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          `,
+        )
+        .run(
+          `log_${randomUUID()}`,
+          now,
+          input.level ?? "info",
+          "internal",
+          "plugin.ai-workflows",
+          `/plugin/ai-workflows/runs/${input.runId}`,
+          "INTERNAL",
+          input.statusCode,
+          input.correlationId,
+          `trace_${randomUUID()}`,
+          null,
+          null,
+          input.message,
+          JSON.stringify({
+            runId: input.runId,
+            ...input.payload,
+            recordedAt: now,
+          }),
+        );
+    } catch {
+      // Logging is non-critical to workflow execution.
+    }
+  }
+
+  evaluateDispatchPolicy(run: WorkflowRun, targetSystem: string): {
+    outcome: DispatchPolicyOutcome;
+    matchedRuleIds: string[];
+    matchedRuleNames: string[];
+  } {
+    try {
+      const rows = this.db
+        .prepare(
+          `
+            SELECT id, name, conditions, actions, priority
+            FROM policy_rules
+            WHERE status = 'active'
+            ORDER BY priority DESC, created_at DESC
+          `,
+        )
+        .all() as Array<{
+          id: string;
+          name: string;
+          conditions: string;
+          actions: string;
+          priority: number;
+        }>;
+
+      let outcome: DispatchPolicyOutcome = "allow";
+      const matchedRuleIds: string[] = [];
+      const matchedRuleNames: string[] = [];
+
+      for (const row of rows) {
+        const conditionsRaw = JSON.parse(row.conditions) as Record<string, unknown>;
+        const actionsRaw = JSON.parse(row.actions) as unknown;
+        const actions = Array.isArray(actionsRaw)
+          ? actionsRaw.filter((value): value is string => typeof value === "string")
+          : [];
+
+        const conditionResourceType = typeof conditionsRaw.resourceType === "string" ? conditionsRaw.resourceType : "";
+        const conditionWorkflowKey = typeof conditionsRaw.workflowKey === "string" ? conditionsRaw.workflowKey : "";
+        const conditionAction = typeof conditionsRaw.action === "string" ? conditionsRaw.action : "";
+        const conditionTargetSystem = typeof conditionsRaw.targetSystem === "string" ? conditionsRaw.targetSystem : "";
+
+        const matches =
+          (!conditionResourceType || conditionResourceType === "ai_workflow_dispatch") &&
+          (!conditionWorkflowKey || conditionWorkflowKey === run.workflowKey) &&
+          (!conditionAction || conditionAction === "dispatch") &&
+          (!conditionTargetSystem || conditionTargetSystem === targetSystem);
+
+        if (!matches) {
+          continue;
+        }
+
+        matchedRuleIds.push(row.id);
+        matchedRuleNames.push(row.name);
+
+        if (actions.includes("deny")) {
+          outcome = "deny";
+          break;
+        }
+        if (actions.includes("require_approval")) {
+          outcome = "require_approval";
+          continue;
+        }
+        if (actions.includes("warn") || actions.includes("audit")) {
+          if (outcome === "allow") {
+            outcome = "warn";
+          }
+        }
+      }
+
+      return { outcome, matchedRuleIds, matchedRuleNames };
+    } catch {
+      return { outcome: "allow", matchedRuleIds: [], matchedRuleNames: [] };
+    }
+  }
+
+  recordPolicyBlock(
+    run: WorkflowRun,
+    targetSystem: string,
+    policyDecision: { outcome: DispatchPolicyOutcome; matchedRuleIds: string[]; matchedRuleNames: string[] },
+  ) {
+    this.recordWorkflowEvent({
+      runId: run.id,
+      correlationId: run.correlationId,
+      message: "workflow.failed",
+      statusCode: policyDecision.outcome === "deny" ? 403 : 202,
+      level: policyDecision.outcome === "deny" ? "error" : "warn",
+      payload: {
+        reason: "policy_gate",
+        targetSystem,
+        policy: policyDecision,
+      },
+    });
   }
 
   listRuns(input: { status?: WorkflowRunStatus; limit: number }): WorkflowRun[] {
@@ -441,7 +639,7 @@ class SqliteAiWorkflowsStore {
     return run;
   }
 
-  private seedDecisionFlow(runId: string) {
+  private seedDecisionFlow(runId: string): WorkflowDecisionPayload {
     const now = new Date().toISOString();
     const steps: Array<{
       stepName: string;
@@ -497,13 +695,18 @@ class SqliteAiWorkflowsStore {
         );
     }
 
-    const decision = {
+    const decisionCandidate: WorkflowDecisionPayload = {
       action: "dispatch_to_indesign",
       destination: "indesign",
       confidence: 0.78,
       rationale: "Seeded deterministic decision from workflow scaffold.",
       requiresHumanApproval: false,
     };
+    const validatedDecision = parseDecisionPayload(decisionCandidate);
+    if (!validatedDecision.ok) {
+      throw new Error(`Invalid seeded decision payload: ${validatedDecision.error}`);
+    }
+    const decision = validatedDecision.value;
 
     this.db
       .prepare(
@@ -532,6 +735,8 @@ class SqliteAiWorkflowsStore {
         `,
       )
       .run(JSON.stringify(decision), now, now, runId);
+
+    return decision;
   }
 
   private insertSource(input: {
@@ -618,8 +823,33 @@ class SqliteAiWorkflowsStore {
       });
     }
 
-    this.seedDecisionFlow(run.id);
-    return this.getRun(run.id) as WorkflowRun;
+    const decision = this.seedDecisionFlow(run.id);
+    const created = this.getRun(run.id) as WorkflowRun;
+
+    this.recordWorkflowEvent({
+      runId: created.id,
+      correlationId: created.correlationId,
+      message: "workflow.triggered",
+      statusCode: 201,
+      payload: {
+        triggerType: created.triggerType,
+        workflowKey: created.workflowKey,
+        idempotencyKey: created.idempotencyKey,
+      },
+    });
+
+    this.recordWorkflowEvent({
+      runId: created.id,
+      correlationId: created.correlationId,
+      message: "workflow.assessed",
+      statusCode: 200,
+      payload: {
+        decision,
+        status: created.status,
+      },
+    });
+
+    return created;
   }
 
   replayRun(runId: string): WorkflowRun | null {
@@ -713,6 +943,8 @@ class SqliteAiWorkflowsStore {
     const now = new Date().toISOString();
     const attempts = dispatch.attempts + 1;
     const maxAttempts = Math.max(1, dispatch.maxAttempts);
+    const run = this.getRun(dispatch.runId);
+    const correlationId = run?.correlationId ?? `corr_${dispatch.runId}`;
 
     let shouldFail = false;
     try {
@@ -752,7 +984,23 @@ class SqliteAiWorkflowsStore {
           now,
           dispatchId,
         );
-      return this.getDispatch(dispatchId);
+      const failedDispatch = this.getDispatch(dispatchId);
+      this.recordWorkflowEvent({
+        runId: dispatch.runId,
+        correlationId,
+        message: "workflow.failed",
+        statusCode: exhausted ? 500 : 429,
+        level: exhausted ? "error" : "warn",
+        payload: {
+          dispatchId: dispatch.id,
+          targetSystem: dispatch.targetSystem,
+          status: exhausted ? "dead_letter" : "failed",
+          attempts,
+          maxAttempts,
+          nextRetryAt,
+        },
+      });
+      return failedDispatch;
     }
 
     this.db
@@ -778,7 +1026,20 @@ class SqliteAiWorkflowsStore {
         dispatchId,
       );
 
-    return this.getDispatch(dispatchId);
+    const successDispatch = this.getDispatch(dispatchId);
+    this.recordWorkflowEvent({
+      runId: dispatch.runId,
+      correlationId,
+      message: "workflow.dispatched",
+      statusCode: 200,
+      payload: {
+        dispatchId: dispatch.id,
+        targetSystem: dispatch.targetSystem,
+        endpoint: dispatch.endpoint,
+        attempts,
+      },
+    });
+    return successDispatch;
   }
 
   updateRunStatus(runId: string, status: WorkflowRunStatus): WorkflowRun | null {
@@ -919,11 +1180,47 @@ const buildRouter = (context: ApiPluginContext) => {
 
   router.post("/runs/:id/dispatch", context.guards.permission("aiworkflows:dispatch"), (req, res) => {
     const runId = String(req.params.id ?? "").trim();
+    const run = store.getRun(runId);
+    if (!run) {
+      res.status(404).json({ ok: false, error: "Workflow run not found" });
+      return;
+    }
+
+    const decisionCandidate = req.body?.decision ?? run.decisionJson;
+    const validatedDecision = parseDecisionPayload(decisionCandidate);
+    if (!validatedDecision.ok) {
+      res.status(422).json({ ok: false, error: validatedDecision.error });
+      return;
+    }
+
     const targetSystem = typeof req.body?.targetSystem === "string" ? req.body.targetSystem.trim() : "indesign";
+    const policyDecision = store.evaluateDispatchPolicy(run, targetSystem);
+    if (policyDecision.outcome === "deny") {
+      store.recordPolicyBlock(run, targetSystem, policyDecision);
+      res.status(403).json({
+        ok: false,
+        error: "Dispatch blocked by policy",
+        policy: policyDecision,
+      });
+      return;
+    }
+    if (policyDecision.outcome === "require_approval") {
+      store.recordPolicyBlock(run, targetSystem, policyDecision);
+      res.status(202).json({
+        ok: false,
+        requiresApproval: true,
+        policy: policyDecision,
+      });
+      return;
+    }
+
     const endpoint = typeof req.body?.endpoint === "string" ? req.body.endpoint.trim() : null;
     const maxAttemptsRaw = Number(req.body?.maxAttempts);
     const maxAttempts = Number.isFinite(maxAttemptsRaw) ? Math.min(Math.max(Math.floor(maxAttemptsRaw), 1), 10) : 3;
-    const payloadJson = JSON.stringify(req.body?.payload ?? {});
+    const payloadJson = JSON.stringify({
+      ...(req.body?.payload ?? {}),
+      decision: validatedDecision.value,
+    });
 
     const dispatch = store.dispatchRun({
       runId,

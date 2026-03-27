@@ -52,6 +52,9 @@ AI workflow orchestrator API permissions:
 - `aiworkflows:update`
 - Default seed behavior: `admin` includes all of the above; `user` and `viewer` do not.
 - Dispatch behavior: `POST /plugin/ai-workflows/runs/:id/dispatch` now performs first attempt immediately, stores retry metadata, and supports manual retry via `POST /plugin/ai-workflows/dispatches/:id/retry` until `dead_letter`.
+- Decision validation: dispatch requests reject invalid decision payloads with `422` unless `action`, `destination`, `confidence` (0..1), `rationale`, and `requiresHumanApproval` are valid.
+- Workflow audit events: internal app logs include `workflow.triggered`, `workflow.assessed`, `workflow.dispatched`, and `workflow.failed` with source `plugin.ai-workflows`.
+- Policy binding: AI dispatch now evaluates active `policy_rules` (resourceType `ai_workflow_dispatch`) and blocks (`403`) when matched actions include `deny`; `require_approval` yields `202`.
 
 Quick scaffold command:
 

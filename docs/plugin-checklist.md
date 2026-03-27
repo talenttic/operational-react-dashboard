@@ -32,7 +32,7 @@ Goal: provide implementation-ready plugin blueprints for enterprise-grade extens
 ### Tier 1: Enterprise Control Plane (implement first)
 - [ ] Incident Management Plugin
 - [ ] Approval Workflows Plugin
-- [ ] Policy Engine Plugin
+- [x] Policy Engine Plugin
 - [x] Integration Hub Plugin
 
 ### Tier 2: Governance and Scale
@@ -74,10 +74,10 @@ Goal: provide implementation-ready plugin blueprints for enterprise-grade extens
 - [ ] Add policy hook integration point (future link with Policy Engine).
 
 ### C) Policy Engine Plugin (Third)
-- [ ] Phase 1 deterministic rules engine only (no agentic execution).
-- [ ] `POST /plugin/policies/simulate` for dry-run gate checks.
-- [ ] Bind policies to high-risk actions (config writes, deploy, dispatch).
-- [ ] Enforce `allow|warn|deny|require_approval` outcomes.
+- [x] Phase 1 deterministic rules engine only (no agentic execution).
+- [x] `POST /plugin/policy-engine/evaluate` for dry-run gate checks.
+- [x] Bind policies to high-risk actions (config writes, deploy, dispatch).
+- [x] Enforce `allow|warn|deny|require_approval` outcomes.
 
 ---
 
@@ -305,30 +305,32 @@ Goal: provide implementation-ready plugin blueprints for enterprise-grade extens
 ## 7) Policy Engine Plugin
 
 ### Scope
-- [ ] Policy definitions for pre-action checks (allow/warn/deny/require approval).
-- [ ] Dry-run and policy simulation.
+- [x] Policy definitions for pre-action checks (allow/warn/deny/require approval).
+- [x] Dry-run and policy simulation.
 
 ### Backend
-- [ ] Mount path: `/plugin/policies`.
+- [x] Mount path: `/plugin/policy-engine`.
 - [ ] Endpoints:
-  - [ ] `GET /plugin/policies`
-  - [ ] `POST /plugin/policies`
-  - [ ] `PUT /plugin/policies/:id`
-  - [ ] `POST /plugin/policies/simulate`
-- [ ] DB tables: `policy_rules`, `policy_bindings`, `policy_evaluations`.
+  - [x] `GET /plugin/policy-engine/rules`
+  - [x] `POST /plugin/policy-engine/rules`
+  - [x] `PUT /plugin/policy-engine/rules/:id`
+  - [x] `POST /plugin/policy-engine/evaluate`
+- [x] DB tables: `policy_rules`, `policy_evaluations`, `policy_violations`, `policy_gates`, `policy_gate_evaluations`.
 
 ### Permissions
-- [ ] `policies:list`
-- [ ] `policies:update`
-- [ ] `policies:simulate`
+- [x] `policies:list`
+- [x] `policies:create`
+- [x] `policies:read`
+- [x] `policies:update`
+- [x] `policies:evaluate`
 
 ### Frontend
-- [ ] Route: `/plugins/policies`.
-- [ ] Rule editor + simulation panel.
+- [x] Route: `/plugins/policy-engine`.
+- [x] Rule editor + simulation panel.
 
 ### Tests
-- [ ] Deterministic policy evaluation tests.
-- [ ] Simulation contract tests.
+- [x] Deterministic policy evaluation tests.
+- [x] Simulation contract tests.
 
 ---
 
@@ -508,11 +510,11 @@ Goal: provide implementation-ready plugin blueprints for enterprise-grade extens
 - [x] `aiworkflows:update`
 
 ### Runtime/Execution Controls
-- [ ] Enforce JSON schema for model outputs before decision acceptance.
+- [x] Enforce JSON schema for model outputs before decision acceptance.
 - [x] Add idempotency key support on trigger and run creation.
 - [x] Add retry/backoff + dead-letter handling for dispatch failures.
 - [x] Store correlation IDs across trigger -> decision -> dispatch chain.
-- [ ] Add per-step audit events (`workflow.triggered`, `workflow.assessed`, `workflow.dispatched`, `workflow.failed`).
+- [x] Add per-step audit events (`workflow.triggered`, `workflow.assessed`, `workflow.dispatched`, `workflow.failed`).
 
 ### Agent Introduction Policy
 - [ ] Phase 1 (default): deterministic workflow engine only (rules + RAG + typed decision output).
@@ -530,9 +532,9 @@ Goal: provide implementation-ready plugin blueprints for enterprise-grade extens
 - [x] Replay + manual dispatch controls (permission-gated).
 
 ### Tests
-- [ ] Authz allow/deny tests for each endpoint.
+- [x] Authz allow/deny tests for each endpoint.
 - [x] Idempotency tests (duplicate trigger does not duplicate side effects).
-- [ ] Decision schema validation tests.
+- [x] Decision schema validation tests.
 - [x] Dispatch retry/dead-letter tests.
 - [x] Contract tests for run detail payload shape.
 

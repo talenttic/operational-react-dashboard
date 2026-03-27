@@ -1,10 +1,29 @@
-import { beforeAll, describe, expect, it } from "vitest";
-import { authenticatedFetch } from "../../helpers/auth-helper";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { authenticatedFetch, loginAsAdmin } from "../../helpers/auth-helper";
+import { getBaseUrl } from "../../helpers/test-server";
 
 describe("AI Workflow Orchestrator Plugin API", () => {
   let runId = "";
+  let dispatchIdForRetry = "";
+  let adminToken = "";
+  let baseUrl = "";
+  let originalAdminPermissions: string[] = [];
+
+  const adminFetch = async (path: string, options: RequestInit = {}) =>
+    fetch(`${baseUrl}${path}`, {
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${adminToken}`,
+        ...options.headers,
+      },
+    });
 
   beforeAll(async () => {
+    baseUrl = getBaseUrl();
+    const login = await loginAsAdmin();
+    adminToken = login.token;
+
     const createResponse = await authenticatedFetch("/plugin/ai-workflows/runs", {
       method: "POST",
       body: JSON.stringify({
@@ -22,6 +41,24 @@ describe("AI Workflow Orchestrator Plugin API", () => {
     const createData = await createResponse.json();
     runId = String(createData?.data?.id ?? "");
     expect(runId.length).toBeGreaterThan(0);
+
+    const permissionResponse = await adminFetch("/rbac/roles/role_admin/permissions");
+    expect(permissionResponse.status).toBe(200);
+    const permissionData = (await permissionResponse.json()) as { data?: string[] };
+    originalAdminPermissions = permissionData.data ?? [];
+    expect(originalAdminPermissions.length).toBeGreaterThan(0);
+  });
+
+  afterAll(async () => {
+    if (!adminToken || originalAdminPermissions.length === 0) {
+      return;
+    }
+    await adminFetch("/rbac/roles/role_admin/permissions", {
+      method: "PUT",
+      body: JSON.stringify({
+        permissions: originalAdminPermissions,
+      }),
+    });
   });
 
   it("lists runs", async () => {
@@ -86,6 +123,27 @@ describe("AI Workflow Orchestrator Plugin API", () => {
     expect(Number(data?.data?.attempts ?? 0)).toBeGreaterThanOrEqual(1);
   });
 
+  it("rejects invalid decision schema before dispatch", async () => {
+    const response = await authenticatedFetch(`/plugin/ai-workflows/runs/${runId}/dispatch`, {
+      method: "POST",
+      body: JSON.stringify({
+        targetSystem: "indesign",
+        endpoint: "/jobs/create-design",
+        decision: {
+          action: "dispatch_to_indesign",
+          confidence: 0.9,
+          rationale: "missing required fields",
+        },
+        payload: { runId },
+      }),
+    });
+
+    expect(response.status).toBe(422);
+    const data = await response.json();
+    expect(typeof data?.error).toBe("string");
+    expect(data.error.length).toBeGreaterThan(0);
+  });
+
   it("retries failed dispatch and moves to dead-letter", async () => {
     const createResponse = await authenticatedFetch(`/plugin/ai-workflows/runs/${runId}/dispatch`, {
       method: "POST",
@@ -98,11 +156,11 @@ describe("AI Workflow Orchestrator Plugin API", () => {
     });
     expect(createResponse.status).toBe(201);
     const createData = await createResponse.json();
-    const dispatchId = String(createData?.data?.id ?? "");
-    expect(dispatchId.length).toBeGreaterThan(0);
+    dispatchIdForRetry = String(createData?.data?.id ?? "");
+    expect(dispatchIdForRetry.length).toBeGreaterThan(0);
     expect(createData?.data?.status).toBe("failed");
 
-    const retryResponse = await authenticatedFetch(`/plugin/ai-workflows/dispatches/${dispatchId}/retry`, {
+    const retryResponse = await authenticatedFetch(`/plugin/ai-workflows/dispatches/${dispatchIdForRetry}/retry`, {
       method: "POST",
     });
     expect(retryResponse.status).toBe(200);
@@ -124,5 +182,127 @@ describe("AI Workflow Orchestrator Plugin API", () => {
     expect(response.status).toBe(201);
     const data = await response.json();
     expect(String(data?.data?.triggerType ?? "")).toBe("trello");
+  });
+
+  it("emits per-step workflow audit events", async () => {
+    const response = await authenticatedFetch("/logs?source=plugin.ai-workflows&limit=300");
+    expect(response.status).toBe(200);
+
+    const data = await response.json();
+    const messages = new Set(
+      (data?.data as Array<{ message?: string }> | undefined)?.map((entry) => String(entry.message ?? "")) ?? [],
+    );
+
+    expect(messages.has("workflow.triggered")).toBe(true);
+    expect(messages.has("workflow.assessed")).toBe(true);
+    expect(messages.has("workflow.dispatched")).toBe(true);
+    expect(messages.has("workflow.failed")).toBe(true);
+  });
+
+  it("blocks dispatch when active policy denies the action", async () => {
+    const ruleName = `Deny InDesign Dispatch ${Date.now()}`;
+    const createRuleResponse = await authenticatedFetch("/plugin/policy-engine/rules", {
+      method: "POST",
+      body: JSON.stringify({
+        name: ruleName,
+        description: "Block dispatches to InDesign for guardrail test",
+        conditions: {
+          resourceType: "ai_workflow_dispatch",
+          action: "dispatch",
+          targetSystem: "indesign",
+        },
+        actions: ["deny"],
+        priority: 999,
+      }),
+    });
+    expect(createRuleResponse.status).toBe(201);
+    const listRulesResponse = await authenticatedFetch("/plugin/policy-engine/rules?limit=200");
+    expect(listRulesResponse.status).toBe(200);
+    const listRulesData = await listRulesResponse.json();
+    const createdRule = (listRulesData?.data as Array<{ id: string; name: string }> | undefined)?.find(
+      (rule) => rule.name === ruleName,
+    );
+    const ruleId = String(createdRule?.id ?? "");
+    expect(ruleId.length).toBeGreaterThan(0);
+
+    try {
+      const response = await authenticatedFetch(`/plugin/ai-workflows/runs/${runId}/dispatch`, {
+        method: "POST",
+        body: JSON.stringify({
+          targetSystem: "indesign",
+          endpoint: "/jobs/create-design",
+          payload: { runId, reason: "policy-block-check" },
+        }),
+      });
+
+      expect(response.status).toBe(403);
+      const data = await response.json();
+      expect(data?.ok).toBe(false);
+      expect(String(data?.policy?.outcome ?? "")).toBe("deny");
+    } finally {
+      await authenticatedFetch(`/plugin/policy-engine/rules/${ruleId}`, {
+        method: "PUT",
+        body: JSON.stringify({ status: "archived" }),
+      });
+    }
+  });
+
+  it("denies access without aiworkflows permissions for each endpoint", async () => {
+    const restrictedPermissions = originalAdminPermissions.filter((permission) => !permission.startsWith("aiworkflows:"));
+    const updateResponse = await adminFetch("/rbac/roles/role_admin/permissions", {
+      method: "PUT",
+      body: JSON.stringify({
+        permissions: restrictedPermissions,
+      }),
+    });
+    expect(updateResponse.status).toBe(200);
+
+    const denyChecks: Array<Promise<Response>> = [
+      adminFetch("/plugin/ai-workflows/triggers/trello", {
+        method: "POST",
+        body: JSON.stringify({
+          boardId: "board-authz",
+          cardId: "card-authz",
+          instruction: "authz deny check",
+        }),
+      }),
+      adminFetch("/plugin/ai-workflows/runs", {
+        method: "POST",
+        body: JSON.stringify({
+          workflowKey: "trello_to_design_pipeline",
+          triggerType: "api",
+          input: { mode: "deny-check" },
+        }),
+      }),
+      adminFetch("/plugin/ai-workflows/runs?limit=10"),
+      adminFetch(`/plugin/ai-workflows/runs/${runId}`),
+      adminFetch(`/plugin/ai-workflows/runs/${runId}`, {
+        method: "PUT",
+        body: JSON.stringify({ status: "completed" }),
+      }),
+      adminFetch(`/plugin/ai-workflows/runs/${runId}/replay`, { method: "POST" }),
+      adminFetch(`/plugin/ai-workflows/runs/${runId}/dispatch`, {
+        method: "POST",
+        body: JSON.stringify({
+          targetSystem: "indesign",
+          endpoint: "/jobs/create-design",
+          payload: { runId },
+        }),
+      }),
+      adminFetch(`/plugin/ai-workflows/dispatches/${dispatchIdForRetry}/retry`, { method: "POST" }),
+    ];
+
+    const responses = await Promise.all(denyChecks);
+    for (const response of responses) {
+      expect(response.status).toBe(403);
+    }
+
+    const restoreResponse = await adminFetch("/rbac/roles/role_admin/permissions", {
+      method: "PUT",
+      body: JSON.stringify({
+        permissions: originalAdminPermissions,
+      }),
+    });
+    expect(restoreResponse.status).toBe(200);
   });
 });

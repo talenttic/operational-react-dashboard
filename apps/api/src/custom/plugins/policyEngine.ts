@@ -73,6 +73,67 @@ class PolicyEngineService {
 
   constructor(dbPath: string) {
     this.db = new DatabaseSync(dbPath);
+    this.db.exec(`
+      CREATE TABLE IF NOT EXISTS policy_rules (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        description TEXT NOT NULL,
+        status TEXT NOT NULL,
+        conditions TEXT NOT NULL,
+        actions TEXT NOT NULL,
+        priority INTEGER NOT NULL,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_policy_rules_status_priority ON policy_rules(status, priority DESC, created_at DESC);
+
+      CREATE TABLE IF NOT EXISTS policy_evaluations (
+        id TEXT PRIMARY KEY,
+        rule_id TEXT NOT NULL,
+        resource_type TEXT NOT NULL,
+        resource_id TEXT NOT NULL,
+        action TEXT NOT NULL,
+        subject_id TEXT NOT NULL,
+        evaluation_result TEXT NOT NULL,
+        evaluation_details TEXT NOT NULL,
+        created_at TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_policy_evaluations_rule_created ON policy_evaluations(rule_id, created_at DESC);
+      CREATE INDEX IF NOT EXISTS idx_policy_evaluations_resource ON policy_evaluations(resource_type, resource_id, created_at DESC);
+
+      CREATE TABLE IF NOT EXISTS policy_violations (
+        id TEXT PRIMARY KEY,
+        evaluation_id TEXT NOT NULL,
+        violation_type TEXT NOT NULL,
+        violation_details TEXT NOT NULL,
+        severity TEXT NOT NULL,
+        remediation TEXT,
+        created_at TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_policy_violations_eval_created ON policy_violations(evaluation_id, created_at DESC);
+
+      CREATE TABLE IF NOT EXISTS policy_gates (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        description TEXT NOT NULL,
+        gate_type TEXT NOT NULL,
+        rules TEXT NOT NULL,
+        status TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_policy_gates_status_type ON policy_gates(status, gate_type, created_at DESC);
+
+      CREATE TABLE IF NOT EXISTS policy_gate_evaluations (
+        id TEXT PRIMARY KEY,
+        gate_id TEXT NOT NULL,
+        evaluation_context TEXT NOT NULL,
+        overall_result TEXT NOT NULL,
+        evaluation_details TEXT NOT NULL,
+        created_at TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_policy_gate_evaluations_gate_created ON policy_gate_evaluations(gate_id, created_at DESC);
+    `);
   }
 
   async createRule(
@@ -765,6 +826,10 @@ class PolicyEngineService {
     // Determine result based on actions
     if (rule.actions.includes("deny")) {
       return { result: "deny", details: { ...details, reason: "Rule denies access" } };
+    } else if (rule.actions.includes("require_approval")) {
+      return { result: "audit", details: { ...details, reason: "Rule requires approval before action" } };
+    } else if (rule.actions.includes("warn")) {
+      return { result: "audit", details: { ...details, reason: "Rule emitted warning" } };
     } else if (rule.actions.includes("audit")) {
       return { result: "audit", details: { ...details, reason: "Rule requires audit" } };
     }
@@ -809,7 +874,7 @@ const buildPolicyEngineRouter = (context: ApiPluginContext) => {
           required: true,
           items: {
             type: "string",
-            enum: ["allow", "deny", "audit"],
+            enum: ["allow", "warn", "deny", "require_approval", "audit"],
           },
         },
         priority: {
@@ -906,7 +971,7 @@ const buildPolicyEngineRouter = (context: ApiPluginContext) => {
           type: "array",
           items: {
             type: "string",
-            enum: ["allow", "deny", "audit"],
+            enum: ["allow", "warn", "deny", "require_approval", "audit"],
           },
         },
         priority: {
