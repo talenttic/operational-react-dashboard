@@ -13,6 +13,8 @@ Goal: provide implementation-ready plugin blueprints for enterprise-grade extens
 
 - [ ] Register frontend plugin in `apps/web/src/custom/plugins/customPlugins.tsx`.
 - [ ] Register backend plugin in `apps/api/src/custom/plugins/customPlugins.ts`.
+- [ ] Declare plugin dependencies in metadata (`dependencies`) and keep them vendor-neutral.
+- [ ] Enforce dependency guardrails on plugin status API updates (activate requires deps; deactivate blocked by active dependents).
 - [ ] Define route-level permission keys (`resource:action`) in API RBAC seed list.
 - [ ] Add API middleware guards with `context.guards.permission("<key>")`.
 - [ ] Add request body validation with `context.validateBody(...)`.
@@ -21,6 +23,17 @@ Goal: provide implementation-ready plugin blueprints for enterprise-grade extens
 - [ ] Add integration tests for deny/allow authorization behavior.
 - [ ] Add contract tests for response payload shape.
 - [ ] Add frontend empty/loading/error states and role-aware action controls.
+- [ ] Show dependency relationships in plugin information UI (standalone vs depends-on list).
+
+## Shared UX Navigation Standard (Apply to Every Plugin)
+
+- [ ] Add plugin-local section navigation with icon buttons: `Overview`, `Settings`, `App Info`.
+- [ ] Add section routes for every plugin:
+  - [ ] `<plugin-base-route>`
+  - [ ] `<plugin-base-route>/settings`
+  - [ ] `<plugin-base-route>/info`
+- [ ] In `Settings`, explain controls in plain language with one icon per setting group.
+- [ ] In `App Info`, document plugin purpose, standalone vs integrated mode, supported integrations, and example usage.
 
 ## Priority Tiers (Start Here)
 
@@ -109,6 +122,12 @@ Goal: provide implementation-ready plugin blueprints for enterprise-grade extens
 - [x] Routes: `/plugins/incidents`, `/plugins/incidents/:id`.
 - [x] Board/list view + details panel + SLA indicators.
 
+### Plugin UX Sections
+- [ ] Add section routes: `/plugins/incidents`, `/plugins/incidents/settings`, `/plugins/incidents/info`.
+- [ ] Add icon menu buttons for `Overview`, `Settings`, `App Info`.
+- [ ] Add plain-language setting cards with icons.
+- [ ] Add app info panel with integrations + example usage.
+
 ### Tests
 - [x] API authz deny/allow by permission.
 - [x] State transition validation tests.
@@ -146,6 +165,12 @@ Goal: provide implementation-ready plugin blueprints for enterprise-grade extens
 - [x] Queue tabs: pending/mine/closed.
 - [x] Approval detail drawer with timeline.
 
+### Plugin UX Sections
+- [ ] Add section routes: `/plugins/approval-workflows`, `/plugins/approval-workflows/settings`, `/plugins/approval-workflows/info`.
+- [ ] Add icon menu buttons for `Overview`, `Settings`, `App Info`.
+- [ ] Add plain-language setting cards with icons.
+- [ ] Add app info panel with integrations + example usage.
+
 ### Tests
 - [x] Unauthorized approve/reject denied.
 - [x] Valid approval chain behavior.
@@ -175,6 +200,12 @@ Goal: provide implementation-ready plugin blueprints for enterprise-grade extens
 - [x] Route: `/plugins/compliance`.
 - [x] Filters, saved views, export actions.
 
+### Plugin UX Sections
+- [ ] Add section routes: `/plugins/compliance`, `/plugins/compliance/settings`, `/plugins/compliance/info`.
+- [ ] Add icon menu buttons for `Overview`, `Settings`, `App Info`.
+- [ ] Add plain-language setting cards with icons.
+- [ ] Add app info panel with integrations + example usage.
+
 ### Tests
 - [x] Export endpoint authz tests.
 - [x] Filter contract tests.
@@ -202,6 +233,12 @@ Goal: provide implementation-ready plugin blueprints for enterprise-grade extens
 ### Frontend
 - [x] Route: `/plugins/credentials`.
 - [x] Risk badges (expired, expires soon, stale rotation).
+
+### Plugin UX Sections
+- [ ] Add section routes: `/plugins/credentials`, `/plugins/credentials/settings`, `/plugins/credentials/info`.
+- [ ] Add icon menu buttons for `Overview`, `Settings`, `App Info`.
+- [ ] Add plain-language setting cards with icons.
+- [ ] Add app info panel with integrations + example usage.
 
 ### Tests
 - [x] Metadata-only storage validation.
@@ -235,6 +272,12 @@ Goal: provide implementation-ready plugin blueprints for enterprise-grade extens
 - [x] Rules builder + test-send action.
 - [x] Delivery status history table.
 
+### Plugin UX Sections
+- [ ] Add section routes: `/plugins/notifications`, `/plugins/notifications/settings`, `/plugins/notifications/info`.
+- [ ] Add icon menu buttons for `Overview`, `Settings`, `App Info`.
+- [ ] Add plain-language setting cards with icons.
+- [ ] Add app info panel with integrations + example usage.
+
 ### Tests
 - [x] Authz deny/allow tests (list/create).
 - [x] Rule update and delivery history tests.
@@ -262,6 +305,38 @@ Goal: provide implementation-ready plugin blueprints for enterprise-grade extens
 - [x] `changes:create`
 - [x] `changes:submit`
 - [x] `changes:deploy`
+
+### Frontend
+- [x] Route: `/plugins/change-management`.
+- [x] Calendar view for change windows.
+
+### Plugin UX Sections
+- [ ] Add section routes: `/plugins/change-management`, `/plugins/change-management/settings`, `/plugins/change-management/info`.
+- [ ] Add icon menu buttons for `Overview`, `Settings`, `App Info`.
+- [ ] Add plain-language setting cards with icons.
+- [ ] Add app info panel with integrations + example usage.
+
+### Tests
+- [x] State machine tests.
+- [x] Deploy permission tests.
+
+---
+
+## 6A) Webhooks Plugin
+
+### Scope
+- [x] Outbound webhook endpoint management and delivery tracking.
+- [x] Discord and generic provider support.
+
+### Frontend
+- [x] Routes: `/plugins/webhooks`, `/plugins/webhooks/settings`, `/plugins/webhooks/info`.
+- [x] Left-side icon menu with `Overview`, `Settings`, `App Info`.
+- [x] Settings section with icon-led simple explanations.
+- [x] App info section with purpose, integration options, and example usage.
+
+### Tests
+- [ ] Add UI navigation tests for section switching (`overview/settings/info`).
+- [ ] Add route tests for direct deep-links to settings/info.
 
 ---
 
@@ -291,22 +366,20 @@ Goal: provide implementation-ready plugin blueprints for enterprise-grade extens
 - [x] Queue health cards + pause/resume controls.
 - [x] Job table with status filters and retry action for failed jobs.
 
+### Plugin UX Sections
+- [ ] Add section routes: `/plugins/queue-ops`, `/plugins/queue-ops/settings`, `/plugins/queue-ops/info`.
+- [ ] Add icon menu buttons for `Overview`, `Settings`, `App Info`.
+- [ ] Add plain-language setting cards with icons.
+- [ ] Add app info panel with integrations + example usage.
+
 ### Tests
 - [x] Authz deny/allow tests for pause/retry actions.
 - [x] Retry transitions failed job back to queued.
 - [x] UI action availability follows RBAC permissions.
 
-### Frontend
-- [x] Route: `/plugins/change-management`.
-- [x] Calendar view for change windows.
-
-### Tests
-- [x] State machine tests.
-- [x] Deploy permission tests.
-
 ---
 
-## 7) Policy Engine Plugin
+## 8) Policy Engine Plugin
 
 ### Scope
 - [x] Policy definitions for pre-action checks (allow/warn/deny/require approval).
@@ -332,13 +405,19 @@ Goal: provide implementation-ready plugin blueprints for enterprise-grade extens
 - [x] Route: `/plugins/policy-engine`.
 - [x] Rule editor + simulation panel.
 
+### Plugin UX Sections
+- [ ] Add section routes: `/plugins/policy-engine`, `/plugins/policy-engine/settings`, `/plugins/policy-engine/info`.
+- [ ] Add icon menu buttons for `Overview`, `Settings`, `App Info`.
+- [ ] Add plain-language setting cards with icons.
+- [ ] Add app info panel with integrations + example usage.
+
 ### Tests
 - [x] Deterministic policy evaluation tests.
 - [x] Simulation contract tests.
 
 ---
 
-## 8) Integration Hub Plugin
+## 9) Integration Hub Plugin
 
 ### Scope
 - [x] Connector inventory and connection status.
@@ -362,13 +441,19 @@ Goal: provide implementation-ready plugin blueprints for enterprise-grade extens
 - [x] Route: `/plugins/integrations`.
 - [x] Health/status table and per-connector diagnostics.
 
+### Plugin UX Sections
+- [ ] Add section routes: `/plugins/integrations`, `/plugins/integrations/settings`, `/plugins/integrations/info`.
+- [ ] Add icon menu buttons for `Overview`, `Settings`, `App Info`.
+- [ ] Add plain-language setting cards with icons.
+- [ ] Add app info panel with integrations + example usage.
+
 ### Tests
 - [x] Connector authz tests.
 - [x] Sync run status contract tests.
 
 ---
 
-## 9) Data Retention & Lifecycle Plugin
+## 10) Data Retention & Lifecycle Plugin
 
 ### Scope
 - [x] Central retention policies baseline for log datasets.
@@ -394,6 +479,12 @@ Goal: provide implementation-ready plugin blueprints for enterprise-grade extens
 - [x] Policy matrix + dry-run/run controls.
 - [x] Retention job history table.
 
+### Plugin UX Sections
+- [ ] Add section routes: `/plugins/retention`, `/plugins/retention/settings`, `/plugins/retention/info`.
+- [ ] Add icon menu buttons for `Overview`, `Settings`, `App Info`.
+- [ ] Add plain-language setting cards with icons.
+- [ ] Add app info panel with integrations + example usage.
+
 ### Tests
 - [x] Authz deny/allow tests (policies + dry-run).
 - [x] Purge safety tests.
@@ -401,7 +492,7 @@ Goal: provide implementation-ready plugin blueprints for enterprise-grade extens
 
 ---
 
-## 10) Tenant / Environment Management Plugin
+## 11) Tenant / Environment Management Plugin
 
 ### Scope
 - [x] Tenant/environment inventory and scoped settings.
@@ -424,13 +515,19 @@ Goal: provide implementation-ready plugin blueprints for enterprise-grade extens
 - [x] Route: `/plugins/tenancy`.
 - [x] Tenant selector + scoped operations summary.
 
+### Plugin UX Sections
+- [ ] Add section routes: `/plugins/tenancy`, `/plugins/tenancy/settings`, `/plugins/tenancy/info`.
+- [ ] Add icon menu buttons for `Overview`, `Settings`, `App Info`.
+- [ ] Add plain-language setting cards with icons.
+- [ ] Add app info panel with integrations + example usage.
+
 ### Tests
 - [x] Cross-tenant access isolation tests (Deferred for current non-SaaS single-tenant scope).
 - [x] Scoped query enforcement tests.
 
 ---
 
-## 11) Cronjob Orchestrator Plugin
+## 12) Cronjob Orchestrator Plugin
 
 ### Scope
 - [x] Central scheduler for recurring jobs (cron and interval).
@@ -473,6 +570,12 @@ Goal: provide implementation-ready plugin blueprints for enterprise-grade extens
 - [x] Run history with error details and retry metadata.
 - [x] Manual run action (permission-gated).
 
+### Plugin UX Sections
+- [ ] Add section routes: `/plugins/cronjobs`, `/plugins/cronjobs/settings`, `/plugins/cronjobs/info`.
+- [ ] Add icon menu buttons for `Overview`, `Settings`, `App Info`.
+- [ ] Add plain-language setting cards with icons.
+- [ ] Add app info panel with integrations + example usage.
+
 ### Tests
 - [x] Authz allow/deny tests for management and run actions.
 - [x] Scheduler correctness tests (next-fire computation + timezone handling).
@@ -481,7 +584,7 @@ Goal: provide implementation-ready plugin blueprints for enterprise-grade extens
 
 ---
 
-## 12) AI Workflow Orchestrator Plugin
+## 13) AI Workflow Orchestrator Plugin
 
 ### Scope
 - [x] Ingest external instructions (Trello/API/webhook trigger).
@@ -535,6 +638,12 @@ Goal: provide implementation-ready plugin blueprints for enterprise-grade extens
 - [x] Run timeline UI: trigger payload, retrieved context summary, rule evaluation, model output, final decision.
 - [x] Replay + manual dispatch controls (permission-gated).
 
+### Plugin UX Sections
+- [ ] Add section routes: `/plugins/ai-workflows`, `/plugins/ai-workflows/settings`, `/plugins/ai-workflows/info`.
+- [ ] Add icon menu buttons for `Overview`, `Settings`, `App Info`.
+- [ ] Add plain-language setting cards with icons.
+- [ ] Add app info panel with integrations + example usage.
+
 ### Tests
 - [x] Authz allow/deny tests for each endpoint.
 - [x] Idempotency tests (duplicate trigger does not duplicate side effects).
@@ -544,7 +653,7 @@ Goal: provide implementation-ready plugin blueprints for enterprise-grade extens
 
 ---
 
-## 13) Logging Center Plugin
+## 14) Logging Center Plugin
 
 ### Scope
 - [x] Unified operational logs across API + UI + plugin actions.
@@ -588,6 +697,12 @@ Goal: provide implementation-ready plugin blueprints for enterprise-grade extens
 - [x] Export history list.
 - [x] Admin/global export history list (cross-user).
 
+### Plugin UX Sections
+- [ ] Add section routes: `/logs`, `/logs/settings`, `/logs/info`.
+- [ ] Add icon menu buttons for `Overview`, `Settings`, `App Info`.
+- [ ] Add plain-language setting cards with icons.
+- [ ] Add app info panel with integrations + example usage.
+
 ### Tests
 - [ ] Authz tests for logs access and settings updates.
 - [ ] Filter query correctness tests.
@@ -596,7 +711,7 @@ Goal: provide implementation-ready plugin blueprints for enterprise-grade extens
 
 ---
 
-## 14) RAG Knowledge Plugin (Planned)
+## 15) RAG Knowledge Plugin (Planned)
 
 ### Scope
 - [ ] Provide retrieval + indexing capabilities through a provider-agnostic plugin contract.
@@ -675,6 +790,12 @@ Goal: provide implementation-ready plugin blueprints for enterprise-grade extens
   - [ ] index freshness, failed-job count, queue backlog, last successful index timestamp.
   - [ ] actionable remediation hints when health is degraded.
 
+### Plugin UX Sections
+- [ ] Add section routes: `/plugins/rag`, `/plugins/rag/settings`, `/plugins/rag/info`.
+- [ ] Add icon menu buttons for `Overview`, `Settings`, `App Info`.
+- [ ] Add plain-language setting cards with icons.
+- [ ] Add app info panel with integrations + example usage.
+
 ### Runtime/Execution Controls
 - [ ] Use Queue Ops for indexing and reindex tasks (retry + dead-letter support).
 - [ ] Optional scheduled sync/reindex through Cronjobs plugin.
@@ -737,6 +858,7 @@ Goal: provide implementation-ready plugin blueprints for enterprise-grade extens
 ### Global Navigation and Session
 - [ ] Open dashboard and verify key cards render without JS errors.
 - [ ] Navigate through plugin routes from nav/quick links and confirm no blank pages.
+- [ ] Verify table pagination controls render and function on data-heavy plugin pages (Compliance, Credentials, Integrations, Tenancy, Automations).
 - [ ] Logout/login cycle works and returns to expected route.
 - [ ] Expire/clear session and verify UI redirects to login on `401`.
 
@@ -747,7 +869,15 @@ Goal: provide implementation-ready plugin blueprints for enterprise-grade extens
 
 ### System and Plugin Management
 - [ ] Open `/system/plugins`.
+- [ ] Verify plugin status filters work (`All`, `Active`, `Inactive`).
+- [ ] Verify plugin type filters work (`All Types`, `Core`, `Optional`).
+- [ ] Click the plugin info icon and verify the modal shows type/status/id/route/resource/description.
 - [ ] Toggle one plugin `active -> inactive -> active` and verify success feedback.
+- [ ] Confirm core plugins are visibly labeled and dashboard remains required.
+- [ ] Verify dependency guards:
+  - [ ] Activation is blocked when required dependencies are inactive.
+  - [ ] Deactivation is blocked when active plugins depend on the plugin.
+  - [ ] Inline dependency reason text is visible.
 - [ ] Refresh page and verify plugin status persists.
 
 ### Approval Workflows UI Flow

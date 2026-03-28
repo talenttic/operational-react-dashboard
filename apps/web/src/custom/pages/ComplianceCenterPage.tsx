@@ -1,7 +1,8 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { apiFetch } from "../../auth/apiFetch";
 import { SectionHeader, SurfaceCard } from "../../components/Infographic";
 import { API_URL } from "../../config/runtime";
+import { TablePagination } from "../../components/TablePagination";
 
 type ComplianceEvent = {
   id: string;
@@ -30,6 +31,11 @@ export const ComplianceCenterPage = () => {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [exportResult, setExportResult] = useState("");
+  const [eventsPage, setEventsPage] = useState(1);
+  const eventsPageSize = 20;
+
+  const secondaryButtonClass =
+    "rounded-lg border border-surface-300 bg-white px-3 py-1.5 text-sm font-medium text-ink-700 transition hover:bg-surface-100 disabled:cursor-not-allowed disabled:opacity-60 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800";
 
   const loadAll = async () => {
     setLoading(true);
@@ -73,6 +79,24 @@ export const ComplianceCenterPage = () => {
   useEffect(() => {
     void loadAll();
   }, [domainFilter, queryFilter]);
+
+  useEffect(() => {
+    setEventsPage(1);
+  }, [domainFilter, queryFilter, events.length]);
+
+  const eventsTotalPages = Math.max(1, Math.ceil(events.length / eventsPageSize));
+  const safeEventsPage = Math.min(Math.max(eventsPage, 1), eventsTotalPages);
+  const eventsStart = (safeEventsPage - 1) * eventsPageSize;
+  const pagedEvents = useMemo(
+    () => events.slice(eventsStart, eventsStart + eventsPageSize),
+    [events, eventsStart, eventsPageSize],
+  );
+
+  useEffect(() => {
+    if (eventsPage !== safeEventsPage) {
+      setEventsPage(safeEventsPage);
+    }
+  }, [eventsPage, safeEventsPage]);
 
   const exportReport = async (format: "json" | "csv") => {
     setExportResult("");
@@ -139,7 +163,7 @@ export const ComplianceCenterPage = () => {
               type="button"
               onClick={() => void loadAll()}
               disabled={loading}
-              className="rounded-lg border border-ink-200 px-3 py-1.5 text-sm font-medium text-ink-700 transition hover:bg-ink-50 disabled:cursor-not-allowed disabled:opacity-60 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
+              className={secondaryButtonClass}
             >
               {loading ? "Refreshing..." : "Refresh"}
             </button>
@@ -187,7 +211,7 @@ export const ComplianceCenterPage = () => {
                   setError(exportError instanceof Error ? exportError.message : "Failed to export report");
                 })
               }
-              className="rounded-lg border border-ink-200 px-3 py-1.5 text-sm font-medium text-ink-700 transition hover:bg-ink-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
+              className={secondaryButtonClass}
             >
               Export JSON
             </button>
@@ -198,7 +222,7 @@ export const ComplianceCenterPage = () => {
                   setError(exportError instanceof Error ? exportError.message : "Failed to export report");
                 })
               }
-              className="rounded-lg border border-ink-200 px-3 py-1.5 text-sm font-medium text-ink-700 transition hover:bg-ink-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
+              className={secondaryButtonClass}
             >
               Export CSV
             </button>
@@ -213,6 +237,13 @@ export const ComplianceCenterPage = () => {
           Route: <code>/plugins/compliance</code>
         </p>
         <div className="mt-3 overflow-x-auto">
+          <TablePagination
+            className="mb-3 flex items-center justify-between text-xs text-ink-500 dark:text-slate-400"
+            totalItems={events.length}
+            page={safeEventsPage}
+            pageSize={eventsPageSize}
+            onPageChange={setEventsPage}
+          />
           <table className="min-w-full text-left text-sm">
             <thead className="text-xs uppercase tracking-wide text-ink-500 dark:text-slate-400">
               <tr>
@@ -225,7 +256,7 @@ export const ComplianceCenterPage = () => {
               </tr>
             </thead>
             <tbody>
-              {events.map((event) => (
+              {pagedEvents.map((event) => (
                 <tr key={event.id} className="border-t border-ink-100 dark:border-slate-800">
                   <td className="px-2 py-2 text-ink-700 dark:text-slate-200">{event.timestamp}</td>
                   <td className="px-2 py-2 text-ink-700 dark:text-slate-200">{event.domain}</td>

@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useCan } from "@refinedev/core";
+import { useLocation, useNavigate } from "react-router-dom";
 import { API_URL } from "../../config/runtime";
 import { apiFetch } from "../../auth/apiFetch";
 import { SectionHeader, SurfaceCard } from "../../components/Infographic";
@@ -29,7 +30,68 @@ interface WebhookDelivery {
   createdAt: string;
 }
 
+type WebhooksSection = "overview" | "settings" | "info";
+
+const resolveSection = (pathname: string): WebhooksSection => {
+  if (pathname.includes("/plugins/webhooks/settings")) {
+    return "settings";
+  }
+  if (pathname.includes("/plugins/webhooks/info")) {
+    return "info";
+  }
+  return "overview";
+};
+
+const IconWebhook = () => (
+  <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.8">
+    <path d="M8 12a4 4 0 0 1 4-4h3" />
+    <path d="M16 8a4 4 0 0 1 0 8h-2" />
+    <path d="M7 14a3 3 0 1 0 0 6" />
+    <circle cx="7" cy="20" r="1.3" fill="currentColor" stroke="none" />
+  </svg>
+);
+
+const IconSettings = () => (
+  <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.8">
+    <path d="M10 3h4l.8 2.4a7.8 7.8 0 0 1 1.8.8L19 5l3 3-1.2 2.4c.3.6.5 1.2.7 1.9L24 13v4l-2.5.7c-.2.7-.4 1.3-.7 1.9L22 22l-3 3-2.4-1.2c-.6.3-1.2.5-1.8.7L14 27h-4l-.8-2.5c-.6-.2-1.2-.4-1.8-.7L5 25l-3-3 1.2-2.4a8 8 0 0 1-.7-1.9L0 17v-4l2.5-.7c.2-.7.4-1.3.7-1.9L2 8l3-3 2.4 1.2c.6-.3 1.2-.5 1.8-.8L10 3Z" transform="scale(.8) translate(3 3)" />
+    <circle cx="12" cy="12" r="3" />
+  </svg>
+);
+
+const IconInfo = () => (
+  <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.8">
+    <circle cx="12" cy="12" r="9" />
+    <path d="M12 10v7" />
+    <circle cx="12" cy="7" r="1" fill="currentColor" stroke="none" />
+  </svg>
+);
+
+const IconShield = () => (
+  <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.8">
+    <path d="M12 3 4 6v6c0 5 3.2 8.5 8 10 4.8-1.5 8-5 8-10V6l-8-3Z" />
+  </svg>
+);
+
+const IconRetry = () => (
+  <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.8">
+    <path d="M20 12a8 8 0 1 1-2.3-5.6" />
+    <path d="M20 4v5h-5" />
+  </svg>
+);
+
+const IconLink = () => (
+  <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.8">
+    <path d="M10 14 8 16a4 4 0 0 0 6 6l2-2" />
+    <path d="M14 10 16 8a4 4 0 1 0-6-6L8 4" />
+    <path d="m9 15 6-6" />
+  </svg>
+);
+
 export const WebhooksPage = () => {
+  const location = useLocation();
+  const navigate = useNavigate();
+  const activeSection = useMemo(() => resolveSection(location.pathname), [location.pathname]);
+
   const [endpoints, setEndpoints] = useState<WebhookEndpoint[]>([]);
   const [deliveries, setDeliveries] = useState<WebhookDelivery[]>([]);
   const [endpointsPage, setEndpointsPage] = useState(1);
@@ -47,6 +109,10 @@ export const WebhooksPage = () => {
   const [testingId, setTestingId] = useState<string | null>(null);
   const { data: canList } = useCan({ resource: "webhooks", action: "list" });
   const { data: canUpdate } = useCan({ resource: "webhooks", action: "update" });
+
+  const goToSection = (section: WebhooksSection) => {
+    navigate(section === "overview" ? "/plugins/webhooks" : `/plugins/webhooks/${section}`);
+  };
 
   const loadData = useCallback(async () => {
     setIsLoading(true);
@@ -76,11 +142,11 @@ export const WebhooksPage = () => {
   }, []);
 
   useEffect(() => {
-    if (!canList?.can) {
+    if (!canList?.can || activeSection !== "overview") {
       return;
     }
     void loadData();
-  }, [canList?.can, loadData]);
+  }, [activeSection, canList?.can, loadData]);
 
   const endpointsPageSize = 10;
   const deliveriesPageSize = 10;
@@ -169,13 +235,8 @@ export const WebhooksPage = () => {
     }
   };
 
-  return (
-    <div className="space-y-8">
-      <SectionHeader
-        title="Webhooks"
-        subtitle="Configure outbound webhook endpoints (Discord or generic) for activity events."
-      />
-
+  const renderOverviewSection = () => (
+    <>
       {!canList?.can ? (
         <SurfaceCard className="p-6">
           <p className="text-sm text-red-600">Missing permission: webhooks:list</p>
@@ -361,6 +422,172 @@ export const WebhooksPage = () => {
           </SurfaceCard>
         </>
       ) : null}
+    </>
+  );
+
+  const renderSettingsSection = () => (
+    <div className="space-y-4">
+      <SurfaceCard className="p-6">
+        <h3 className="text-base font-semibold text-ink-900 dark:text-white">Webhook Plugin Settings</h3>
+        <p className="mt-1 text-sm text-ink-600 dark:text-slate-300">
+          Configure delivery behavior with simple controls. Each block explains what to change and why.
+        </p>
+      </SurfaceCard>
+
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+        <SurfaceCard className="p-5">
+          <div className="flex items-center gap-2 text-ink-900 dark:text-white">
+            <IconRetry />
+            <h4 className="font-semibold">Retries & Delivery Stability</h4>
+          </div>
+          <p className="mt-2 text-sm text-ink-600 dark:text-slate-300">
+            Use <strong>Max attempts</strong> per endpoint to control retry depth for temporary outages.
+          </p>
+          <p className="mt-2 text-xs text-ink-500 dark:text-slate-400">Recommended: 3 to 5 retries.</p>
+        </SurfaceCard>
+
+        <SurfaceCard className="p-5">
+          <div className="flex items-center gap-2 text-ink-900 dark:text-white">
+            <IconShield />
+            <h4 className="font-semibold">Security & Signature</h4>
+          </div>
+          <p className="mt-2 text-sm text-ink-600 dark:text-slate-300">
+            Set a <strong>Secret</strong> to sign payloads with HMAC (`X-Webhook-Signature`).
+          </p>
+          <p className="mt-2 text-xs text-ink-500 dark:text-slate-400">Use per-destination secrets and rotate regularly.</p>
+        </SurfaceCard>
+
+        <SurfaceCard className="p-5">
+          <div className="flex items-center gap-2 text-ink-900 dark:text-white">
+            <IconWebhook />
+            <h4 className="font-semibold">Event Filters</h4>
+          </div>
+          <p className="mt-2 text-sm text-ink-600 dark:text-slate-300">
+            Limit events by listing comma-separated keys (`auth.login.direct`, `admin.config.update`).
+          </p>
+          <p className="mt-2 text-xs text-ink-500 dark:text-slate-400">Use `*` only when you truly need all events.</p>
+        </SurfaceCard>
+
+        <SurfaceCard className="p-5">
+          <div className="flex items-center gap-2 text-ink-900 dark:text-white">
+            <IconLink />
+            <h4 className="font-semibold">Provider Profile</h4>
+          </div>
+          <p className="mt-2 text-sm text-ink-600 dark:text-slate-300">
+            Pick <strong>Discord</strong> for Discord-friendly formatting, or <strong>Generic</strong> for standard HTTP receivers.
+          </p>
+          <p className="mt-2 text-xs text-ink-500 dark:text-slate-400">Switch provider based on destination requirements.</p>
+        </SurfaceCard>
+      </div>
+    </div>
+  );
+
+  const renderInfoSection = () => (
+    <div className="space-y-4">
+      <SurfaceCard className="p-6">
+        <div className="flex items-center gap-2 text-ink-900 dark:text-white">
+          <IconInfo />
+          <h3 className="text-base font-semibold">About This Plugin</h3>
+        </div>
+        <p className="mt-2 text-sm text-ink-600 dark:text-slate-300">
+          The Webhooks plugin sends outbound activity events to external systems. It can run as a standalone integration
+          module or as part of a larger automation pipeline.
+        </p>
+      </SurfaceCard>
+
+      <SurfaceCard className="p-6">
+        <h4 className="font-semibold text-ink-900 dark:text-white">Where It Can Connect</h4>
+        <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-ink-600 dark:text-slate-300">
+          <li>Discord incoming webhooks</li>
+          <li>Slack / Teams via generic webhook endpoints</li>
+          <li>Zapier / Make / n8n webhook triggers</li>
+          <li>Custom internal HTTP endpoints (security SIEM, audit collector, incident intake)</li>
+        </ul>
+      </SurfaceCard>
+
+      <SurfaceCard className="p-6">
+        <h4 className="font-semibold text-ink-900 dark:text-white">Example Usage</h4>
+        <p className="mt-2 text-sm text-ink-600 dark:text-slate-300">
+          Example: forward `admin.config.update` and `auth.login.direct` to your incident channel to detect risky config
+          changes quickly.
+        </p>
+        <pre className="mt-3 overflow-auto rounded-xl bg-white/60 p-3 text-xs text-ink-700 dark:bg-slate-950/50 dark:text-slate-200">
+{`{
+  "event": "admin.config.update",
+  "status": "success",
+  "actor": "admin@company.com",
+  "correlationId": "corr_...",
+  "timestamp": "2026-03-28T16:00:00.000Z"
+}`}
+        </pre>
+      </SurfaceCard>
+    </div>
+  );
+
+  return (
+    <div className="space-y-8">
+      <SectionHeader
+        title="Webhooks"
+        subtitle="Outbound integrations with quick access to overview, settings, and plugin information."
+      />
+
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-[260px_minmax(0,1fr)]">
+        <SurfaceCard className="p-4">
+          <h3 className="text-xs font-semibold uppercase tracking-wide text-ink-500 dark:text-slate-400">
+            Webhooks Menu
+          </h3>
+          <div className="mt-3 space-y-2">
+            <button
+              type="button"
+              onClick={() => goToSection("overview")}
+              className={`w-full rounded-xl border px-3 py-2 text-left text-sm ${
+                activeSection === "overview"
+                  ? "border-brand-400 bg-brand-50 text-brand-700"
+                  : "border-surface-200 text-ink-700 dark:border-slate-700 dark:text-slate-200"
+              }`}
+            >
+              <span className="inline-flex items-center gap-2 font-semibold">
+                <IconWebhook /> Overview
+              </span>
+              <span className="mt-1 block text-xs opacity-80">Endpoints and delivery history</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => goToSection("settings")}
+              className={`w-full rounded-xl border px-3 py-2 text-left text-sm ${
+                activeSection === "settings"
+                  ? "border-brand-400 bg-brand-50 text-brand-700"
+                  : "border-surface-200 text-ink-700 dark:border-slate-700 dark:text-slate-200"
+              }`}
+            >
+              <span className="inline-flex items-center gap-2 font-semibold">
+                <IconSettings /> Settings
+              </span>
+              <span className="mt-1 block text-xs opacity-80">Easy explanations for each control</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => goToSection("info")}
+              className={`w-full rounded-xl border px-3 py-2 text-left text-sm ${
+                activeSection === "info"
+                  ? "border-brand-400 bg-brand-50 text-brand-700"
+                  : "border-surface-200 text-ink-700 dark:border-slate-700 dark:text-slate-200"
+              }`}
+            >
+              <span className="inline-flex items-center gap-2 font-semibold">
+                <IconInfo /> App Info
+              </span>
+              <span className="mt-1 block text-xs opacity-80">What it does and where it connects</span>
+            </button>
+          </div>
+        </SurfaceCard>
+
+        <div className="space-y-4">
+          {activeSection === "overview" ? renderOverviewSection() : null}
+          {activeSection === "settings" ? renderSettingsSection() : null}
+          {activeSection === "info" ? renderInfoSection() : null}
+        </div>
+      </div>
     </div>
   );
 };

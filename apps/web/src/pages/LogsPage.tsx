@@ -6,6 +6,7 @@ import { API_URL } from "../config/runtime";
 import { SectionHeader, SurfaceCard } from "../components/Infographic";
 import { apiFetch } from "../auth/apiFetch";
 import { TablePagination } from "../components/TablePagination";
+import { buildLogDrilldownRows, type LogDrilldownTarget } from "./logsDrilldown";
 
 interface ApiLogsResponse {
   data: Array<{
@@ -128,6 +129,7 @@ export const LogsPage = () => {
   const [textQuery, setTextQuery] = useState("");
   const [correlationFilter, setCorrelationFilter] = useState("");
   const [traceFilter, setTraceFilter] = useState("");
+  const [drilldownTarget, setDrilldownTarget] = useState<LogDrilldownTarget | null>(null);
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize, setPageSize] = useState(50);
 
@@ -533,6 +535,13 @@ export const LogsPage = () => {
       .filter((log) => (textQuery.trim() ? JSON.stringify(log).toLowerCase().includes(textQuery.trim().toLowerCase()) : true))
       .sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
   }, [apiLogs, sourceFilter, statusFilter, textQuery, uiRows]);
+
+  const allLoadedLogs = useMemo(() => [...uiRows, ...apiLogs], [apiLogs, uiRows]);
+
+  const drilldownRows = useMemo(
+    () => buildLogDrilldownRows(allLoadedLogs, drilldownTarget),
+    [allLoadedLogs, drilldownTarget],
+  );
 
   useEffect(() => {
     setCurrentPage(1);
@@ -1017,6 +1026,80 @@ export const LogsPage = () => {
         </div>
 
         <div className="overflow-x-auto">
+          {drilldownTarget ? (
+            <div className="mb-4 rounded-2xl border border-surface-200 bg-white/60 p-4 dark:border-slate-700 dark:bg-slate-950/30">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <h3 className="text-sm font-semibold uppercase tracking-wide text-ink-500 dark:text-slate-400">
+                  {drilldownTarget.kind === "correlation" ? "Correlation Drilldown" : "Trace Drilldown"}
+                </h3>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (drilldownTarget.kind === "correlation") {
+                        setCorrelationFilter(drilldownTarget.value);
+                      } else {
+                        setTraceFilter(drilldownTarget.value);
+                      }
+                    }}
+                    className="rounded-xl border border-surface-300 px-3 py-1.5 text-xs font-semibold text-ink-700 dark:border-slate-700 dark:text-slate-200"
+                  >
+                    Apply as Filter
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setDrilldownTarget(null)}
+                    className="rounded-xl border border-surface-300 px-3 py-1.5 text-xs font-semibold text-ink-700 dark:border-slate-700 dark:text-slate-200"
+                  >
+                    Close
+                  </button>
+                </div>
+              </div>
+              <p className="mt-2 text-xs text-ink-500 dark:text-slate-400">
+                {drilldownTarget.kind}: <span className="font-semibold">{drilldownTarget.value}</span> ·{" "}
+                {drilldownRows.length} related entries
+              </p>
+              <div className="mt-3 max-h-72 overflow-auto rounded-xl border border-surface-200 dark:border-slate-700">
+                <table className="min-w-full text-left text-xs">
+                  <thead className="text-ink-500 dark:text-slate-400">
+                    <tr>
+                      <th className="px-2 py-1">Time</th>
+                      <th className="px-2 py-1">Direction</th>
+                      <th className="px-2 py-1">Source</th>
+                      <th className="px-2 py-1">Event</th>
+                      <th className="px-2 py-1">HTTP</th>
+                      <th className="px-2 py-1">Payload</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {drilldownRows.length === 0 ? (
+                      <tr>
+                        <td colSpan={6} className="px-2 py-2 text-ink-500 dark:text-slate-400">
+                          No related entries found in current in-memory log window.
+                        </td>
+                      </tr>
+                    ) : null}
+                    {drilldownRows.map((log) => (
+                      <tr key={`drill-${log.id}`} className="border-t border-surface-200 dark:border-slate-800">
+                        <td className="px-2 py-1.5 text-ink-700 dark:text-slate-200">
+                          {new Date(log.timestamp).toLocaleString()}
+                        </td>
+                        <td className="px-2 py-1.5 text-ink-700 dark:text-slate-200">{log.direction}</td>
+                        <td className="px-2 py-1.5 text-ink-700 dark:text-slate-200">{log.source}</td>
+                        <td className="px-2 py-1.5 text-ink-700 dark:text-slate-200">{log.event}</td>
+                        <td className="px-2 py-1.5 text-ink-700 dark:text-slate-200">{log.statusCode ?? "-"}</td>
+                        <td className="px-2 py-1.5">
+                          <pre className="max-w-[420px] overflow-auto rounded-xl bg-white/60 p-2 text-xs text-ink-700 dark:bg-slate-950/50 dark:text-slate-200">
+                            {log.payload ? JSON.stringify(log.payload, null, 2) : "-"}
+                          </pre>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          ) : null}
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
             <TablePagination
               className="text-xs text-ink-500 dark:text-slate-400"
@@ -1074,8 +1157,34 @@ export const LogsPage = () => {
                   <td className="px-3 py-3 font-semibold text-ink-900 dark:text-white">{log.event}</td>
                   <td className="px-3 py-3 text-ink-700 dark:text-slate-200">{log.actor}</td>
                   <td className="px-3 py-3 text-ink-700 dark:text-slate-200">{log.statusCode ?? "-"}</td>
-                  <td className="px-3 py-3 text-ink-700 dark:text-slate-200">{log.correlationId ?? "-"}</td>
-                  <td className="px-3 py-3 text-ink-700 dark:text-slate-200">{log.traceId ?? "-"}</td>
+                  <td className="px-3 py-3 text-ink-700 dark:text-slate-200">
+                    {log.correlationId ? (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setDrilldownTarget({ kind: "correlation", value: log.correlationId ?? "" })
+                        }
+                        className="rounded-md border border-surface-300 px-2 py-1 text-xs font-semibold text-ink-700 hover:bg-surface-100 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
+                      >
+                        {log.correlationId}
+                      </button>
+                    ) : (
+                      "-"
+                    )}
+                  </td>
+                  <td className="px-3 py-3 text-ink-700 dark:text-slate-200">
+                    {log.traceId ? (
+                      <button
+                        type="button"
+                        onClick={() => setDrilldownTarget({ kind: "trace", value: log.traceId ?? "" })}
+                        className="rounded-md border border-surface-300 px-2 py-1 text-xs font-semibold text-ink-700 hover:bg-surface-100 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
+                      >
+                        {log.traceId}
+                      </button>
+                    ) : (
+                      "-"
+                    )}
+                  </td>
                   <td className="px-3 py-3">
                     <pre className="max-w-[420px] overflow-auto rounded-xl bg-white/60 p-2 text-xs text-ink-700 dark:bg-slate-950/50 dark:text-slate-200">
                       {log.payload ? JSON.stringify(log.payload, null, 2) : "-"}

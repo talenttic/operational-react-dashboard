@@ -4,6 +4,14 @@
 
 Send outbound webhooks for activity events (for example Discord notifications on admin/auth actions).
 
+## Web UI Navigation
+
+Route base: `/plugins/webhooks`
+
+- `Overview` (`/plugins/webhooks`): endpoint creation, endpoint table, and delivery history.
+- `Settings` (`/plugins/webhooks/settings`): icon-led quick guidance for retries, signing secret, event filters, and provider profile.
+- `App Info` (`/plugins/webhooks/info`): plugin capability summary, external app integration examples, and usage sample payload.
+
 ## API Routes
 
 Base path: `/plugin/webhooks`

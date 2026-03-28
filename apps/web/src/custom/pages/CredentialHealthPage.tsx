@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { apiFetch } from "../../auth/apiFetch";
 import { SectionHeader, SurfaceCard } from "../../components/Infographic";
 import { API_URL } from "../../config/runtime";
+import { TablePagination } from "../../components/TablePagination";
 
 type CredentialStatus = "healthy" | "expiring_soon" | "expired" | "stale_rotation";
 
@@ -46,6 +47,11 @@ export const CredentialHealthPage = () => {
   const [data, setData] = useState<CredentialHealthResponse | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const [itemsPage, setItemsPage] = useState(1);
+  const itemsPageSize = 12;
+
+  const secondaryButtonClass =
+    "rounded-lg border border-surface-300 bg-white px-3 py-1.5 text-sm font-medium text-ink-700 transition hover:bg-surface-100 disabled:cursor-not-allowed disabled:opacity-60 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800";
 
   const refresh = async () => {
     setLoading(true);
@@ -72,6 +78,16 @@ export const CredentialHealthPage = () => {
     void refresh();
   }, []);
 
+  useEffect(() => {
+    setItemsPage(1);
+  }, [data?.items?.length]);
+
+  const totalItems = data?.items?.length ?? 0;
+  const itemsTotalPages = Math.max(1, Math.ceil(totalItems / itemsPageSize));
+  const safeItemsPage = Math.min(Math.max(itemsPage, 1), itemsTotalPages);
+  const itemsStart = (safeItemsPage - 1) * itemsPageSize;
+  const pagedItems = (data?.items ?? []).slice(itemsStart, itemsStart + itemsPageSize);
+
   return (
     <div className="space-y-6">
       <SectionHeader
@@ -94,7 +110,7 @@ export const CredentialHealthPage = () => {
             type="button"
             onClick={() => void refresh()}
             disabled={loading}
-            className="rounded-lg border border-ink-200 px-3 py-1.5 text-sm font-medium text-ink-700 transition hover:bg-ink-50 disabled:cursor-not-allowed disabled:opacity-60 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
+            className={secondaryButtonClass}
           >
             {loading ? "Refreshing..." : "Refresh"}
           </button>
@@ -141,6 +157,13 @@ export const CredentialHealthPage = () => {
         <h3 className="text-base font-semibold text-ink-900 dark:text-white">Inventory</h3>
         {data?.items?.length ? (
           <div className="mt-3 overflow-x-auto">
+            <TablePagination
+              className="mb-3 flex items-center justify-between text-xs text-ink-500 dark:text-slate-400"
+              totalItems={totalItems}
+              page={safeItemsPage}
+              pageSize={itemsPageSize}
+              onPageChange={setItemsPage}
+            />
             <table className="min-w-full text-left text-sm">
               <thead className="text-xs uppercase tracking-wide text-ink-500 dark:text-slate-400">
                 <tr>
@@ -153,7 +176,7 @@ export const CredentialHealthPage = () => {
                 </tr>
               </thead>
               <tbody>
-                {data.items.map((item) => (
+                {pagedItems.map((item) => (
                   <tr
                     key={item.id}
                     className="border-t border-ink-100 text-ink-700 dark:border-slate-800 dark:text-slate-200"

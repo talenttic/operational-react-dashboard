@@ -1,4 +1,5 @@
 import { jsx as _jsx, jsxs as _jsxs } from "react/jsx-runtime";
+import { useLocation } from "react-router-dom";
 const clamp = (value) => Math.max(0, Math.min(100, value));
 export const StatRingCard = ({ value, title, subtitle, highlighted = false, mode = "ring", }) => {
     const safeValue = clamp(value);
@@ -47,5 +48,10 @@ export const TinySparkBars = ({ highlightedIndex, dense = false, }) => {
                     : "bg-brand-200/80 dark:bg-brand-300/35",
             ].join(" "), style: { height: `${height}%` } }, idx))) }));
 };
-export const SectionHeader = ({ title, subtitle, right, }) => (_jsxs("div", { className: "flex flex-wrap items-end justify-between gap-4", children: [_jsxs("div", { children: [_jsx("h1", { className: "font-display text-4xl font-bold tracking-tight text-ink-900 dark:text-white", children: title }), subtitle ? _jsx("p", { className: "mt-2 text-base text-ink-400 dark:text-slate-400", children: subtitle }) : null, _jsx("div", { className: "mt-5 h-2 w-64 rounded-full bg-brand-500/90" })] }), right] }));
+export const SectionHeader = ({ title, subtitle, right, badges, }) => (_jsx(SectionHeaderInner, { title: title, subtitle: subtitle, right: right, badges: badges }));
+const SectionHeaderInner = ({ title, subtitle, right, badges, }) => {
+    const location = useLocation();
+    const effectiveBadges = badges && badges.length > 0 ? badges : [location.pathname];
+    return (_jsxs("div", { className: "flex flex-col items-center gap-4 text-center", children: [_jsxs("div", { className: "w-full", children: [_jsx("div", { className: "mb-2 flex flex-wrap justify-center gap-2", children: effectiveBadges.map((badge) => (_jsx("span", { className: "inline-flex items-center rounded-full border border-brand-200 bg-brand-50 px-2.5 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-brand-700 dark:border-brand-700/60 dark:bg-brand-900/30 dark:text-brand-200", children: badge }, badge))) }), _jsx("h1", { className: "font-display text-4xl font-bold tracking-tight text-ink-900 dark:text-white", children: title }), subtitle ? _jsx("p", { className: "mt-2 text-base text-ink-400 dark:text-slate-400", children: subtitle }) : null, _jsx("div", { className: "mx-auto mt-5 h-2 w-64 rounded-full bg-brand-500/90" })] }), right ? _jsx("div", { className: "flex justify-center", children: right }) : null] }));
+};
 export const SurfaceCard = ({ children, className = "", }) => _jsx("section", { className: ["inf-card", className].join(" "), children: children });

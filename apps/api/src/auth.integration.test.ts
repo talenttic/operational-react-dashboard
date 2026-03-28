@@ -728,6 +728,78 @@ test("logging settings update works for admin and persists", async () => {
   assert.equal(json.data.redactionEnabled, false);
 });
 
+test("logging request payload redacts sensitive fields before persistence", async () => {
+  const adminToken = await loginDirect("admin@test.local", "test-pass-123");
+  const correlationId = `corr-redaction-${Date.now()}`;
+  const uniqueSecret = `super-secret-${Date.now()}`;
+
+  const enableRedaction = await fetch(`${baseUrl}/plugin/logging/settings`, {
+    method: "PUT",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${adminToken}`,
+    },
+    body: JSON.stringify({
+      retentionDays: 45,
+      exportRetentionDays: 60,
+      purgeIntervalMinutes: 15,
+      purgeEnabled: true,
+      redactionEnabled: true,
+    }),
+  });
+  assert.equal(enableRedaction.status, 200);
+
+  const loginAttempt = await fetch(`${baseUrl}/auth/login`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "x-correlation-id": correlationId,
+    },
+    body: JSON.stringify({
+      provider: "direct",
+      email: "admin@test.local",
+      password: "wrong-password",
+      apiKey: uniqueSecret,
+      nested: {
+        clientSecret: uniqueSecret,
+      },
+    }),
+  });
+  assert.equal(loginAttempt.status, 401);
+
+  const logsResponse = await fetch(
+    `${baseUrl}/logs?correlationId=${encodeURIComponent(correlationId)}&limit=20`,
+    {
+      headers: { Authorization: `Bearer ${adminToken}` },
+    },
+  );
+  assert.equal(logsResponse.status, 200);
+  const logs = await asJson<{ data: Array<{ direction: string; payload: unknown }> }>(logsResponse);
+
+  const inbound = logs.data.find((entry) => entry.direction === "in");
+  assert.ok(inbound);
+  const inboundPayload = inbound?.payload as
+    | {
+        password?: string;
+        apiKey?: string;
+        nested?: { clientSecret?: string };
+      }
+    | undefined;
+  assert.equal(inboundPayload?.password, "[REDACTED]");
+  assert.equal(inboundPayload?.apiKey, "[REDACTED]");
+  assert.equal(inboundPayload?.nested?.clientSecret, "[REDACTED]");
+
+  const secretQuery = await fetch(
+    `${baseUrl}/logs?query=${encodeURIComponent(uniqueSecret)}&limit=20`,
+    {
+      headers: { Authorization: `Bearer ${adminToken}` },
+    },
+  );
+  assert.equal(secretQuery.status, 200);
+  const secretSearch = await asJson<{ data: unknown[] }>(secretQuery);
+  assert.equal(secretSearch.data.length, 0);
+});
+
 test("metrics endpoint exposes prometheus-style counters", async () => {
   const health = await fetch(`${baseUrl}/health`);
   assert.equal(health.status, 200);
@@ -1003,6 +1075,16 @@ test("plugin status list denies operator without plugins:list permission", async
 test("plugin status update persists for admin", async () => {
   const adminToken = await loginDirect("admin@test.local", "test-pass-123");
 
+  const disableNotifications = await fetch(`${baseUrl}/plugins/status/custom-notifications`, {
+    method: "PUT",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${adminToken}`,
+    },
+    body: JSON.stringify({ status: "inactive" }),
+  });
+  assert.equal(disableNotifications.status, 200);
+
   const disableResponse = await fetch(`${baseUrl}/plugins/status/custom-webhooks`, {
     method: "PUT",
     headers: {
@@ -1019,6 +1101,98 @@ test("plugin status update persists for admin", async () => {
   assert.equal(statusResponse.status, 200);
   const statusJson = await asJson<{ statuses?: Record<string, "active" | "inactive"> }>(statusResponse);
   assert.equal(statusJson.statuses?.["custom-webhooks"], "inactive");
+});
+
+test("plugin status update blocks deactivation of required plugin", async () => {
+  const adminToken = await loginDirect("admin@test.local", "test-pass-123");
+
+  const response = await fetch(`${baseUrl}/plugins/status/core-dashboard`, {
+    method: "PUT",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${adminToken}`,
+    },
+    body: JSON.stringify({ status: "inactive" }),
+  });
+
+  assert.equal(response.status, 409);
+  const json = await asJson<{ error: string; errorInfo?: { code?: string } }>(response);
+  assert.equal(json.errorInfo?.code, "plugin_status_required");
+  assert.match(json.error, /required/i);
+});
+
+test("plugin status update blocks activation when dependencies are inactive", async () => {
+  const adminToken = await loginDirect("admin@test.local", "test-pass-123");
+
+  const disableNotifications = await fetch(`${baseUrl}/plugins/status/custom-notifications`, {
+    method: "PUT",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${adminToken}`,
+    },
+    body: JSON.stringify({ status: "inactive" }),
+  });
+  assert.equal(disableNotifications.status, 200);
+
+  const disableWebhooks = await fetch(`${baseUrl}/plugins/status/custom-webhooks`, {
+    method: "PUT",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${adminToken}`,
+    },
+    body: JSON.stringify({ status: "inactive" }),
+  });
+  assert.equal(disableWebhooks.status, 200);
+
+  const activateNotifications = await fetch(`${baseUrl}/plugins/status/custom-notifications`, {
+    method: "PUT",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${adminToken}`,
+    },
+    body: JSON.stringify({ status: "active" }),
+  });
+  assert.equal(activateNotifications.status, 409);
+  const json = await asJson<{ error: string; errorInfo?: { code?: string } }>(activateNotifications);
+  assert.equal(json.errorInfo?.code, "plugin_dependency_inactive");
+  assert.match(json.error, /dependencies are inactive/i);
+});
+
+test("plugin status update blocks deactivation when active dependents exist", async () => {
+  const adminToken = await loginDirect("admin@test.local", "test-pass-123");
+
+  const activateIntegrationHub = await fetch(`${baseUrl}/plugins/status/integration-hub`, {
+    method: "PUT",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${adminToken}`,
+    },
+    body: JSON.stringify({ status: "active" }),
+  });
+  assert.equal(activateIntegrationHub.status, 200);
+
+  const activateAiWorkflows = await fetch(`${baseUrl}/plugins/status/ai-workflow-orchestrator`, {
+    method: "PUT",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${adminToken}`,
+    },
+    body: JSON.stringify({ status: "active" }),
+  });
+  assert.equal(activateAiWorkflows.status, 200);
+
+  const deactivateIntegrationHub = await fetch(`${baseUrl}/plugins/status/integration-hub`, {
+    method: "PUT",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${adminToken}`,
+    },
+    body: JSON.stringify({ status: "inactive" }),
+  });
+  assert.equal(deactivateIntegrationHub.status, 409);
+  const json = await asJson<{ error: string; errorInfo?: { code?: string } }>(deactivateIntegrationHub);
+  assert.equal(json.errorInfo?.code, "plugin_dependency_required_by_active");
+  assert.match(json.error, /active plugins depend on it/i);
 });
 
 test("config import endpoint applies patch for selected profile", async () => {

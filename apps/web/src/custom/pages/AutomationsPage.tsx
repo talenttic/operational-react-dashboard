@@ -3,6 +3,7 @@ import { useCan } from "@refinedev/core";
 import { API_URL } from "../../config/runtime";
 import { apiFetch } from "../../auth/apiFetch";
 import { SectionHeader, SurfaceCard } from "../../components/Infographic";
+import { TablePagination } from "../../components/TablePagination";
 
 interface AutomationJob {
   id: string;
@@ -25,6 +26,8 @@ export const AutomationsPage = () => {
   const [isRunningId, setIsRunningId] = useState<string | null>(null);
   const [error, setError] = useState<string>("");
   const [lastRunId, setLastRunId] = useState<string>("");
+  const [jobsPage, setJobsPage] = useState(1);
+  const jobsPageSize = 12;
   const { data: canRun } = useCan({ resource: "workflows", action: "create" });
 
   const loadJobs = useCallback(async () => {
@@ -50,6 +53,15 @@ export const AutomationsPage = () => {
   useEffect(() => {
     void loadJobs();
   }, [loadJobs]);
+
+  useEffect(() => {
+    setJobsPage(1);
+  }, [jobs.length]);
+
+  const jobsTotalPages = Math.max(1, Math.ceil(jobs.length / jobsPageSize));
+  const safeJobsPage = Math.min(Math.max(jobsPage, 1), jobsTotalPages);
+  const jobsStart = (safeJobsPage - 1) * jobsPageSize;
+  const pagedJobs = jobs.slice(jobsStart, jobsStart + jobsPageSize);
 
   const runJob = async (jobId: string) => {
     setIsRunningId(jobId);
@@ -88,6 +100,13 @@ export const AutomationsPage = () => {
 
         {!isLoading ? (
           <div className="mt-4 overflow-x-auto">
+            <TablePagination
+              className="mb-3 flex items-center justify-between text-xs text-ink-500 dark:text-slate-400"
+              totalItems={jobs.length}
+              page={safeJobsPage}
+              pageSize={jobsPageSize}
+              onPageChange={setJobsPage}
+            />
             <table className="min-w-full text-left text-sm text-ink-800 dark:text-slate-200">
               <thead className="text-xs uppercase tracking-wide text-ink-500 dark:text-slate-400">
                 <tr>
@@ -100,7 +119,7 @@ export const AutomationsPage = () => {
                 </tr>
               </thead>
               <tbody>
-                {jobs.map((job) => (
+                {pagedJobs.map((job) => (
                   <tr key={job.id} className="border-t border-surface-200 dark:border-slate-800">
                     <td className="px-3 py-3 font-semibold">{job.name}</td>
                     <td className="px-3 py-3">{job.schedule}</td>

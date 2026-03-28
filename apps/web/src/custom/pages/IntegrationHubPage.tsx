@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { API_URL } from "../../config/runtime";
 import { apiFetch } from "../../auth/apiFetch";
 import { SectionHeader, SurfaceCard } from "../../components/Infographic";
+import { TablePagination } from "../../components/TablePagination";
 
 type ConnectorProvider = "trello" | "rag" | "indesign" | "canto";
 type ConnectorStatus = "connected" | "degraded" | "disconnected";
@@ -38,6 +39,13 @@ export const IntegrationHubPage = () => {
   const [newName, setNewName] = useState("New Connector");
   const [newProvider, setNewProvider] = useState<ConnectorProvider>("trello");
   const [newBaseUrl, setNewBaseUrl] = useState("");
+  const [connectorsPage, setConnectorsPage] = useState(1);
+  const [syncRunsPage, setSyncRunsPage] = useState(1);
+  const connectorsPageSize = 10;
+  const syncRunsPageSize = 10;
+
+  const secondaryButtonClass =
+    "rounded-lg border border-surface-300 bg-white px-3 py-1.5 text-sm font-medium text-ink-700 transition hover:bg-surface-100 disabled:cursor-not-allowed disabled:opacity-60 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800";
 
   const loadData = async () => {
     setLoading(true);
@@ -70,6 +78,24 @@ export const IntegrationHubPage = () => {
   useEffect(() => {
     void loadData();
   }, []);
+
+  useEffect(() => {
+    setConnectorsPage(1);
+  }, [connectors.length]);
+
+  useEffect(() => {
+    setSyncRunsPage(1);
+  }, [syncRuns.length]);
+
+  const connectorsTotalPages = Math.max(1, Math.ceil(connectors.length / connectorsPageSize));
+  const safeConnectorsPage = Math.min(Math.max(connectorsPage, 1), connectorsTotalPages);
+  const connectorsStart = (safeConnectorsPage - 1) * connectorsPageSize;
+  const pagedConnectors = connectors.slice(connectorsStart, connectorsStart + connectorsPageSize);
+
+  const syncRunsTotalPages = Math.max(1, Math.ceil(syncRuns.length / syncRunsPageSize));
+  const safeSyncRunsPage = Math.min(Math.max(syncRunsPage, 1), syncRunsTotalPages);
+  const syncRunsStart = (safeSyncRunsPage - 1) * syncRunsPageSize;
+  const pagedSyncRuns = syncRuns.slice(syncRunsStart, syncRunsStart + syncRunsPageSize);
 
   const createConnector = async () => {
     const response = await apiFetch(`${API_URL}/plugin/integrations/connectors`, {
@@ -136,7 +162,7 @@ export const IntegrationHubPage = () => {
             type="button"
             onClick={() => void loadData()}
             disabled={loading}
-            className="rounded-lg border border-ink-200 px-3 py-1.5 text-sm font-medium text-ink-700 transition hover:bg-ink-50 disabled:cursor-not-allowed disabled:opacity-60 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
+            className={secondaryButtonClass}
           >
             {loading ? "Refreshing..." : "Refresh"}
           </button>
@@ -177,7 +203,7 @@ export const IntegrationHubPage = () => {
                 setError(createError instanceof Error ? createError.message : "Failed to create connector");
               })
             }
-            className="rounded-lg border border-ink-200 px-3 py-1.5 text-sm font-medium text-ink-700 transition hover:bg-ink-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
+            className={secondaryButtonClass}
           >
             Create
           </button>
@@ -187,6 +213,13 @@ export const IntegrationHubPage = () => {
       <SurfaceCard>
         <h3 className="text-base font-semibold text-ink-900 dark:text-white">Connectors</h3>
         <div className="mt-4 overflow-x-auto">
+          <TablePagination
+            className="mb-3 flex items-center justify-between text-xs text-ink-500 dark:text-slate-400"
+            totalItems={connectors.length}
+            page={safeConnectorsPage}
+            pageSize={connectorsPageSize}
+            onPageChange={setConnectorsPage}
+          />
           <table className="w-full min-w-[900px] border-collapse text-left text-sm">
             <thead>
               <tr className="border-b border-ink-200 dark:border-slate-700">
@@ -199,7 +232,7 @@ export const IntegrationHubPage = () => {
               </tr>
             </thead>
             <tbody>
-              {connectors.map((connector) => (
+              {pagedConnectors.map((connector) => (
                 <tr key={connector.id} className="border-b border-ink-100 dark:border-slate-800">
                   <td className="py-2">{connector.name}</td>
                   <td className="py-2">{connector.provider}</td>
@@ -229,7 +262,7 @@ export const IntegrationHubPage = () => {
                             );
                           })
                         }
-                        className="rounded-md border border-ink-200 px-2 py-1 text-xs font-medium text-ink-700 transition hover:bg-ink-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
+                        className="rounded-md border border-surface-300 bg-white px-2 py-1 text-xs font-medium text-ink-700 transition hover:bg-surface-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
                       >
                         Save
                       </button>
@@ -240,7 +273,7 @@ export const IntegrationHubPage = () => {
                             setError(testError instanceof Error ? testError.message : "Failed to test connector");
                           })
                         }
-                        className="rounded-md border border-ink-200 px-2 py-1 text-xs font-medium text-ink-700 transition hover:bg-ink-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
+                        className="rounded-md border border-surface-300 bg-white px-2 py-1 text-xs font-medium text-ink-700 transition hover:bg-surface-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
                       >
                         Test
                       </button>
@@ -256,6 +289,13 @@ export const IntegrationHubPage = () => {
       <SurfaceCard>
         <h3 className="text-base font-semibold text-ink-900 dark:text-white">Recent Sync Runs</h3>
         <div className="mt-4 overflow-x-auto">
+          <TablePagination
+            className="mb-3 flex items-center justify-between text-xs text-ink-500 dark:text-slate-400"
+            totalItems={syncRuns.length}
+            page={safeSyncRunsPage}
+            pageSize={syncRunsPageSize}
+            onPageChange={setSyncRunsPage}
+          />
           <table className="w-full min-w-[860px] border-collapse text-left text-sm">
             <thead>
               <tr className="border-b border-ink-200 dark:border-slate-700">
@@ -267,7 +307,7 @@ export const IntegrationHubPage = () => {
               </tr>
             </thead>
             <tbody>
-              {syncRuns.map((run) => (
+              {pagedSyncRuns.map((run) => (
                 <tr key={run.id} className="border-b border-ink-100 dark:border-slate-800">
                   <td className="py-2">{run.id}</td>
                   <td className="py-2">{run.connectorProvider}</td>

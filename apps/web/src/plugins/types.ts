@@ -5,6 +5,7 @@ export interface AppPluginDefinition {
   name: string;
   status: "active" | "inactive";
   description: string;
+  dependencies?: string[];
   resource?: {
     name: string;
     list: string;

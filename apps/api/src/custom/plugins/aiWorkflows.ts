@@ -82,6 +82,78 @@ type WorkflowDecisionPayload = {
 };
 
 type DispatchPolicyOutcome = "allow" | "warn" | "deny" | "require_approval";
+type AgenticMode = "disabled" | "bounded";
+
+type DispatchGuardrailContext = {
+  decisionSource: "deterministic" | "agent";
+  effectiveDecisionSource: "deterministic" | "agent";
+  fallbackApplied: boolean;
+  fallbackReason: string | null;
+  agenticMode: AgenticMode;
+  minimumAgentConfidence: number;
+  highRiskDetected: boolean;
+  requiresApproval: boolean;
+  approvalRequestId: string | null;
+};
+
+const asBoolean = (value: string | undefined, fallback: boolean): boolean => {
+  if (value === undefined) {
+    return fallback;
+  }
+  const normalized = value.trim().toLowerCase();
+  return normalized === "1" || normalized === "true" || normalized === "yes";
+};
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+const asAgenticMode = (value: string | undefined): AgenticMode => {
+  if (value?.trim().toLowerCase() === "bounded") {
+    return "bounded";
+  }
+  return "disabled";
+};
+
+const readGuardrailSettings = () => {
+  const rawThreshold = Number(process.env.AI_WORKFLOWS_AGENT_MIN_CONFIDENCE ?? "0.8");
+  return {
+    agenticMode: asAgenticMode(process.env.AI_WORKFLOWS_AGENTIC_MODE),
+    minimumAgentConfidence:
+      Number.isFinite(rawThreshold) && rawThreshold >= 0 && rawThreshold <= 1 ? rawThreshold : 0.8,
+    requireApprovalForHighRisk: asBoolean(process.env.AI_WORKFLOWS_REQUIRE_APPROVAL_FOR_HIGH_RISK, true),
+  };
+};
+
+const isHighRiskDispatch = (input: {
+  targetSystem: string;
+  endpoint: string | null;
+  payload: unknown;
+  decision: WorkflowDecisionPayload;
+}): boolean => {
+  const target = input.targetSystem.toLowerCase();
+  const endpoint = (input.endpoint ?? "").toLowerCase();
+  const payload = isRecord(input.payload) ? input.payload : {};
+
+  const booleanFlag = (key: string): boolean => payload[key] === true;
+  const endpointLooksDangerous =
+    endpoint.includes("prod") ||
+    endpoint.includes("production") ||
+    endpoint.includes("deploy") ||
+    endpoint.includes("config") ||
+    endpoint.includes("delete") ||
+    endpoint.includes("destroy");
+
+  return (
+    input.decision.requiresHumanApproval ||
+    target.includes("prod") ||
+    target.includes("production") ||
+    target.includes("live") ||
+    endpointLooksDangerous ||
+    booleanFlag("destructive") ||
+    booleanFlag("production") ||
+    booleanFlag("configWrite")
+  );
+};
 
 const asRunStatus = (value: unknown): WorkflowRunStatus | null => {
   if (
@@ -296,6 +368,71 @@ class SqliteAiWorkflowsStore {
         );
     } catch {
       // Logging is non-critical to workflow execution.
+    }
+  }
+
+  recordDispatchGuardrailStep(runId: string, context: DispatchGuardrailContext) {
+    const now = new Date().toISOString();
+    const sequenceRow = this.db
+      .prepare("SELECT COALESCE(MAX(sequence_no), 0) AS maxSeq FROM workflow_steps WHERE run_id = ?")
+      .get(runId) as { maxSeq?: number } | undefined;
+    const sequenceNo = Number(sequenceRow?.maxSeq ?? 0) + 1;
+
+    this.db
+      .prepare(
+        `
+          INSERT INTO workflow_steps (
+            id, run_id, step_name, status, sequence_no, detail_json, error, started_at, finished_at, created_at
+          ) VALUES (?, ?, ?, ?, ?, ?, NULL, ?, ?, ?)
+        `,
+      )
+      .run(
+        `step_${randomUUID()}`,
+        runId,
+        "dispatch_guardrails",
+        "completed",
+        sequenceNo,
+        JSON.stringify(context),
+        now,
+        now,
+        now,
+      );
+  }
+
+  hasApprovedDispatchRequest(input: {
+    approvalRequestId: string;
+    runId: string;
+    targetSystem: string;
+  }): boolean {
+    try {
+      const row = this.db
+        .prepare(
+          `
+            SELECT id, metadata
+            FROM approval_requests
+            WHERE id = ?
+              AND status = 'approved'
+              AND resource_type = 'ai_workflow_dispatch'
+              AND resource_id = ?
+              AND action = 'dispatch'
+            LIMIT 1
+          `,
+        )
+        .get(input.approvalRequestId, input.runId) as { id: string; metadata: string } | undefined;
+      if (!row) {
+        return false;
+      }
+      try {
+        const metadata = JSON.parse(row.metadata) as unknown;
+        if (isRecord(metadata) && typeof metadata.targetSystem === "string") {
+          return metadata.targetSystem.trim().toLowerCase() === input.targetSystem.toLowerCase();
+        }
+      } catch {
+        // Fallback: treat missing/invalid metadata as compatible once request-level checks pass.
+      }
+      return true;
+    } catch {
+      return false;
     }
   }
 
@@ -1186,15 +1323,87 @@ const buildRouter = (context: ApiPluginContext) => {
       return;
     }
 
-    const decisionCandidate = req.body?.decision ?? run.decisionJson;
-    const validatedDecision = parseDecisionPayload(decisionCandidate);
-    if (!validatedDecision.ok) {
-      res.status(422).json({ ok: false, error: validatedDecision.error });
+    const targetSystem = typeof req.body?.targetSystem === "string" ? req.body.targetSystem.trim() : "indesign";
+    const endpoint = typeof req.body?.endpoint === "string" ? req.body.endpoint.trim() : null;
+    const guardrailSettings = readGuardrailSettings();
+    const requestedDecisionSource =
+      typeof req.body?.decisionSource === "string" && req.body.decisionSource.trim().toLowerCase() === "agent"
+        ? "agent"
+        : "deterministic";
+
+    const deterministicDecision = parseDecisionPayload(run.decisionJson);
+    const requestedDecision = parseDecisionPayload(req.body?.decision ?? run.decisionJson);
+    let effectiveDecisionSource: "deterministic" | "agent" = "deterministic";
+    let fallbackApplied = false;
+    let fallbackReason: string | null = null;
+    let effectiveDecision: WorkflowDecisionPayload | null = null;
+
+    if (requestedDecisionSource === "agent") {
+      if (guardrailSettings.agenticMode !== "bounded") {
+        fallbackApplied = true;
+        fallbackReason = "agentic_mode_disabled";
+        if (deterministicDecision.ok) {
+          effectiveDecision = deterministicDecision.value;
+        }
+      } else if (!requestedDecision.ok) {
+        fallbackApplied = true;
+        fallbackReason = "agent_output_invalid";
+        if (deterministicDecision.ok) {
+          effectiveDecision = deterministicDecision.value;
+        }
+      } else if (requestedDecision.value.confidence < guardrailSettings.minimumAgentConfidence) {
+        fallbackApplied = true;
+        fallbackReason = "agent_low_confidence";
+        if (deterministicDecision.ok) {
+          effectiveDecision = deterministicDecision.value;
+        }
+      } else {
+        effectiveDecisionSource = "agent";
+        effectiveDecision = requestedDecision.value;
+      }
+    } else if (requestedDecision.ok) {
+      effectiveDecision = requestedDecision.value;
+    }
+
+    if (!effectiveDecision) {
+      const error =
+        requestedDecisionSource === "agent" && !requestedDecision.ok
+          ? requestedDecision.error
+          : deterministicDecision.ok
+            ? "Unable to resolve effective decision"
+            : deterministicDecision.error;
+      res.status(422).json({ ok: false, error });
       return;
     }
 
-    const targetSystem = typeof req.body?.targetSystem === "string" ? req.body.targetSystem.trim() : "indesign";
     const policyDecision = store.evaluateDispatchPolicy(run, targetSystem);
+    const payloadObject = req.body?.payload ?? {};
+    const highRiskDetected = isHighRiskDispatch({
+      targetSystem,
+      endpoint,
+      payload: payloadObject,
+      decision: effectiveDecision,
+    });
+    const approvalRequestId =
+      typeof req.body?.approvalRequestId === "string" && req.body.approvalRequestId.trim().length > 0
+        ? req.body.approvalRequestId.trim()
+        : null;
+    const requiresApproval =
+      policyDecision.outcome === "require_approval" ||
+      (guardrailSettings.requireApprovalForHighRisk && highRiskDetected);
+
+    store.recordDispatchGuardrailStep(run.id, {
+      decisionSource: requestedDecisionSource,
+      effectiveDecisionSource,
+      fallbackApplied,
+      fallbackReason,
+      agenticMode: guardrailSettings.agenticMode,
+      minimumAgentConfidence: guardrailSettings.minimumAgentConfidence,
+      highRiskDetected,
+      requiresApproval,
+      approvalRequestId,
+    });
+
     if (policyDecision.outcome === "deny") {
       store.recordPolicyBlock(run, targetSystem, policyDecision);
       res.status(403).json({
@@ -1204,22 +1413,36 @@ const buildRouter = (context: ApiPluginContext) => {
       });
       return;
     }
-    if (policyDecision.outcome === "require_approval") {
-      store.recordPolicyBlock(run, targetSystem, policyDecision);
-      res.status(202).json({
-        ok: false,
-        requiresApproval: true,
-        policy: policyDecision,
-      });
-      return;
+    if (requiresApproval) {
+      if (!approvalRequestId || !store.hasApprovedDispatchRequest({ approvalRequestId, runId, targetSystem })) {
+        store.recordPolicyBlock(run, targetSystem, policyDecision);
+        res.status(202).json({
+          ok: false,
+          requiresApproval: true,
+          policy: policyDecision,
+          guardrails: {
+            reason:
+              policyDecision.outcome === "require_approval" ? "policy_require_approval" : "high_risk_action",
+            highRiskDetected,
+            approvalRequestId,
+          },
+        });
+        return;
+      }
     }
 
-    const endpoint = typeof req.body?.endpoint === "string" ? req.body.endpoint.trim() : null;
     const maxAttemptsRaw = Number(req.body?.maxAttempts);
     const maxAttempts = Number.isFinite(maxAttemptsRaw) ? Math.min(Math.max(Math.floor(maxAttemptsRaw), 1), 10) : 3;
     const payloadJson = JSON.stringify({
-      ...(req.body?.payload ?? {}),
-      decision: validatedDecision.value,
+      ...(isRecord(payloadObject) ? payloadObject : {}),
+      decision: effectiveDecision,
+      guardrails: {
+        decisionSource: requestedDecisionSource,
+        effectiveDecisionSource,
+        fallbackApplied,
+        fallbackReason,
+        agenticMode: guardrailSettings.agenticMode,
+      },
     });
 
     const dispatch = store.dispatchRun({
@@ -1235,7 +1458,18 @@ const buildRouter = (context: ApiPluginContext) => {
       return;
     }
 
-    res.status(201).json({ ok: true, data: dispatch });
+    res.status(201).json({
+      ok: true,
+      data: dispatch,
+      guardrails: {
+        decisionSource: requestedDecisionSource,
+        effectiveDecisionSource,
+        fallbackApplied,
+        fallbackReason,
+        agenticMode: guardrailSettings.agenticMode,
+        highRiskDetected,
+      },
+    });
   });
 
   router.post("/dispatches/:id/retry", context.guards.permission("aiworkflows:dispatch"), (req, res) => {

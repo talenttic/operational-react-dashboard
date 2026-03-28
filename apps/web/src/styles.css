@@ -49,4 +49,16 @@
     background-repeat: repeat-x;
     background-position: center;
   }
+
+  button.border-ink-200,
+  button.border-surface-200,
+  button.border-surface-300 {
+    @apply bg-white text-ink-700 hover:bg-surface-100;
+  }
+
+  .dark button.border-ink-200,
+  .dark button.border-surface-200,
+  .dark button.border-surface-300 {
+    @apply bg-slate-900 text-slate-200 hover:bg-slate-800;
+  }
 }

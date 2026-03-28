@@ -6,6 +6,7 @@ describe("AI Workflow Orchestrator Plugin API", () => {
   let runId = "";
   let dispatchIdForRetry = "";
   let adminToken = "";
+  let adminUserId = "";
   let baseUrl = "";
   let originalAdminPermissions: string[] = [];
 
@@ -47,9 +48,18 @@ describe("AI Workflow Orchestrator Plugin API", () => {
     const permissionData = (await permissionResponse.json()) as { data?: string[] };
     originalAdminPermissions = permissionData.data ?? [];
     expect(originalAdminPermissions.length).toBeGreaterThan(0);
+
+    const meResponse = await adminFetch("/auth/me");
+    expect(meResponse.status).toBe(200);
+    const mePayload = (await meResponse.json()) as { user?: { id?: string } };
+    adminUserId = String(mePayload.user?.id ?? "");
+    expect(adminUserId.length).toBeGreaterThan(0);
   });
 
   afterAll(async () => {
+    delete process.env.AI_WORKFLOWS_AGENTIC_MODE;
+    delete process.env.AI_WORKFLOWS_REQUIRE_APPROVAL_FOR_HIGH_RISK;
+
     if (!adminToken || originalAdminPermissions.length === 0) {
       return;
     }
@@ -142,6 +152,37 @@ describe("AI Workflow Orchestrator Plugin API", () => {
     const data = await response.json();
     expect(typeof data?.error).toBe("string");
     expect(data.error.length).toBeGreaterThan(0);
+  });
+
+  it("falls back to deterministic decision when agentic mode is disabled", async () => {
+    process.env.AI_WORKFLOWS_AGENTIC_MODE = "disabled";
+
+    const response = await authenticatedFetch(`/plugin/ai-workflows/runs/${runId}/dispatch`, {
+      method: "POST",
+      body: JSON.stringify({
+        decisionSource: "agent",
+        decision: {
+          action: "agent_generated_action",
+          destination: "agent-system",
+          confidence: 0.99,
+          rationale: "agent-proposed high confidence action",
+          requiresHumanApproval: false,
+        },
+        targetSystem: "indesign",
+        endpoint: "/jobs/create-design",
+        payload: { runId, marker: "agent-mode-disabled" },
+      }),
+    });
+
+    expect(response.status).toBe(201);
+    const data = await response.json();
+    expect(String(data?.guardrails?.agenticMode ?? "")).toBe("disabled");
+    expect(Boolean(data?.guardrails?.fallbackApplied)).toBe(true);
+    expect(String(data?.guardrails?.fallbackReason ?? "")).toBe("agentic_mode_disabled");
+    const payload = JSON.parse(String(data?.data?.payloadJson ?? "{}")) as {
+      decision?: { action?: string };
+    };
+    expect(String(payload.decision?.action ?? "")).toBe("dispatch_to_indesign");
   });
 
   it("retries failed dispatch and moves to dead-letter", async () => {
@@ -245,6 +286,85 @@ describe("AI Workflow Orchestrator Plugin API", () => {
         body: JSON.stringify({ status: "archived" }),
       });
     }
+  });
+
+  it("requires approval for high-risk dispatch without approved request", async () => {
+    process.env.AI_WORKFLOWS_REQUIRE_APPROVAL_FOR_HIGH_RISK = "true";
+
+    const response = await authenticatedFetch(`/plugin/ai-workflows/runs/${runId}/dispatch`, {
+      method: "POST",
+      body: JSON.stringify({
+        targetSystem: "production-indesign",
+        endpoint: "/prod/config/deploy",
+        payload: { runId, production: true, configWrite: true },
+      }),
+    });
+
+    expect(response.status).toBe(202);
+    const data = await response.json();
+    expect(data?.requiresApproval).toBe(true);
+    expect(String(data?.guardrails?.reason ?? "")).toBe("high_risk_action");
+  });
+
+  it("allows high-risk dispatch with approved approval request", async () => {
+    process.env.AI_WORKFLOWS_REQUIRE_APPROVAL_FOR_HIGH_RISK = "true";
+
+    const createWorkflowResponse = await authenticatedFetch("/plugin/approval-workflows/workflows", {
+      method: "POST",
+      body: JSON.stringify({
+        name: `AI Dispatch Approval ${Date.now()}`,
+        description: "Approval workflow for high-risk AI dispatch testing",
+        approvers: [adminUserId],
+        conditions: { workflowKey: "trello_to_design_pipeline", action: "dispatch" },
+      }),
+    });
+    expect(createWorkflowResponse.status).toBe(201);
+    const workflowData = await createWorkflowResponse.json();
+    const workflowId = String(workflowData?.data?.id ?? "");
+    expect(workflowId.length).toBeGreaterThan(0);
+
+    const createRequestResponse = await authenticatedFetch("/plugin/approval-workflows/requests", {
+      method: "POST",
+      body: JSON.stringify({
+        workflowId,
+        resourceType: "ai_workflow_dispatch",
+        resourceId: runId,
+        action: "dispatch",
+        metadata: {
+          targetSystem: "production-indesign",
+          endpoint: "/prod/config/deploy",
+        },
+      }),
+    });
+    expect(createRequestResponse.status).toBe(201);
+    const requestData = await createRequestResponse.json();
+    const approvalRequestId = String(requestData?.data?.id ?? "");
+    expect(approvalRequestId.length).toBeGreaterThan(0);
+
+    const decisionResponse = await authenticatedFetch(
+      `/plugin/approval-workflows/requests/${encodeURIComponent(approvalRequestId)}/decision`,
+      {
+        method: "POST",
+        body: JSON.stringify({
+          decision: "approve",
+          comments: "Approved for guardrail test",
+        }),
+      },
+    );
+    expect(decisionResponse.status).toBe(200);
+
+    const dispatchResponse = await authenticatedFetch(`/plugin/ai-workflows/runs/${runId}/dispatch`, {
+      method: "POST",
+      body: JSON.stringify({
+        targetSystem: "production-indesign",
+        endpoint: "/prod/config/deploy",
+        approvalRequestId,
+        payload: { runId, production: true, configWrite: true },
+      }),
+    });
+    expect(dispatchResponse.status).toBe(201);
+    const dispatchData = await dispatchResponse.json();
+    expect(dispatchData?.data?.status).toBe("success");
   });
 
   it("denies access without aiworkflows permissions for each endpoint", async () => {

@@ -1,4 +1,5 @@
 import type { AppPluginDefinition } from "../../plugins/types";
+import { pluginDependencyMap } from "@shared";
 import { AutomationsPage } from "../pages/AutomationsPage";
 import { IncidentCenterPage } from "../pages/IncidentCenterPage";
 import { ApprovalsPluginPage } from "../pages/ApprovalsPluginPage";
@@ -76,7 +77,7 @@ export const customPlugins: AppPluginDefinition[] = [
     description: "Outbound webhook endpoints and delivery tracking for activity events.",
     resource: { name: "webhooks", list: "/plugins/webhooks" },
     route: {
-      path: "/plugins/webhooks",
+      path: "/plugins/webhooks/*",
       render: () => <WebhooksPage />,
     },
   },
@@ -85,6 +86,7 @@ export const customPlugins: AppPluginDefinition[] = [
     name: "Notifications",
     status: templateModeEnabled ? "inactive" : "active",
     description: "Notification rules and test-send controls.",
+    dependencies: pluginDependencyMap["custom-notifications"],
     resource: { name: "notifications", list: "/plugins/notifications" },
     route: {
       path: "/plugins/notifications",
@@ -118,6 +120,7 @@ export const customPlugins: AppPluginDefinition[] = [
     name: "Incident Detail",
     status: templateModeEnabled ? "inactive" : "active",
     description: "Direct incident detail route alias.",
+    dependencies: pluginDependencyMap["incident-management-detail"],
     route: {
       path: "/plugins/incidents/:id",
       render: () => <IncidentManagementPage />,
@@ -171,7 +174,8 @@ export const customPlugins: AppPluginDefinition[] = [
     id: "ai-workflow-orchestrator",
     name: "AI Workflow Orchestrator",
     status: templateModeEnabled ? "inactive" : "active",
-    description: "Stateful orchestration for Trello -> AI/RAG -> InDesign -> Canto pipeline runs.",
+    description: "Stateful orchestration for multi-system AI workflow pipeline runs.",
+    dependencies: pluginDependencyMap["ai-workflow-orchestrator"],
     resource: { name: "aiWorkflows", list: "/plugins/ai-workflows" },
     route: {
       path: "/plugins/ai-workflows",
@@ -183,6 +187,7 @@ export const customPlugins: AppPluginDefinition[] = [
     name: "AI Workflow Run Detail",
     status: templateModeEnabled ? "inactive" : "active",
     description: "Route alias for run-level AI workflow detail views.",
+    dependencies: pluginDependencyMap["ai-workflow-run-detail"],
     route: {
       path: "/plugins/ai-workflows/:id",
       render: () => <AiWorkflowOrchestratorPage />,
@@ -248,6 +253,7 @@ export const customPlugins: AppPluginDefinition[] = [
     name: "Cronjob Runs",
     status: templateModeEnabled ? "inactive" : "active",
     description: "Dedicated run history view for cronjob executions.",
+    dependencies: pluginDependencyMap["cronjobs-runs"],
     route: {
       path: "/plugins/cronjobs/runs",
       render: () => <CronjobRunsPage />,

@@ -11,6 +11,12 @@
   - `APP_LOG_PURGE_INTERVAL_MINUTES`
   - `APP_LOG_PURGE_ENABLED`
   - `APP_LOG_REDACTION_ENABLED`
+- Optional external sink controls (HTTP JSON POST, non-blocking):
+  - `APP_LOG_EXTERNAL_SINK_ENABLED`
+  - `APP_LOG_EXTERNAL_SINK_URL`
+  - `APP_LOG_EXTERNAL_SINK_AUTH_TOKEN`
+  - `APP_LOG_EXTERNAL_SINK_TIMEOUT_MS`
+  - Self-target protection: if sink URL origin matches `API_PUBLIC_URL`, sink is disabled to prevent recursive logging loops.
 - Runtime settings API:
   - `GET /plugin/logging/export?format=csv|json` (`logs:list`)
   - `GET /plugin/logging/exports` (`logs:list`)
@@ -48,3 +54,4 @@
 - `HTTP_TRACE_HEADER_ENABLED=true`
 - `APP_LOG_REDACTION_ENABLED=true`
 - `APP_LOG_PURGE_ENABLED=true`
+- `APP_LOG_EXTERNAL_SINK_ENABLED=false` (enable only with a dedicated sink endpoint)

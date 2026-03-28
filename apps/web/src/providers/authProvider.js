@@ -1,5 +1,7 @@
+import { isAuthPermissionsResponse, isLoginSuccessResponse, } from "@shared";
 import { createLogEvent } from "@shared";
 import { clearSession, getSession, setSession } from "../auth/session";
+import { apiFetch } from "../auth/apiFetch";
 import { API_URL } from "../config/runtime";
 export const buildAuthProvider = (onLog) => {
     return {
@@ -19,7 +21,7 @@ export const buildAuthProvider = (onLog) => {
                     },
                 };
             }
-            const response = await fetch(`${API_URL}/auth/login`, {
+            const response = await apiFetch(`${API_URL}/auth/login`, {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify(params),
@@ -35,24 +37,28 @@ export const buildAuthProvider = (onLog) => {
                 };
             }
             const json = (await response.json());
+            if (!isLoginSuccessResponse(json)) {
+                return {
+                    success: false,
+                    error: {
+                        name: "AuthProviderError",
+                        message: "Login response shape mismatch",
+                    },
+                };
+            }
             setSession({
-                token: json.token,
                 user: json.user,
             });
             return { success: true, redirectTo: "/" };
         },
         logout: async () => {
-            const session = getSession();
-            if (session) {
-                await fetch(`${API_URL}/auth/logout`, {
-                    method: "POST",
-                    headers: {
-                        Authorization: `Bearer ${session.token}`,
-                    },
-                }).catch(() => {
-                    // Best-effort logout.
-                });
-            }
+            await apiFetch(`${API_URL}/auth/logout`, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ allSessions: true }),
+            }).catch(() => {
+                // Best-effort logout.
+            });
             clearSession();
             onLog(createLogEvent({
                 direction: "out",
@@ -62,18 +68,7 @@ export const buildAuthProvider = (onLog) => {
             return { success: true, redirectTo: "/login" };
         },
         check: async () => {
-            const session = getSession();
-            if (!session) {
-                return {
-                    authenticated: false,
-                    redirectTo: "/login",
-                };
-            }
-            const response = await fetch(`${API_URL}/auth/me`, {
-                headers: {
-                    Authorization: `Bearer ${session.token}`,
-                },
-            });
+            const response = await apiFetch(`${API_URL}/auth/me`);
             if (!response.ok) {
                 clearSession();
                 return {
@@ -81,18 +76,48 @@ export const buildAuthProvider = (onLog) => {
                     redirectTo: "/login",
                 };
             }
+            const json = (await response.json().catch(() => ({})));
+            if (json.user) {
+                setSession({ user: json.user });
+            }
             return { authenticated: true };
         },
         getPermissions: async () => {
-            const session = getSession();
-            return session ? [session.user.role] : [];
+            const response = await apiFetch(`${API_URL}/auth/permissions`);
+            if (!response.ok) {
+                if (response.status === 401) {
+                    clearSession();
+                }
+                return [];
+            }
+            const json = (await response.json());
+            if (!isAuthPermissionsResponse(json)) {
+                return [];
+            }
+            return json.permissions;
         },
         getIdentity: async () => {
             const session = getSession();
-            if (!session) {
+            if (session?.user) {
+                const user = session.user;
+                return {
+                    id: user.id,
+                    name: user.name,
+                    email: user.email,
+                    role: user.role,
+                };
+            }
+            const response = await apiFetch(`${API_URL}/auth/me`);
+            if (!response.ok) {
+                clearSession();
                 return null;
             }
-            const user = session.user;
+            const json = (await response.json().catch(() => ({})));
+            if (!json.user) {
+                return null;
+            }
+            setSession({ user: json.user });
+            const user = json.user;
             return {
                 id: user.id,
                 name: user.name,

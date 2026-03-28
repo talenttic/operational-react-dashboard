@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from "react";
 import { apiFetch } from "../../auth/apiFetch";
 import { API_URL } from "../../config/runtime";
 import { SectionHeader, SurfaceCard } from "../../components/Infographic";
+import { TablePagination } from "../../components/TablePagination";
 
 type TenantStatus = "active" | "inactive";
 
@@ -35,6 +36,10 @@ export const TenancyPage = () => {
   const [newTenantSlug, setNewTenantSlug] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const [tenantsPage, setTenantsPage] = useState(1);
+  const [envPage, setEnvPage] = useState(1);
+  const tenantsPageSize = 10;
+  const envPageSize = 12;
 
   const filteredEnvironments = useMemo(() => {
     if (!selectedTenantId) {
@@ -42,6 +47,24 @@ export const TenancyPage = () => {
     }
     return environments.filter((environment) => environment.tenantId === selectedTenantId);
   }, [environments, selectedTenantId]);
+
+  useEffect(() => {
+    setTenantsPage(1);
+  }, [tenants.length]);
+
+  useEffect(() => {
+    setEnvPage(1);
+  }, [filteredEnvironments.length, selectedTenantId]);
+
+  const tenantsTotalPages = Math.max(1, Math.ceil(tenants.length / tenantsPageSize));
+  const safeTenantsPage = Math.min(Math.max(tenantsPage, 1), tenantsTotalPages);
+  const tenantsStart = (safeTenantsPage - 1) * tenantsPageSize;
+  const pagedTenants = tenants.slice(tenantsStart, tenantsStart + tenantsPageSize);
+
+  const envTotalPages = Math.max(1, Math.ceil(filteredEnvironments.length / envPageSize));
+  const safeEnvPage = Math.min(Math.max(envPage, 1), envTotalPages);
+  const envStart = (safeEnvPage - 1) * envPageSize;
+  const pagedEnvironments = filteredEnvironments.slice(envStart, envStart + envPageSize);
 
   const loadTenants = async () => {
     const response = await apiFetch(`${API_URL}/plugin/tenancy/tenants`);
@@ -160,6 +183,13 @@ export const TenancyPage = () => {
       <SurfaceCard className="p-4">
         <h3 className="text-base font-semibold text-ink-900 dark:text-white">Tenant Inventory</h3>
         <div className="mt-3 overflow-x-auto">
+          <TablePagination
+            className="mb-3 flex items-center justify-between text-xs text-ink-500 dark:text-slate-400"
+            totalItems={tenants.length}
+            page={safeTenantsPage}
+            pageSize={tenantsPageSize}
+            onPageChange={setTenantsPage}
+          />
           <table className="min-w-full text-left text-sm text-ink-800 dark:text-slate-200">
             <thead className="text-xs uppercase tracking-wide text-ink-500 dark:text-slate-400">
               <tr>
@@ -171,7 +201,7 @@ export const TenancyPage = () => {
               </tr>
             </thead>
             <tbody>
-              {tenants.map((tenant) => (
+              {pagedTenants.map((tenant) => (
                 <tr key={tenant.id} className="border-t border-surface-200 dark:border-slate-800">
                   <td className="px-3 py-3 font-semibold">{tenant.name}</td>
                   <td className="px-3 py-3">{tenant.slug}</td>
@@ -252,6 +282,13 @@ export const TenancyPage = () => {
           Showing {filteredEnvironments.length} environments{selectedTenantId ? ` for ${selectedTenantId}` : ""}.
         </p>
         <div className="mt-3 overflow-x-auto">
+          <TablePagination
+            className="mb-3 flex items-center justify-between text-xs text-ink-500 dark:text-slate-400"
+            totalItems={filteredEnvironments.length}
+            page={safeEnvPage}
+            pageSize={envPageSize}
+            onPageChange={setEnvPage}
+          />
           <table className="min-w-full text-left text-sm text-ink-800 dark:text-slate-200">
             <thead className="text-xs uppercase tracking-wide text-ink-500 dark:text-slate-400">
               <tr>
@@ -263,7 +300,7 @@ export const TenancyPage = () => {
               </tr>
             </thead>
             <tbody>
-              {filteredEnvironments.map((environment) => (
+              {pagedEnvironments.map((environment) => (
                 <tr key={environment.id} className="border-t border-surface-200 dark:border-slate-800">
                   <td className="px-3 py-3">{environment.tenantName}</td>
                   <td className="px-3 py-3 font-semibold">{environment.name}</td>

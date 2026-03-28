@@ -40,7 +40,7 @@ export const TablePagination: React.FC<TablePaginationProps> = ({
             type="button"
             onClick={() => onPageChange(Math.max(1, safePage - 1))}
             disabled={safePage <= 1}
-            className="rounded border border-surface-200 px-2 py-1 disabled:opacity-50 dark:border-slate-700"
+            className="rounded border border-surface-300 bg-white px-2 py-1 text-ink-700 transition hover:bg-surface-100 disabled:cursor-not-allowed disabled:opacity-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
           >
             Prev
           </button>
@@ -51,7 +51,7 @@ export const TablePagination: React.FC<TablePaginationProps> = ({
             type="button"
             onClick={() => onPageChange(Math.min(totalPages, safePage + 1))}
             disabled={safePage >= totalPages}
-            className="rounded border border-surface-200 px-2 py-1 disabled:opacity-50 dark:border-slate-700"
+            className="rounded border border-surface-300 bg-white px-2 py-1 text-ink-700 transition hover:bg-surface-100 disabled:cursor-not-allowed disabled:opacity-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
           >
             Next
           </button>
