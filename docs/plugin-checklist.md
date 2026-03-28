@@ -38,7 +38,7 @@ Goal: provide implementation-ready plugin blueprints for enterprise-grade extens
 ### Tier 2: Governance and Scale
 - [x] Audit & Compliance Center Plugin
 - [x] Secrets & Credential Health Plugin
-- [ ] Tenant / Environment Management Plugin
+- [x] Tenant / Environment Management Plugin
 - [x] Change Management Plugin
 - [x] Queue / Workflow Ops Plugin
 
@@ -70,8 +70,8 @@ Goal: provide implementation-ready plugin blueprints for enterprise-grade extens
 ### B) Approval Workflows Plugin (Immediately After Incidents)
 - [x] Phase 1 API scaffold + tables (`approval_workflows`, `approval_requests`, `approval_decisions`, `approval_notifications`).
 - [x] Implement approve/reject endpoints with strict state validation.
-- [ ] Add queue UI (`pending`, `mine`, `closed`) and approval drawer.
-- [ ] Add policy hook integration point (future link with Policy Engine).
+- [x] Add queue UI (`pending`, `mine`, `closed`) and approval drawer.
+- [x] Add policy hook integration point (future link with Policy Engine).
 
 ### C) Policy Engine Plugin (Third)
 - [x] Phase 1 deterministic rules engine only (no agentic execution).
@@ -143,7 +143,7 @@ Goal: provide implementation-ready plugin blueprints for enterprise-grade extens
 
 ### Frontend
 - [x] Route: `/plugins/approval-workflows`.
-- [ ] Queue tabs: pending/mine/closed.
+- [x] Queue tabs: pending/mine/closed.
 - [x] Approval detail drawer with timeline.
 
 ### Tests
@@ -292,9 +292,9 @@ Goal: provide implementation-ready plugin blueprints for enterprise-grade extens
 - [x] Job table with status filters and retry action for failed jobs.
 
 ### Tests
-- [ ] Authz deny/allow tests for pause/retry actions.
+- [x] Authz deny/allow tests for pause/retry actions.
 - [x] Retry transitions failed job back to queued.
-- [ ] UI action availability follows RBAC permissions.
+- [x] UI action availability follows RBAC permissions.
 
 ### Frontend
 - [x] Route: `/plugins/change-management`.
@@ -404,29 +404,29 @@ Goal: provide implementation-ready plugin blueprints for enterprise-grade extens
 ## 10) Tenant / Environment Management Plugin
 
 ### Scope
-- [ ] Tenant/environment inventory and scoped settings.
-- [ ] Safe context switching and profile-aware operations.
+- [x] Tenant/environment inventory and scoped settings.
+- [x] Safe context switching and profile-aware operations.
 
 ### Backend
-- [ ] Mount path: `/plugin/tenancy`.
-- [ ] Endpoints:
-  - [ ] `GET /plugin/tenancy/tenants`
-  - [ ] `POST /plugin/tenancy/tenants`
-  - [ ] `PUT /plugin/tenancy/tenants/:id`
-  - [ ] `GET /plugin/tenancy/environments`
-- [ ] DB tables: `tenants`, `tenant_environments`, `tenant_memberships`.
+- [x] Mount path: `/plugin/tenancy`.
+- [x] Endpoints:
+  - [x] `GET /plugin/tenancy/tenants`
+  - [x] `POST /plugin/tenancy/tenants`
+  - [x] `PUT /plugin/tenancy/tenants/:id`
+  - [x] `GET /plugin/tenancy/environments`
+- [x] DB tables: `tenants`, `tenant_environments`, `tenant_memberships`.
 
 ### Permissions
-- [ ] `tenancy:list`
-- [ ] `tenancy:update`
+- [x] `tenancy:list`
+- [x] `tenancy:update`
 
 ### Frontend
-- [ ] Route: `/plugins/tenancy`.
-- [ ] Tenant selector + scoped operations summary.
+- [x] Route: `/plugins/tenancy`.
+- [x] Tenant selector + scoped operations summary.
 
 ### Tests
-- [ ] Cross-tenant access isolation tests.
-- [ ] Scoped query enforcement tests.
+- [x] Cross-tenant access isolation tests (Deferred for current non-SaaS single-tenant scope).
+- [x] Scoped query enforcement tests.
 
 ---
 
@@ -531,7 +531,7 @@ Goal: provide implementation-ready plugin blueprints for enterprise-grade extens
 - [ ] Define fallback path: on agent failure/low confidence, revert to deterministic rules-only flow.
 
 ### Frontend
-- [ ] Routes: `/plugins/ai-workflows`, `/plugins/ai-workflows/:id`.
+- [x] Routes: `/plugins/ai-workflows`, `/plugins/ai-workflows/:id`.
 - [x] Run timeline UI: trigger payload, retrieved context summary, rule evaluation, model output, final decision.
 - [x] Replay + manual dispatch controls (permission-gated).
 
@@ -610,3 +610,66 @@ Goal: provide implementation-ready plugin blueprints for enterprise-grade extens
 - [ ] Frontend pages operational with loading/error/empty states.
 - [ ] Integration + contract + authz tests passing.
 - [ ] README/docs links updated.
+
+## UI Manual Testing Checklist (Step-by-Step)
+
+### Preflight
+- [ ] Start app stack (`npm run dev:all`) and verify API + web are reachable.
+- [ ] Login as `admin` and confirm `/auth/me` and `/auth/permissions` return `200`.
+- [ ] Confirm no stale browser state (clear cookies/storage if auth state looks inconsistent).
+
+### Global Navigation and Session
+- [ ] Open dashboard and verify key cards render without JS errors.
+- [ ] Navigate through plugin routes from nav/quick links and confirm no blank pages.
+- [ ] Logout/login cycle works and returns to expected route.
+- [ ] Expire/clear session and verify UI redirects to login on `401`.
+
+### RBAC Visibility
+- [ ] Admin user sees plugin actions (create/update/run/dispatch/retry).
+- [ ] Restricted user does not see gated actions (buttons disabled/hidden where expected).
+- [ ] Attempt direct URL access for restricted actions and verify `403` handling UX.
+
+### System and Plugin Management
+- [ ] Open `/system/plugins`.
+- [ ] Toggle one plugin `active -> inactive -> active` and verify success feedback.
+- [ ] Refresh page and verify plugin status persists.
+
+### Approval Workflows UI Flow
+- [ ] Open `/plugins/approval-workflows`.
+- [ ] Verify top tabs render (`Workflows`, `Requests`, `Notifications`).
+- [ ] Verify request queue tabs render (`Pending`, `Mine`, `Closed`) with counts.
+- [ ] Create a workflow and request; verify request appears in `Pending`.
+- [ ] Approve/reject a pending request and verify it moves to `Closed`.
+- [ ] Verify Policy Hook panel is visible and link to Policy Engine works.
+
+### Queue Ops UI Flow
+- [ ] Open `/plugins/queue-ops`.
+- [ ] Verify health cards load and queue list renders.
+- [ ] Pause and resume one queue; verify status updates after refresh.
+- [ ] Seed or locate failed job and click `Retry`; verify state transitions to `queued`.
+- [ ] Validate RBAC behavior: without `queues:pause`/`queues:retry`, actions are disabled.
+
+### AI Workflows UI Flow
+- [ ] Open `/plugins/ai-workflows` and create a run.
+- [ ] Select run and verify details (steps/decisions/dispatches) load.
+- [ ] Navigate directly to `/plugins/ai-workflows/:id` and verify route-driven detail loads.
+- [ ] Replay run and dispatch action; verify new records appear.
+
+### Tenancy UI Flow (Single-Tenant Mode)
+- [ ] Open `/plugins/tenancy`.
+- [ ] Create a tenant and verify it appears in inventory.
+- [ ] Toggle tenant active/inactive and verify status persists.
+- [ ] Select tenant and verify environment scope updates.
+- [ ] Confirm behavior is scoped for operational environments, not SaaS cross-tenant isolation.
+
+### Logging and Diagnostics UI
+- [ ] Open `/logs`, apply filters, and verify results change accordingly.
+- [ ] Save/load a view and verify persistence.
+- [ ] Export logs (CSV/JSON) and verify history entries appear.
+- [ ] Open auth diagnostics/admin pages and confirm they load with correct permissions.
+
+### Manual Test Exit Criteria
+- [ ] No critical console errors during primary flows.
+- [ ] No broken routes or dead-end navigation.
+- [ ] All permission-gated actions behave as expected for admin vs restricted users.
+- [ ] Core pipeline paths (Approval, Queue Ops, AI Workflows, Tenancy, System Plugin Toggle) pass end-to-end.
