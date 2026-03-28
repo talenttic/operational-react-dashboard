@@ -209,6 +209,8 @@ test("cookie-authenticated unsafe requests require csrf token header", async () 
   const csrfMatch = setCookie.match(/enterprise_csrf=([^;]+)/);
   assert.ok(sessionMatch?.[1]);
   assert.ok(csrfMatch?.[1]);
+  const csrfCookieSection = setCookie.match(/enterprise_csrf=[^,]+/i)?.[0] ?? "";
+  assert.doesNotMatch(csrfCookieSection, /httponly/i);
   const cookieHeader = `enterprise_session=${sessionMatch[1]}; enterprise_csrf=${csrfMatch[1]}`;
   const csrfToken = decodeURIComponent(csrfMatch[1]);
 

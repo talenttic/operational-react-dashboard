@@ -777,7 +777,6 @@ const serializeCsrfCookie = (token: string) => {
   const parts = [
     `${envConfig.session.csrfCookieName}=${encodeURIComponent(token)}`,
     "Path=/",
-    "HttpOnly",
     `SameSite=${sameSite[0].toUpperCase()}${sameSite.slice(1)}`,
     `Max-Age=${maxAgeSeconds}`,
   ];
@@ -1418,7 +1417,7 @@ const requireAuth = (req: AuthedRequest, res: Response, next: NextFunction) => {
     } else {
       const csrfCookie = readCookieValue(req, envConfig.session.csrfCookieName);
       const csrfHeader = req.header("x-csrf-token");
-      if (!csrfCookie || !csrfHeader || csrfCookie !== csrfHeader) {
+      if (!validateCsrfToken(csrfHeader, csrfCookie)) {
         sendError(res, 403, "auth_csrf_mismatch", "CSRF token mismatch");
         return;
       }
