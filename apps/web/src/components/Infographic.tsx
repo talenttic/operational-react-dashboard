@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { useLocation } from "react-router-dom";
 
 interface StatRingCardProps {
   value: number;
@@ -132,22 +133,53 @@ export const SectionHeader = ({
   title,
   subtitle,
   right,
+  badges,
 }: {
   title: string;
   subtitle?: string;
   right?: ReactNode;
+  badges?: string[];
 }) => (
-  <div className="flex flex-wrap items-end justify-between gap-4">
-    <div>
-      <h1 className="font-display text-4xl font-bold tracking-tight text-ink-900 dark:text-white">
-        {title}
-      </h1>
-      {subtitle ? <p className="mt-2 text-base text-ink-400 dark:text-slate-400">{subtitle}</p> : null}
-      <div className="mt-5 h-2 w-64 rounded-full bg-brand-500/90" />
-    </div>
-    {right}
-  </div>
+  <SectionHeaderInner title={title} subtitle={subtitle} right={right} badges={badges} />
 );
+
+const SectionHeaderInner = ({
+  title,
+  subtitle,
+  right,
+  badges,
+}: {
+  title: string;
+  subtitle?: string;
+  right?: ReactNode;
+  badges?: string[];
+}) => {
+  const location = useLocation();
+  const effectiveBadges = badges && badges.length > 0 ? badges : [location.pathname];
+
+  return (
+    <div className="flex flex-col items-center gap-4 text-center">
+      <div className="w-full">
+        <div className="mb-2 flex flex-wrap justify-center gap-2">
+          {effectiveBadges.map((badge) => (
+            <span
+              key={badge}
+              className="inline-flex items-center rounded-full border border-brand-200 bg-brand-50 px-2.5 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-brand-700 dark:border-brand-700/60 dark:bg-brand-900/30 dark:text-brand-200"
+            >
+              {badge}
+            </span>
+          ))}
+        </div>
+        <h1 className="font-display text-4xl font-bold tracking-tight text-ink-900 dark:text-white">
+          {title}
+        </h1>
+        {subtitle ? <p className="mt-2 text-base text-ink-400 dark:text-slate-400">{subtitle}</p> : null}
+        <div className="mx-auto mt-5 h-2 w-64 rounded-full bg-brand-500/90" />
+      </div>
+      {right ? <div className="flex justify-center">{right}</div> : null}
+    </div>
+  );
+};
 
 export const SurfaceCard = ({
   children,

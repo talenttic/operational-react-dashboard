@@ -5,7 +5,7 @@ import routerBindings, {
   UnsavedChangesNotifier,
 } from "@refinedev/react-router-v6";
 import { type CSSProperties, type ReactNode, useEffect, useMemo, useState } from "react";
-import { NavLink, Navigate, Route, Routes, useLocation } from "react-router-dom";
+import { matchPath, NavLink, Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { createLogEvent, type BrandingConfig, type PluginStatus, type RuntimePublicConfig } from "@shared";
 import { useLogStore } from "../logging/LogStore";
 import { buildDataProvider } from "../providers/buildDataProvider";
@@ -64,6 +64,42 @@ const RbacIcon = () => (
 const SystemIcon = () => (
   <svg viewBox="0 0 24 24" aria-hidden="true" className="h-5 w-5 fill-current">
     <path d="M5.25 5a2.25 2.25 0 0 0-2.25 2.25v9.5A2.25 2.25 0 0 0 5.25 19h13.5A2.25 2.25 0 0 0 21 16.75v-9.5A2.25 2.25 0 0 0 18.75 5H5.25Zm.25 3a.75.75 0 0 1 .75-.75h11.5a.75.75 0 0 1 0 1.5H6.25A.75.75 0 0 1 5.5 8Zm0 4a.75.75 0 0 1 .75-.75h5.5a.75.75 0 0 1 0 1.5h-5.5A.75.75 0 0 1 5.5 12Zm7.5 0a.75.75 0 0 1 .75-.75h4a.75.75 0 0 1 0 1.5h-4A.75.75 0 0 1 13 12Zm-7.5 4a.75.75 0 0 1 .75-.75h4a.75.75 0 0 1 0 1.5h-4A.75.75 0 0 1 5.5 16Zm6 0a.75.75 0 0 1 .75-.75h5.5a.75.75 0 0 1 0 1.5h-5.5a.75.75 0 0 1-.75-.75Z" />
+  </svg>
+);
+
+const PlugIcon = () => (
+  <svg viewBox="0 0 24 24" aria-hidden="true" className="h-5 w-5 fill-current">
+    <path d="M7 3.75a.75.75 0 0 1 1.5 0V8h7V3.75a.75.75 0 0 1 1.5 0V8h1.25a.75.75 0 0 1 0 1.5H17v2.75A5.75 5.75 0 0 1 11.25 18H11v2.25a.75.75 0 0 1-1.5 0V18h-.25A5.75 5.75 0 0 1 3.5 12.25V9.5H2.75a.75.75 0 0 1 0-1.5H4V3.75a.75.75 0 0 1 1.5 0V8H7V3.75Zm-2 8.5a4.25 4.25 0 0 0 4.25 4.25h2.5A4.25 4.25 0 0 0 16 12.25V9.5H5v2.75Z" />
+  </svg>
+);
+
+const BellIcon = () => (
+  <svg viewBox="0 0 24 24" aria-hidden="true" className="h-5 w-5 fill-current">
+    <path d="M12 3.25A5.75 5.75 0 0 0 6.25 9v3.2c0 .58-.16 1.15-.46 1.65l-.76 1.27a1.75 1.75 0 0 0 1.5 2.63h11a1.75 1.75 0 0 0 1.5-2.63l-.76-1.27a3.25 3.25 0 0 1-.46-1.66V9A5.75 5.75 0 0 0 12 3.25Zm0 17.5a3.1 3.1 0 0 0 2.86-1.9.75.75 0 0 0-1.38-.58 1.6 1.6 0 0 1-2.96 0 .75.75 0 1 0-1.38.58 3.1 3.1 0 0 0 2.86 1.9Z" />
+  </svg>
+);
+
+const ShieldIcon = () => (
+  <svg viewBox="0 0 24 24" aria-hidden="true" className="h-5 w-5 fill-current">
+    <path d="M12 2.5c.16 0 .33.05.47.14l7 4a1 1 0 0 1 .53.88v4.97c0 4.74-3.04 8.84-7.55 10.2a1.7 1.7 0 0 1-.9 0C7.04 21.33 4 17.23 4 12.49V7.52a1 1 0 0 1 .53-.88l7-4A.96.96 0 0 1 12 2.5Zm3.03 7.97a.75.75 0 1 0-1.06-1.06l-2.72 2.72-1.22-1.22a.75.75 0 0 0-1.06 1.06l1.75 1.75a.75.75 0 0 0 1.06 0l3.25-3.25Z" />
+  </svg>
+);
+
+const ClockIcon = () => (
+  <svg viewBox="0 0 24 24" aria-hidden="true" className="h-5 w-5 fill-current">
+    <path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18Zm.75 4.5a.75.75 0 0 0-1.5 0V12c0 .2.08.39.22.53l3 3a.75.75 0 1 0 1.06-1.06l-2.78-2.78V7.5Z" />
+  </svg>
+);
+
+const SparkIcon = () => (
+  <svg viewBox="0 0 24 24" aria-hidden="true" className="h-5 w-5 fill-current">
+    <path d="M11.54 2.77a.75.75 0 0 1 1.42 0l1.05 2.9c.11.32.36.56.68.68l2.9 1.05a.75.75 0 0 1 0 1.42l-2.9 1.05a1.12 1.12 0 0 0-.68.68l-1.05 2.9a.75.75 0 0 1-1.42 0l-1.05-2.9a1.12 1.12 0 0 0-.68-.68L6.9 8.82a.75.75 0 0 1 0-1.42l2.9-1.05c.32-.12.56-.36.68-.68l1.05-2.9Zm-6.26 11.5a.75.75 0 0 1 1.4 0l.44 1.22c.06.17.2.31.37.37l1.22.44a.75.75 0 0 1 0 1.4l-1.22.44a.62.62 0 0 0-.37.37l-.44 1.22a.75.75 0 0 1-1.4 0l-.44-1.22a.62.62 0 0 0-.37-.37l-1.22-.44a.75.75 0 0 1 0-1.4l1.22-.44a.62.62 0 0 0 .37-.37l.44-1.22Zm12 3a.75.75 0 0 1 1.4 0l.34.95c.05.14.16.25.3.3l.95.34a.75.75 0 0 1 0 1.4l-.95.34a.5.5 0 0 0-.3.3l-.34.95a.75.75 0 0 1-1.4 0l-.34-.95a.5.5 0 0 0-.3-.3l-.95-.34a.75.75 0 0 1 0-1.4l.95-.34a.5.5 0 0 0 .3-.3l.34-.95Z" />
+  </svg>
+);
+
+const ServerIcon = () => (
+  <svg viewBox="0 0 24 24" aria-hidden="true" className="h-5 w-5 fill-current">
+    <path d="M4.75 4A2.75 2.75 0 0 0 2 6.75v3.5A2.75 2.75 0 0 0 4.75 13h14.5A2.75 2.75 0 0 0 22 10.25v-3.5A2.75 2.75 0 0 0 19.25 4H4.75Zm0 7A2.75 2.75 0 0 0 2 13.75v3.5A2.75 2.75 0 0 0 4.75 20h14.5A2.75 2.75 0 0 0 22 17.25v-3.5A2.75 2.75 0 0 0 19.25 11H4.75Zm1.5-4a.75.75 0 0 0 0 1.5h2a.75.75 0 0 0 0-1.5h-2Zm0 7a.75.75 0 0 0 0 1.5h2a.75.75 0 0 0 0-1.5h-2Z" />
   </svg>
 );
 
@@ -134,6 +170,30 @@ const sidebarLinkClass = ({
 
 const corePluginPaths = new Set(["/", "/workflows", "/logs"]);
 const SIDEBAR_COLLAPSED_KEY = "admin_sidebar_collapsed";
+const SIDEBAR_SECTION_STATE_KEY = "admin_sidebar_section_state";
+type ModuleNavItem = { label: string; to: string; icon: ReactNode };
+type PluginNavSection = { title: string; items: ModuleNavItem[] };
+
+const getPluginNavMeta = (plugin: AppPluginDefinition): { section: string; icon: ReactNode } => {
+  const id = plugin.id;
+  if (id.includes("incident")) return { section: "Operations", icon: <DashboardIcon /> };
+  if (id.includes("approval")) return { section: "Operations", icon: <RbacIcon /> };
+  if (id.includes("policy")) return { section: "Operations", icon: <ShieldIcon /> };
+  if (id.includes("queue")) return { section: "Operations", icon: <WorkflowsIcon /> };
+  if (id.includes("cron")) return { section: "Operations", icon: <ClockIcon /> };
+  if (id.includes("change")) return { section: "Operations", icon: <SettingsIcon /> };
+  if (id.includes("webhook")) return { section: "Operations", icon: <PlugIcon /> };
+  if (id.includes("notification")) return { section: "Operations", icon: <BellIcon /> };
+  if (id.includes("retention")) return { section: "Governance", icon: <LogsIcon /> };
+  if (id.includes("compliance")) return { section: "Governance", icon: <ShieldIcon /> };
+  if (id.includes("credential")) return { section: "Governance", icon: <RbacIcon /> };
+  if (id.includes("tenant")) return { section: "Governance", icon: <SystemIcon /> };
+  if (id.includes("integration")) return { section: "Integrations", icon: <PlugIcon /> };
+  if (id.includes("automations")) return { section: "Integrations", icon: <ServerIcon /> };
+  if (id.includes("ai-workflow")) return { section: "Automation", icon: <SparkIcon /> };
+  return { section: "Automation", icon: <ServerIcon /> };
+};
+
 const defaultBranding: BrandingConfig = {
   appName: "Admin Console",
   logoUrl: "",
@@ -173,6 +233,18 @@ const AppShell = ({
       return false;
     }
   });
+  const [collapsedSections, setCollapsedSections] = useState<Record<string, boolean>>(() => {
+    try {
+      const raw = window.localStorage.getItem(SIDEBAR_SECTION_STATE_KEY);
+      if (!raw) {
+        return {};
+      }
+      const parsed = JSON.parse(raw) as Record<string, boolean>;
+      return parsed && typeof parsed === "object" ? parsed : {};
+    } catch {
+      return {};
+    }
+  });
   const environment = import.meta.env.MODE ?? "development";
 
   useEffect(() => {
@@ -183,26 +255,55 @@ const AppShell = ({
     }
   }, [sidebarCollapsed]);
 
-  const moduleNavItems = useMemo(
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(SIDEBAR_SECTION_STATE_KEY, JSON.stringify(collapsedSections));
+    } catch {
+      // Ignore storage errors in restricted environments.
+    }
+  }, [collapsedSections]);
+
+  const coreNavItems = useMemo(
     () => [
       { label: branding.navLabels.dashboard, to: "/", icon: <DashboardIcon /> },
       { label: branding.navLabels.workflows, to: "/workflows", icon: <WorkflowsIcon /> },
-      ...(canLogs?.can ? [{ label: branding.navLabels.logs, to: "/logs", icon: <LogsIcon /> }] : []),
-      ...activePlugins
-        .filter((plugin) => !corePluginPaths.has(plugin.route.path))
-        .map((plugin) => ({
-          label: plugin.name,
-          to: plugin.route.path,
-          icon: <span className="h-2.5 w-2.5 rounded-full bg-current" />,
-        })),
     ],
-    [activePlugins, branding.navLabels.dashboard, branding.navLabels.logs, branding.navLabels.workflows, canLogs?.can],
+    [branding.navLabels.dashboard, branding.navLabels.workflows],
+  );
+
+  const pluginNavSections = useMemo(() => {
+    const sections = new Map<string, ModuleNavItem[]>();
+    const sortedPlugins = [...activePlugins]
+      .filter((plugin) => !corePluginPaths.has(plugin.route.path))
+      .filter((plugin) => !plugin.route.path.includes(":"))
+      .sort((a, b) => a.name.localeCompare(b.name));
+
+    for (const plugin of sortedPlugins) {
+      const { section, icon } = getPluginNavMeta(plugin);
+      const list = sections.get(section) ?? [];
+      list.push({
+        label: plugin.name,
+        to: plugin.route.path,
+        icon,
+      });
+      sections.set(section, list);
+    }
+
+    return Array.from(sections.entries())
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([title, items]) => ({ title, items }));
+  }, [activePlugins]);
+
+  const moduleNavSections = useMemo<PluginNavSection[]>(
+    () => [{ title: "Core", items: coreNavItems }, ...pluginNavSections],
+    [coreNavItems, pluginNavSections],
   );
 
   const adminNavItems = useMemo(() => {
     const items = [
       { label: branding.navLabels.settings, to: "/settings", icon: <SettingsIcon /> },
       { label: "System", to: "/system", icon: <SystemIcon /> },
+      ...(canLogs?.can ? [{ label: branding.navLabels.logs, to: "/logs", icon: <LogsIcon /> }] : []),
       { label: branding.navLabels.authDiagnostics, to: "/admin/auth-diagnostics", icon: <SettingsIcon /> },
     ];
     if (canAdmin?.can) {
@@ -249,7 +350,7 @@ const AppShell = ({
       return staticTitles[location.pathname];
     }
 
-    const plugin = activePlugins.find((item) => item.route.path === location.pathname);
+    const plugin = activePlugins.find((item) => Boolean(matchPath({ path: item.route.path, end: true }, location.pathname)));
     return plugin?.name ?? "Operations";
   }, [
     activePlugins,
@@ -267,6 +368,14 @@ const AppShell = ({
   useEffect(() => {
     document.title = `${branding.appName} · ${pageTitle}`;
   }, [branding.appName, pageTitle]);
+
+  useEffect(() => {
+    if (sidebarOpen) {
+      setSidebarOpen(false);
+    }
+    // Close mobile sidebar whenever route changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [location.pathname]);
 
   return (
     <div
@@ -312,47 +421,77 @@ const AppShell = ({
           </div>
 
           <div className="mt-3 flex-1 space-y-6 overflow-y-auto">
-            <div>
-              {!sidebarCollapsed ? (
-                <p className="px-2 text-xs font-semibold uppercase tracking-wide text-ink-500 dark:text-slate-400">Modules</p>
-              ) : null}
-              <nav className="mt-2 space-y-1">
-                {moduleNavItems.map((item) => (
-                  <NavLink
-                    key={item.to}
-                    to={item.to}
-                    className={(state) => sidebarLinkClass({ isActive: state.isActive, isCollapsed: sidebarCollapsed })}
-                    style={({ isActive }) => (isActive ? { backgroundColor: "var(--brand-primary)" } : undefined)}
-                    end={item.to === "/"}
-                    onClick={() => setSidebarOpen(false)}
-                    title={item.label}
+            {moduleNavSections.map((section) => (
+              <div key={section.title}>
+                {!sidebarCollapsed ? (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setCollapsedSections((prev) => ({
+                        ...prev,
+                        [section.title]: !prev[section.title],
+                      }))
+                    }
+                    className="flex w-full items-center justify-between rounded-md px-2 py-1 text-left text-xs font-semibold uppercase tracking-wide text-ink-500 hover:bg-surface-100 dark:text-slate-400 dark:hover:bg-slate-800"
                   >
-                    {item.icon}
-                    {!sidebarCollapsed ? <span>{item.label}</span> : null}
-                  </NavLink>
-                ))}
-              </nav>
-            </div>
+                    <span>{section.title}</span>
+                    <span>{collapsedSections[section.title] ? "+" : "-"}</span>
+                  </button>
+                ) : null}
+                {sidebarCollapsed || !collapsedSections[section.title] ? (
+                  <nav className="mt-2 space-y-1">
+                    {section.items.map((item) => (
+                      <NavLink
+                        key={item.to}
+                        to={item.to}
+                        className={(state) => sidebarLinkClass({ isActive: state.isActive, isCollapsed: sidebarCollapsed })}
+                        style={({ isActive }) => (isActive ? { backgroundColor: "var(--brand-primary)" } : undefined)}
+                        end={item.to === "/"}
+                        onClick={() => setSidebarOpen(false)}
+                        title={item.label}
+                      >
+                        {item.icon}
+                        {!sidebarCollapsed ? <span>{item.label}</span> : null}
+                      </NavLink>
+                    ))}
+                  </nav>
+                ) : null}
+              </div>
+            ))}
 
             <div>
               {!sidebarCollapsed ? (
-                <p className="px-2 text-xs font-semibold uppercase tracking-wide text-ink-500 dark:text-slate-400">Administration</p>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setCollapsedSections((prev) => ({
+                      ...prev,
+                      Administration: !prev.Administration,
+                    }))
+                  }
+                  className="flex w-full items-center justify-between rounded-md px-2 py-1 text-left text-xs font-semibold uppercase tracking-wide text-ink-500 hover:bg-surface-100 dark:text-slate-400 dark:hover:bg-slate-800"
+                >
+                  <span>Administration</span>
+                  <span>{collapsedSections.Administration ? "+" : "-"}</span>
+                </button>
               ) : null}
-              <nav className="mt-2 space-y-1">
-                {adminNavItems.map((item) => (
-                  <NavLink
-                    key={item.to}
-                    to={item.to}
-                    className={(state) => sidebarLinkClass({ isActive: state.isActive, isCollapsed: sidebarCollapsed })}
-                    style={({ isActive }) => (isActive ? { backgroundColor: "var(--brand-primary)" } : undefined)}
-                    onClick={() => setSidebarOpen(false)}
-                    title={item.label}
-                  >
-                    {item.icon}
-                    {!sidebarCollapsed ? <span>{item.label}</span> : null}
-                  </NavLink>
-                ))}
-              </nav>
+              {sidebarCollapsed || !collapsedSections.Administration ? (
+                <nav className="mt-2 space-y-1">
+                  {adminNavItems.map((item) => (
+                    <NavLink
+                      key={item.to}
+                      to={item.to}
+                      className={(state) => sidebarLinkClass({ isActive: state.isActive, isCollapsed: sidebarCollapsed })}
+                      style={({ isActive }) => (isActive ? { backgroundColor: "var(--brand-primary)" } : undefined)}
+                      onClick={() => setSidebarOpen(false)}
+                      title={item.label}
+                    >
+                      {item.icon}
+                      {!sidebarCollapsed ? <span>{item.label}</span> : null}
+                    </NavLink>
+                  ))}
+                </nav>
+              ) : null}
             </div>
           </div>
 
@@ -428,7 +567,7 @@ const AppShell = ({
           </div>
         </header>
 
-        <main className="px-4 py-6 sm:px-6 lg:px-8">{children}</main>
+        <main className="mx-auto w-full max-w-[1400px] px-4 py-6 sm:px-6 lg:px-8">{children}</main>
       </div>
     </div>
   );

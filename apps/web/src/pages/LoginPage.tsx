@@ -98,14 +98,14 @@ export const LoginPage = () => {
       </div>
 
       <div className="relative mx-auto grid min-h-screen w-full max-w-[1680px] grid-cols-1 gap-8 px-6 py-10 lg:grid-cols-[1.1fr_0.9fr] lg:items-center lg:px-12">
-        <section className="space-y-6">
+        <section className="space-y-6 text-center lg:text-left">
           <p className="inline-flex rounded-full bg-brand-500 px-3 py-1 text-xs font-medium uppercase tracking-[0.2em] text-white">
             Enterprise Dashboard
           </p>
           <h1 className="font-display text-5xl font-bold leading-tight text-ink-900 dark:text-white md:text-6xl">
             Secure access for your operations cockpit.
           </h1>
-          <p className="max-w-xl text-xl text-ink-500 dark:text-slate-300">
+          <p className="mx-auto max-w-xl text-xl text-ink-500 dark:text-slate-300 lg:mx-0">
             Runtime auth configuration is read from the API. Provider list source:
             <span className="ml-2 rounded-md bg-white px-2 py-1 font-semibold text-ink-900 dark:bg-white/10 dark:text-slate-100">
               {config?.source ?? "loading"}
@@ -113,7 +113,7 @@ export const LoginPage = () => {
           </p>
 
           {config ? (
-            <ul className="flex flex-wrap gap-2">
+            <ul className="flex flex-wrap justify-center gap-2 lg:justify-start">
               {enabledProviders.map((provider) => (
                 <li
                   key={provider}
@@ -130,7 +130,7 @@ export const LoginPage = () => {
           )}
         </section>
 
-        <section className="inf-card p-6 md:p-8">
+        <section className="inf-card p-6 text-center md:p-8">
           <h2 className="font-display text-4xl font-semibold text-ink-900 dark:text-white">Sign in</h2>
           <p className="mt-2 text-base text-ink-500 dark:text-slate-300">
             Use your enabled provider to continue.
