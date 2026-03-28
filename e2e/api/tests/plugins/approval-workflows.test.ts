@@ -112,4 +112,45 @@ describe("Approval Workflows Plugin API", () => {
     });
     expect(restoreResponse.status).toBe(200);
   });
+
+  it("denies policy hook read when approvals:read permission is removed", async () => {
+    const restrictedPermissions = originalAdminPermissions.filter((permission) => permission !== "approvals:read");
+    const updatePermissionsResponse = await adminFetch("/rbac/roles/role_admin/permissions", {
+      method: "PUT",
+      body: JSON.stringify({ permissions: restrictedPermissions }),
+    });
+    expect(updatePermissionsResponse.status).toBe(200);
+
+    const denyResponse = await adminFetch("/plugin/approval-workflows/policy-hook");
+    expect(denyResponse.status).toBe(403);
+
+    const restoreResponse = await adminFetch("/rbac/roles/role_admin/permissions", {
+      method: "PUT",
+      body: JSON.stringify({ permissions: originalAdminPermissions }),
+    });
+    expect(restoreResponse.status).toBe(200);
+  });
+
+  it("exposes policy hook descriptor for approval workflows", async () => {
+    const response = await authenticatedFetch("/plugin/approval-workflows/policy-hook");
+    expect(response.status).toBe(200);
+    const data = (await response.json()) as {
+      ok?: boolean;
+      data?: {
+        enabled?: boolean;
+        evaluateEndpoint?: string;
+        targetPluginRoute?: string;
+        defaultOutcome?: string;
+        supportedResources?: string[];
+        supportedActions?: string[];
+      };
+    };
+    expect(data.ok).toBe(true);
+    expect(data.data?.enabled).toBe(true);
+    expect(data.data?.evaluateEndpoint).toBe("/plugin/policy-engine/evaluate");
+    expect(data.data?.targetPluginRoute).toBe("/plugins/policy-engine");
+    expect(data.data?.defaultOutcome).toBe("require_approval");
+    expect(Array.isArray(data.data?.supportedResources)).toBe(true);
+    expect(Array.isArray(data.data?.supportedActions)).toBe(true);
+  });
 });

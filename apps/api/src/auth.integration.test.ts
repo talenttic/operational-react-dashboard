@@ -1285,6 +1285,107 @@ test("plugin automations run endpoint allows admin with workflows:create permiss
   assert.ok(json.data?.runId);
 });
 
+test("queue-ops pause endpoint denies operator without queues:pause permission", async () => {
+  const operatorToken = await loginDirect("operator@test.local", "operator-pass-123");
+  const response = await fetch(`${baseUrl}/plugin/queue-ops/queues/trello_ingest/pause`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${operatorToken}` },
+  });
+  assert.equal(response.status, 403);
+  const json = await asJson<{ error: string }>(response);
+  assert.match(json.error, /Missing permission: queues:pause/i);
+});
+
+test("queue-ops pause/resume endpoints allow admin", async () => {
+  const adminToken = await loginDirect("admin@test.local", "test-pass-123");
+
+  const pauseResponse = await fetch(`${baseUrl}/plugin/queue-ops/queues/trello_ingest/pause`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${adminToken}` },
+  });
+  assert.equal(pauseResponse.status, 200);
+
+  const healthAfterPause = await fetch(`${baseUrl}/plugin/queue-ops/health`, {
+    headers: { Authorization: `Bearer ${adminToken}` },
+  });
+  assert.equal(healthAfterPause.status, 200);
+  const pauseJson = await asJson<{ data: Array<{ queueName: string; paused: boolean }> }>(healthAfterPause);
+  assert.equal(pauseJson.data.find((item) => item.queueName === "trello_ingest")?.paused, true);
+
+  const resumeResponse = await fetch(`${baseUrl}/plugin/queue-ops/queues/trello_ingest/resume`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${adminToken}` },
+  });
+  assert.equal(resumeResponse.status, 200);
+
+  const healthAfterResume = await fetch(`${baseUrl}/plugin/queue-ops/health`, {
+    headers: { Authorization: `Bearer ${adminToken}` },
+  });
+  assert.equal(healthAfterResume.status, 200);
+  const resumeJson = await asJson<{ data: Array<{ queueName: string; paused: boolean }> }>(healthAfterResume);
+  assert.equal(resumeJson.data.find((item) => item.queueName === "trello_ingest")?.paused, false);
+});
+
+test("queue-ops retry endpoint denies operator without queues:retry permission", async () => {
+  const adminToken = await loginDirect("admin@test.local", "test-pass-123");
+  const createResponse = await fetch(`${baseUrl}/plugin/queue-ops/jobs`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${adminToken}`,
+    },
+    body: JSON.stringify({
+      queueName: "trello_ingest",
+      workflowId: "wf-authz-deny",
+      stepName: "ingest",
+      state: "failed",
+    }),
+  });
+  assert.equal(createResponse.status, 201);
+  const created = await asJson<{ data: { id: string } }>(createResponse);
+
+  const operatorToken = await loginDirect("operator@test.local", "operator-pass-123");
+  const retryResponse = await fetch(`${baseUrl}/plugin/queue-ops/jobs/${encodeURIComponent(created.data.id)}/retry`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${operatorToken}` },
+  });
+  assert.equal(retryResponse.status, 403);
+  const json = await asJson<{ error: string }>(retryResponse);
+  assert.match(json.error, /Missing permission: queues:retry/i);
+});
+
+test("queue-ops retry endpoint allows admin and requeues failed jobs", async () => {
+  const adminToken = await loginDirect("admin@test.local", "test-pass-123");
+  const createResponse = await fetch(`${baseUrl}/plugin/queue-ops/jobs`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${adminToken}`,
+    },
+    body: JSON.stringify({
+      queueName: "ai_processing",
+      workflowId: "wf-authz-allow",
+      stepName: "assess",
+      state: "failed",
+    }),
+  });
+  assert.equal(createResponse.status, 201);
+  const created = await asJson<{ data: { id: string; attempts: number; state: string } }>(createResponse);
+  assert.equal(created.data.state, "failed");
+  assert.equal(created.data.attempts, 0);
+
+  const retryResponse = await fetch(`${baseUrl}/plugin/queue-ops/jobs/${encodeURIComponent(created.data.id)}/retry`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${adminToken}` },
+  });
+  assert.equal(retryResponse.status, 200);
+  const retryJson = await asJson<{ ok: boolean; data: { id: string; attempts: number; state: string } }>(retryResponse);
+  assert.equal(retryJson.ok, true);
+  assert.equal(retryJson.data.id, created.data.id);
+  assert.equal(retryJson.data.state, "queued");
+  assert.equal(retryJson.data.attempts, 1);
+});
+
 test("webhooks endpoints deny operator without webhooks:list permission", async () => {
   const operatorToken = await loginDirect("operator@test.local", "operator-pass-123");
   const response = await fetch(`${baseUrl}/plugin/webhooks/endpoints`, {
