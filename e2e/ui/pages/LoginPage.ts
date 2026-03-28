@@ -44,6 +44,6 @@ export class LoginPage {
   }
 
   async waitForLoginComplete() {
-    await this.page.waitForURL('/', { timeout: 10000 });
+    await this.page.waitForURL((url) => !url.pathname.startsWith('/login'), { timeout: 10000 });
   }
 }

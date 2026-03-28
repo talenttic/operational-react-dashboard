@@ -1,5 +1,10 @@
 import { defineConfig, devices } from '@playwright/test';
 
+const E2E_WEB_PORT = Number(process.env.E2E_WEB_PORT || 4173);
+const E2E_API_PORT = Number(process.env.E2E_API_PORT || 4301);
+const E2E_BASE_URL = process.env.BASE_URL || `http://localhost:${E2E_WEB_PORT}`;
+const E2E_API_URL = process.env.E2E_API_URL || `http://localhost:${E2E_API_PORT}`;
+
 export default defineConfig({
   testDir: './tests',
   fullyParallel: true,
@@ -11,7 +16,7 @@ export default defineConfig({
     ['list'],
   ],
   use: {
-    baseURL: process.env.BASE_URL || 'http://localhost:5173',
+    baseURL: E2E_BASE_URL,
     trace: 'on-first-retry',
     screenshot: 'only-on-failure',
     video: 'retain-on-failure',
@@ -38,17 +43,17 @@ export default defineConfig({
     },
   ],
   webServer: process.env.CI
-    ? undefined
+      ? undefined
     : [
         {
-          command: 'cd ../.. && npm run dev:api',
-          url: 'http://localhost:3001/health',
+          command: `cd ../.. && PORT=${E2E_API_PORT} WEB_URL=${E2E_BASE_URL} npm run dev:api`,
+          url: `${E2E_API_URL}/health`,
           reuseExistingServer: process.env.PW_REUSE_EXISTING_SERVER === 'true',
           timeout: 120 * 1000,
         },
         {
-          command: 'cd ../.. && npm run dev:web',
-          url: 'http://localhost:5173',
+          command: `cd ../.. && VITE_API_URL=${E2E_API_URL} npm run dev -w @enterprise/web -- --port ${E2E_WEB_PORT}`,
+          url: E2E_BASE_URL,
           reuseExistingServer: process.env.PW_REUSE_EXISTING_SERVER === 'true',
           timeout: 120 * 1000,
         },

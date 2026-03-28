@@ -10,6 +10,7 @@ import { SqliteAuditStore } from "./audit";
 import { SqliteActivityAuditStore } from "./activityAudit";
 import { SqliteSessionStore } from "./sessions";
 import { SqliteAppLogStore, type AppLogSettings } from "./appLogs";
+import { createExternalAppLogSink } from "./appLogSink";
 import { validateStartupConfig } from "./configValidation";
 import { validateSecrets, type SecretValidationMode } from "./secretValidation";
 import { resolveRoleFromOidcClaims, resolveRoleFromSamlIdentity } from "./authRoleMapping";
@@ -36,6 +37,7 @@ import type {
   AuthProviderKey,
   DatabaseProvider,
   LoginInput,
+  PluginStatus,
   RuntimeAdminConfig,
   RuntimeConfigPatch,
   RuntimePublicConfig,
@@ -44,6 +46,8 @@ import {
   EXTENSION_CONTRACT_DEPRECATION_WINDOW_DAYS,
   EXTENSION_CONTRACT_MINIMUM_SUPPORTED_VERSION,
   EXTENSION_CONTRACT_VERSION,
+  pluginDependencyMap,
+  requiredPluginIds,
 } from "@shared";
 import { emitWebhookEvent } from "./custom/plugins/webhooks";
 
@@ -156,6 +160,12 @@ interface MutableEnvConfig {
     traceHeaderEnabled: boolean;
   };
   appLogs: AppLogSettings;
+  appLogExternalSink: {
+    enabled: boolean;
+    url: string;
+    authToken: string;
+    timeoutMs: number;
+  };
 }
 
 const CONFIG_KEY_LEGACY = "runtime_config_patch";
@@ -385,7 +395,7 @@ const loadEnvConfig = (): MutableEnvConfig => {
     availableConfigProfiles.push(activeConfigProfile);
   }
   const port = Number(process.env.PORT ?? 3001);
-  const webUrl = process.env.WEB_URL ?? "http://localhost:5173";
+  const webUrl = process.env.WEB_URL ?? "http://localhost:4173";
   const apiPublicUrl = process.env.API_PUBLIC_URL ?? `http://localhost:${port}`;
   const sqlitePath = path.resolve(projectRoot, process.env.SQLITE_PATH ?? "apps/api/data/app.sqlite");
 
@@ -474,6 +484,12 @@ const loadEnvConfig = (): MutableEnvConfig => {
       purgeIntervalMinutes: Number(process.env.APP_LOG_PURGE_INTERVAL_MINUTES ?? 60),
       purgeEnabled: asBoolean(process.env.APP_LOG_PURGE_ENABLED, true),
       redactionEnabled: asBoolean(process.env.APP_LOG_REDACTION_ENABLED, true),
+    },
+    appLogExternalSink: {
+      enabled: asBoolean(process.env.APP_LOG_EXTERNAL_SINK_ENABLED, false),
+      url: process.env.APP_LOG_EXTERNAL_SINK_URL ?? "",
+      authToken: process.env.APP_LOG_EXTERNAL_SINK_AUTH_TOKEN ?? "",
+      timeoutMs: asPositiveNumber(process.env.APP_LOG_EXTERNAL_SINK_TIMEOUT_MS, 1500),
     },
     runtime: {
       source: "env",
@@ -647,6 +663,13 @@ const defaultAppLogSettings: AppLogSettings = {
   redactionEnabled: envConfig.appLogs.redactionEnabled,
 };
 let appLogRuntimeSettings = appLogStore.readSettings(defaultAppLogSettings);
+const appLogExternalSink = createExternalAppLogSink({
+  enabled: envConfig.appLogExternalSink.enabled,
+  endpoint: envConfig.appLogExternalSink.url,
+  authToken: envConfig.appLogExternalSink.authToken,
+  timeoutMs: envConfig.appLogExternalSink.timeoutMs,
+  selfBaseUrl: envConfig.apiPublicUrl,
+});
 const httpMetrics = createHttpMetrics({
   enabled: envConfig.observability.metricsEnabled,
 });
@@ -1417,7 +1440,7 @@ const requireAuth = (req: AuthedRequest, res: Response, next: NextFunction) => {
     } else {
       const csrfCookie = readCookieValue(req, envConfig.session.csrfCookieName);
       const csrfHeader = req.header("x-csrf-token");
-      if (!validateCsrfToken(csrfHeader, csrfCookie)) {
+      if (!validateCsrfToken(csrfHeader, csrfCookie ?? undefined)) {
         sendError(res, 403, "auth_csrf_mismatch", "CSRF token mismatch");
         return;
       }
@@ -2020,7 +2043,7 @@ app.use((req: Request, res: Response, next: NextFunction) => {
     res.setHeader("x-trace-id", traceId);
   }
 
-  appLogStore.record({
+  const inboundEntry = appLogStore.record({
     timestamp: new Date().toISOString(),
     level: "info",
     direction: "in",
@@ -2035,6 +2058,7 @@ app.use((req: Request, res: Response, next: NextFunction) => {
     message: `${req.method} ${req.path} request`,
     payload: appLogRuntimeSettings.redactionEnabled ? redactSensitiveData(req.body) : req.body,
   });
+  void appLogExternalSink.emit(inboundEntry);
 
   const originalJson = res.json.bind(res);
   res.json = (body: unknown) => {
@@ -2056,7 +2080,7 @@ app.use((req: Request, res: Response, next: NextFunction) => {
     const actor = (req as AuthedRequest).authUser;
     const level =
       res.statusCode >= 500 ? "error" : res.statusCode >= 400 ? "warn" : "info";
-    appLogStore.record({
+    const outboundEntry = appLogStore.record({
       timestamp: new Date().toISOString(),
       level,
       direction: "out",
@@ -2071,6 +2095,7 @@ app.use((req: Request, res: Response, next: NextFunction) => {
       message: `${req.method} ${req.path} response`,
       payload: logPayload,
     });
+    void appLogExternalSink.emit(outboundEntry);
 
     return originalJson(normalizedBody);
   };
@@ -2112,6 +2137,52 @@ app.use((req: Request, res: Response, next: NextFunction) => {
   }
 
   next();
+});
+
+app.get("/", (_req, res) => {
+  const runtimeConfig = resolveRuntimeConfig();
+  const databaseStatus = resolveDatabaseStatus(runtimeConfig);
+  const html = `<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Enterprise API</title>
+    <style>
+      body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; margin: 0; background: #f8fafc; color: #0f172a; }
+      .wrap { max-width: 860px; margin: 0 auto; padding: 32px 20px; }
+      .card { background: #fff; border: 1px solid #e2e8f0; border-radius: 14px; padding: 20px; box-shadow: 0 10px 30px rgba(15, 23, 42, 0.06); }
+      h1 { margin: 0 0 8px; font-size: 1.6rem; }
+      p { margin: 8px 0; color: #334155; }
+      ul { margin: 12px 0 0; padding-left: 18px; }
+      li { margin: 8px 0; }
+      code { background: #f1f5f9; padding: 1px 6px; border-radius: 6px; }
+      a { color: #2563eb; text-decoration: none; }
+      a:hover { text-decoration: underline; }
+      .meta { margin-top: 14px; font-size: 0.92rem; color: #475569; }
+    </style>
+  </head>
+  <body>
+    <main class="wrap">
+      <section class="card">
+        <h1>Enterprise API is running</h1>
+        <p>This is the backend service for the admin console.</p>
+        <ul>
+          <li><a href="/health"><code>GET /health</code></a> - service and database health</li>
+          <li><a href="/config/public"><code>GET /config/public</code></a> - runtime public config</li>
+          <li><a href="/metrics"><code>GET /metrics</code></a> - Prometheus metrics</li>
+        </ul>
+        <div class="meta">
+          <div>Web URL: <code>${envConfig.webUrl}</code></div>
+          <div>Config source: <code>${runtimeConfig.source}</code></div>
+          <div>Database: <code>${runtimeConfig.databaseProvider}</code> (${databaseStatus.ready ? "ready" : "not ready"})</div>
+        </div>
+      </section>
+    </main>
+  </body>
+</html>`;
+
+  res.status(200).type("html").send(html);
 });
 
 app.get("/health", (_req, res) => {
@@ -2508,6 +2579,75 @@ app.put("/plugins/status/:pluginId", requirePermission("plugins:update"), (req, 
   }
 
   const existing = configStore.readPluginStatuses(profile);
+  const statusByPluginId = new Map<string, PluginStatus>(Object.entries(existing));
+  const getEffectiveStatus = (candidatePluginId: string): PluginStatus => statusByPluginId.get(candidatePluginId) ?? "active";
+
+  if (status === "inactive" && requiredPluginIds.includes(pluginId as (typeof requiredPluginIds)[number])) {
+    writeActivityAudit(req, {
+      category: "admin",
+      action: "admin.plugins.status.update",
+      status: "failure",
+      payload: { profile, pluginId, pluginStatus: status, reason: "plugin_required" },
+    });
+    sendError(res, 409, "plugin_status_required", `Plugin "${pluginId}" is required and cannot be deactivated`);
+    return;
+  }
+
+  if (status === "active") {
+    const dependencies = pluginDependencyMap[pluginId] ?? [];
+    const inactiveDependencies = dependencies.filter((dependencyId) => getEffectiveStatus(dependencyId) !== "active");
+    if (inactiveDependencies.length > 0) {
+      writeActivityAudit(req, {
+        category: "admin",
+        action: "admin.plugins.status.update",
+        status: "failure",
+        payload: {
+          profile,
+          pluginId,
+          pluginStatus: status,
+          reason: "dependencies_inactive",
+          inactiveDependencies,
+        },
+      });
+      sendError(
+        res,
+        409,
+        "plugin_dependency_inactive",
+        `Cannot activate "${pluginId}" while dependencies are inactive: ${inactiveDependencies.join(", ")}`,
+      );
+      return;
+    }
+  }
+
+  if (status === "inactive") {
+    const activeDependents = Object.entries(pluginDependencyMap)
+      .filter(([dependentPluginId, dependencies]) => dependentPluginId !== pluginId && dependencies.includes(pluginId))
+      .filter(([dependentPluginId]) => getEffectiveStatus(dependentPluginId) === "active")
+      .map(([dependentPluginId]) => dependentPluginId);
+
+    if (activeDependents.length > 0) {
+      writeActivityAudit(req, {
+        category: "admin",
+        action: "admin.plugins.status.update",
+        status: "failure",
+        payload: {
+          profile,
+          pluginId,
+          pluginStatus: status,
+          reason: "active_dependents",
+          activeDependents,
+        },
+      });
+      sendError(
+        res,
+        409,
+        "plugin_dependency_required_by_active",
+        `Cannot deactivate "${pluginId}" while active plugins depend on it: ${activeDependents.join(", ")}`,
+      );
+      return;
+    }
+  }
+
   const updated = { ...existing, [pluginId]: status } as Record<string, "active" | "inactive">;
   configStore.savePluginStatuses(profile, updated);
   writeActivityAudit(req, {
@@ -2774,6 +2914,11 @@ app.get("/auth/diagnostics", requirePermission("settings:list"), (_req, res) => 
         metricsEnabled: envConfig.observability.metricsEnabled,
         traceHeaderEnabled: envConfig.observability.traceHeaderEnabled,
         appLogs: appLogRuntimeSettings,
+        externalLogSink: {
+          enabled: appLogExternalSink.enabled,
+          urlConfigured: Boolean(envConfig.appLogExternalSink.url.trim()),
+          timeoutMs: envConfig.appLogExternalSink.timeoutMs,
+        },
       },
       postLoginRedirects: {
         oidc: envConfig.oidc.postLoginRedirectUrl,

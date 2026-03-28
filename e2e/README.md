@@ -59,7 +59,7 @@ e2e/
 ### Prerequisites
 - Node.js 20+
 - npm or yarn
-- Application running (API on port 3001, Web on port 5173)
+- Application running (API on port 3001, Web on port 4173)
 
 ### Installation
 

@@ -2,6 +2,9 @@ import { test, expect } from '@playwright/test';
 import { DashboardPage } from '../../pages/DashboardPage';
 import { LoginPage } from '../../pages/LoginPage';
 
+const e2eEmail = process.env.E2E_EMAIL || 'admin@enterprise.local';
+const e2ePassword = process.env.E2E_PASSWORD || 'admin123!';
+
 test.describe('Dashboard', () => {
   let dashboardPage: DashboardPage;
   let loginPage: LoginPage;
@@ -12,7 +15,7 @@ test.describe('Dashboard', () => {
     
     // Login before each test
     await loginPage.goto();
-    await loginPage.login('admin@enterprise.local', 'admin123!');
+    await loginPage.login(e2eEmail, e2ePassword);
     await loginPage.waitForLoginComplete();
   });
 
@@ -49,9 +52,9 @@ test.describe('Dashboard', () => {
   test('should display view mode toggle', async () => {
     await dashboardPage.waitForLoad();
     
-    await expect(dashboardPage.page.locator('button:has-text("Operations")')).toBeVisible();
-    await expect(dashboardPage.page.locator('button:has-text("Security")')).toBeVisible();
-    await expect(dashboardPage.page.locator('button:has-text("Delivery")')).toBeVisible();
+    await expect(dashboardPage.page.getByRole('button', { name: 'Operations', exact: true })).toBeVisible();
+    await expect(dashboardPage.page.getByRole('button', { name: 'Security', exact: true })).toBeVisible();
+    await expect(dashboardPage.page.getByRole('button', { name: 'Delivery', exact: true })).toBeVisible();
   });
 
   test('should change time range when clicked', async () => {

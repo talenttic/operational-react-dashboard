@@ -85,7 +85,7 @@ SAML runtime env vars:
 - `SAML_ADMIN_EMAILS` (comma-separated)
 - `SAML_ROLE_ATTRIBUTES` (comma-separated)
 - `SAML_ADMIN_ROLE_VALUES` (comma-separated values treated as admin)
-- `SAML_POST_LOGIN_REDIRECT_URL` (default `http://localhost:5173/login`)
+- `SAML_POST_LOGIN_REDIRECT_URL` (default `http://localhost:4173/login`)
 
 Session env var:
 - `SESSION_TTL_MINUTES` (default `480`)

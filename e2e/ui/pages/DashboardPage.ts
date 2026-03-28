@@ -15,7 +15,9 @@ export class DashboardPage {
     this.page = page;
     this.sectionHeader = page.locator('h1:has-text("Operations Home")');
     this.timeRangeButtons = page.locator('button:has-text("24h"), button:has-text("7d"), button:has-text("30d")');
-    this.viewModeButtons = page.locator('button:has-text("Operations"), button:has-text("Security"), button:has-text("Delivery")');
+    this.viewModeButtons = page.locator(
+      'button:has-text("Operations"), button:has-text("Security"), button:has-text("Delivery")',
+    );
     this.kpiCards = page.locator('[class*="inf-card"]');
     this.attentionQueue = page.locator('h2:has-text("Attention Queue"), h2:has-text("Security Queue"), h2:has-text("Delivery Queue")');
     this.quickActions = page.locator('h2:has-text("Quick Actions")');
@@ -36,7 +38,7 @@ export class DashboardPage {
   }
 
   async selectViewMode(mode: 'Operations' | 'Security' | 'Delivery') {
-    await this.page.locator(`button:has-text("${mode}")`).click();
+    await this.page.getByRole('button', { name: mode, exact: true }).click();
   }
 
   async getKpiCardValue(label: string) {

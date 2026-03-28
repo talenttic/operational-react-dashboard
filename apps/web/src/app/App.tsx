@@ -110,15 +110,72 @@ const BookIcon = () => (
   </svg>
 );
 
+const ACCESS_CHECK_TIMEOUT_MS = 10_000;
+
+const AccessStatusGate = ({
+  loadingLabel,
+  timeoutLabel,
+}: {
+  loadingLabel: string;
+  timeoutLabel: string;
+}) => {
+  const [timedOut, setTimedOut] = useState(false);
+
+  useEffect(() => {
+    const timeout = window.setTimeout(() => setTimedOut(true), ACCESS_CHECK_TIMEOUT_MS);
+    return () => window.clearTimeout(timeout);
+  }, []);
+
+  if (!timedOut) {
+    return (
+      <div className="flex min-h-screen items-center justify-center">
+        <div className="rounded-2xl border border-surface-200 bg-white px-5 py-3 text-center text-lg font-medium text-ink-600 shadow-sm dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300">
+          {loadingLabel}
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex min-h-screen items-center justify-center px-4">
+      <div className="w-full max-w-xl rounded-2xl border border-amber-200 bg-white p-5 text-center text-ink-700 shadow-soft dark:border-amber-800/40 dark:bg-slate-900 dark:text-slate-200">
+        <h2 className="text-lg font-semibold text-ink-900 dark:text-white">Temporarily unavailable</h2>
+        <p className="mt-2 text-sm text-ink-600 dark:text-slate-300">{timeoutLabel}</p>
+        <p className="mt-1 text-sm text-ink-600 dark:text-slate-300">
+          The service may be under maintenance. Please try again later.
+        </p>
+        <p className="mt-1 text-xs text-ink-500 dark:text-slate-400">
+          Backend target: <span className="font-semibold">{API_URL}</span>
+        </p>
+        <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
+          <button
+            type="button"
+            className="rounded-xl bg-brand-500 px-3 py-1.5 text-sm font-semibold text-white hover:bg-brand-600"
+            onClick={() => window.location.reload()}
+          >
+            Retry
+          </button>
+          <button
+            type="button"
+            className="rounded-xl border border-surface-300 px-3 py-1.5 text-sm font-semibold text-ink-700 dark:border-slate-700 dark:text-slate-200"
+            onClick={() => window.location.assign("/login")}
+          >
+            Go to sign in
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+};
+
 const RequireAuth = ({ children }: { children: ReactNode }) => {
   const { data, isLoading } = useIsAuthenticated();
   if (isLoading) {
     return (
-      <div className="flex min-h-screen items-center justify-center">
-        <div className="rounded-2xl border border-surface-200 bg-white px-5 py-3 text-lg font-medium text-ink-600 shadow-sm dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300">
-          Checking access...
-        </div>
-      </div>
+      <AccessStatusGate
+        loadingLabel="Checking access..."
+        timeoutLabel="We could not confirm your session in time."
+      />
     );
   }
   if (!data?.authenticated) {
@@ -141,11 +198,10 @@ const RequirePermission = ({
 
   if (authLoading) {
     return (
-      <div className="flex min-h-screen items-center justify-center">
-        <div className="rounded-2xl border border-surface-200 bg-white px-5 py-3 text-lg font-medium text-ink-600 shadow-sm dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300">
-          Checking session...
-        </div>
-      </div>
+      <AccessStatusGate
+        loadingLabel="Checking session..."
+        timeoutLabel="We could not verify your sign-in state in time."
+      />
     );
   }
 
@@ -155,11 +211,10 @@ const RequirePermission = ({
 
   if (isLoading) {
     return (
-      <div className="flex min-h-screen items-center justify-center">
-        <div className="rounded-2xl border border-surface-200 bg-white px-5 py-3 text-lg font-medium text-ink-600 shadow-sm dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300">
-          Checking access...
-        </div>
-      </div>
+      <AccessStatusGate
+        loadingLabel="Checking access..."
+        timeoutLabel="We could not verify your permissions in time."
+      />
     );
   }
 
@@ -174,11 +229,10 @@ const AuthCatchAll = () => {
   const { data, isLoading } = useIsAuthenticated();
   if (isLoading) {
     return (
-      <div className="flex min-h-screen items-center justify-center">
-        <div className="rounded-2xl border border-surface-200 bg-white px-5 py-3 text-lg font-medium text-ink-600 shadow-sm dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300">
-          Checking access...
-        </div>
-      </div>
+      <AccessStatusGate
+        loadingLabel="Checking access..."
+        timeoutLabel="We could not confirm your access route in time."
+      />
     );
   }
   return data?.authenticated ? <CatchAllNavigate to="/" /> : <CatchAllNavigate to="/login" />;
@@ -678,6 +732,7 @@ const AppShell = ({
 
 export const App = () => {
   const { pushLog } = useLogStore();
+  const location = useLocation();
   const [runtimeConfig, setRuntimeConfig] = useState<RuntimePublicConfig | null>(null);
   const [pluginStatuses, setPluginStatuses] = useState<Record<string, PluginStatus>>({});
 
@@ -696,6 +751,14 @@ export const App = () => {
   }, []);
 
   useEffect(() => {
+    if (location.pathname === "/login") {
+      return;
+    }
+
+    if (!getSession()?.user) {
+      return;
+    }
+
     void apiFetch(`${API_URL}/plugins/status`)
       .then(async (response) => {
         if (!response.ok) {
@@ -705,7 +768,7 @@ export const App = () => {
       })
       .then((payload) => setPluginStatuses(payload.statuses ?? {}))
       .catch(() => setPluginStatuses({}));
-  }, []);
+  }, [location.pathname]);
 
   const updatePluginStatus = async (pluginId: string, status: PluginStatus): Promise<void> => {
     const response = await apiFetch(`${API_URL}/plugins/status/${encodeURIComponent(pluginId)}`, {

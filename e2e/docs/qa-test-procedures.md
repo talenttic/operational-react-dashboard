@@ -588,7 +588,7 @@ This document provides step-by-step testing procedures for QA testers. Each sect
 ## Test Execution Checklist
 
 ### Pre-Test Setup
-- [ ] Application is running (API on port 3001, Web on port 5173)
+- [ ] Application is running (API on port 3001, Web on port 4173)
 - [ ] Database is initialized with seed data
 - [ ] Test user credentials are available
 - [ ] Browser is ready (Chrome/Firefox/Safari)
