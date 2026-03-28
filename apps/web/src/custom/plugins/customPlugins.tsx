@@ -15,6 +15,7 @@ import { CredentialHealthPage } from "../pages/CredentialHealthPage";
 import { ComplianceCenterPage } from "../pages/ComplianceCenterPage";
 import { ChangeManagementPage } from "../pages/ChangeManagementPage";
 import { CronjobRunsPage, CronjobsPage } from "../pages/CronjobsPage";
+import { TenancyPage } from "../pages/TenancyPage";
 
 const asBoolean = (value: string | boolean | undefined, fallback: boolean): boolean => {
   if (value === undefined) {
@@ -178,6 +179,16 @@ export const customPlugins: AppPluginDefinition[] = [
     },
   },
   {
+    id: "ai-workflow-run-detail",
+    name: "AI Workflow Run Detail",
+    status: templateModeEnabled ? "inactive" : "active",
+    description: "Route alias for run-level AI workflow detail views.",
+    route: {
+      path: "/plugins/ai-workflows/:id",
+      render: () => <AiWorkflowOrchestratorPage />,
+    },
+  },
+  {
     id: "credentials-health",
     name: "Credentials Health",
     status: templateModeEnabled ? "inactive" : "active",
@@ -197,6 +208,17 @@ export const customPlugins: AppPluginDefinition[] = [
     route: {
       path: "/plugins/compliance",
       render: () => <ComplianceCenterPage />,
+    },
+  },
+  {
+    id: "tenant-management",
+    name: "Tenant Management",
+    status: templateModeEnabled ? "inactive" : "active",
+    description: "Tenant and environment inventory with scoped operations overview.",
+    resource: { name: "tenancy", list: "/plugins/tenancy" },
+    route: {
+      path: "/plugins/tenancy",
+      render: () => <TenancyPage />,
     },
   },
   {

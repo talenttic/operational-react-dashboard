@@ -64,6 +64,8 @@ const permissionSeedKeys = [
   "credentials:update",
   "compliance:list",
   "compliance:export",
+  "tenancy:list",
+  "tenancy:update",
   "changes:list",
   "changes:create",
   "changes:submit",

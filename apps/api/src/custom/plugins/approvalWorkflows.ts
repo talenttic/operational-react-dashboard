@@ -59,6 +59,29 @@ interface ApprovalNotification {
   readAt: string | null;
 }
 
+interface ApprovalPolicyHookDescriptor {
+  enabled: boolean;
+  evaluateEndpoint: string;
+  targetPluginRoute: string;
+  defaultOutcome: "require_approval";
+  supportedResources: string[];
+  supportedActions: string[];
+}
+
+const buildPolicyHookDescriptor = (): ApprovalPolicyHookDescriptor => ({
+  enabled: true,
+  evaluateEndpoint: "/plugin/policy-engine/evaluate",
+  targetPluginRoute: "/plugins/policy-engine",
+  defaultOutcome: "require_approval",
+  supportedResources: [
+    "config",
+    "workflow_dispatch",
+    "integration",
+    "change_request",
+  ],
+  supportedActions: ["create", "update", "deploy", "dispatch", "run"],
+});
+
 class ApprovalWorkflowsService {
   private readonly db: DatabaseSync;
 
@@ -899,6 +922,16 @@ const buildApprovalWorkflowsRouter = (context: ApiPluginContext) => {
       const offset = Math.max(0, parseInt(req.query.offset as string) || 0);
       const notifications = await approvalService.getNotifications(user.id, limit, offset);
       res.json({ ok: true, data: notifications });
+    },
+  );
+
+  // Integration point for linking Approval Workflows to Policy Engine evaluation.
+  router.get(
+    "/policy-hook",
+    approvalCacheMiddleware,
+    context.guards.permission("approvals:read"),
+    (_req: any, res) => {
+      res.json({ ok: true, data: buildPolicyHookDescriptor() });
     },
   );
 

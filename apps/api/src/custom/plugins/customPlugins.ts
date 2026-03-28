@@ -15,6 +15,7 @@ import { credentialsHealthApiPlugin } from "./credentialsHealth";
 import { complianceCenterApiPlugin } from "./complianceCenter";
 import { changeManagementApiPlugin } from "./changeManagement";
 import { cronjobsApiPlugin } from "./cronjobs";
+import { tenancyApiPlugin } from "./tenancy";
 
 const asBoolean = (value: string | undefined, fallback: boolean): boolean => {
   if (value === undefined) {
@@ -45,5 +46,6 @@ export const customApiPlugins: ApiPluginDefinition[] = templateModeEnabled
       credentialsHealthApiPlugin,
       complianceCenterApiPlugin,
       changeManagementApiPlugin,
+      tenancyApiPlugin,
       cronjobsApiPlugin,
     ];

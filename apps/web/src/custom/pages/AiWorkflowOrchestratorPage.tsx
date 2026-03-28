@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { useNavigate, useParams } from "react-router-dom";
 import { API_URL } from "../../config/runtime";
 import { apiFetch } from "../../auth/apiFetch";
 import { SectionHeader, SurfaceCard } from "../../components/Infographic";
@@ -61,6 +62,8 @@ type WorkflowDetail = {
 };
 
 export const AiWorkflowOrchestratorPage = () => {
+  const navigate = useNavigate();
+  const { id: routeRunId } = useParams<{ id?: string }>();
   const [runs, setRuns] = useState<WorkflowRun[]>([]);
   const [selectedRunId, setSelectedRunId] = useState("");
   const [detail, setDetail] = useState<WorkflowDetail | null>(null);
@@ -77,6 +80,13 @@ export const AiWorkflowOrchestratorPage = () => {
 
   const selectedRun = useMemo(() => runs.find((run) => run.id === selectedRunId) ?? null, [runs, selectedRunId]);
 
+  const selectRun = (runId: string, pushRoute: boolean = true) => {
+    setSelectedRunId(runId);
+    if (pushRoute) {
+      navigate(`/plugins/ai-workflows/${encodeURIComponent(runId)}`);
+    }
+  };
+
   const loadRuns = async () => {
     const response = await apiFetch(`${API_URL}/plugin/ai-workflows/runs?limit=50`);
     if (!response.ok) {
@@ -85,7 +95,7 @@ export const AiWorkflowOrchestratorPage = () => {
     const json = (await response.json()) as { data?: WorkflowRun[] };
     const nextRuns = json.data ?? [];
     setRuns(nextRuns);
-    if (!selectedRunId && nextRuns.length > 0) {
+    if (!selectedRunId && !routeRunId && nextRuns.length > 0) {
       setSelectedRunId(nextRuns[0].id);
     }
   };
@@ -124,6 +134,14 @@ export const AiWorkflowOrchestratorPage = () => {
   }, []);
 
   useEffect(() => {
+    if (!routeRunId) {
+      return;
+    }
+    const decoded = decodeURIComponent(routeRunId);
+    setSelectedRunId(decoded);
+  }, [routeRunId]);
+
+  useEffect(() => {
     if (!selectedRunId) {
       setDetail(null);
       return;
@@ -160,7 +178,7 @@ export const AiWorkflowOrchestratorPage = () => {
     const json = (await response.json()) as { data?: WorkflowRun };
     const createdId = json.data?.id ?? "";
     if (createdId) {
-      setSelectedRunId(createdId);
+      selectRun(createdId);
     }
     await refreshAll(createdId);
   };
@@ -184,7 +202,7 @@ export const AiWorkflowOrchestratorPage = () => {
     const json = (await response.json()) as { data?: WorkflowRun };
     const createdId = json.data?.id ?? "";
     if (createdId) {
-      setSelectedRunId(createdId);
+      selectRun(createdId);
     }
     await refreshAll(createdId);
   };
@@ -205,7 +223,7 @@ export const AiWorkflowOrchestratorPage = () => {
     const json = (await response.json()) as { data?: WorkflowRun };
     const replayedId = json.data?.id ?? "";
     if (replayedId) {
-      setSelectedRunId(replayedId);
+      selectRun(replayedId);
     }
     await refreshAll(replayedId);
   };
@@ -264,7 +282,7 @@ export const AiWorkflowOrchestratorPage = () => {
       <SurfaceCard>
         <div className="flex items-center justify-between gap-3">
           <p className="text-sm text-ink-600 dark:text-slate-300">
-            Open this page at <code>/plugins/ai-workflows</code>.
+            Open this page at <code>/plugins/ai-workflows</code> or <code>/plugins/ai-workflows/:id</code>.
           </p>
           <button
             type="button"
@@ -359,7 +377,7 @@ export const AiWorkflowOrchestratorPage = () => {
               <button
                 key={run.id}
                 type="button"
-                onClick={() => setSelectedRunId(run.id)}
+                onClick={() => selectRun(run.id)}
                 className={`w-full rounded-lg border px-3 py-2 text-left text-sm transition ${
                   run.id === selectedRunId
                     ? "border-brand-400 bg-brand-50 text-brand-900 dark:border-brand-500 dark:bg-brand-900/20 dark:text-brand-100"
