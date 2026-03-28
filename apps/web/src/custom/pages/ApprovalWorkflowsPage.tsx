@@ -1,8 +1,10 @@
-import React, { useState, useEffect } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { API_URL } from "../../config/runtime";
 import { apiFetch } from "../../auth/apiFetch";
 import { SectionHeader, SurfaceCard } from "../../components/Infographic";
+import { getSession } from "../../auth/session";
 import { Link } from "react-router-dom";
+import { TablePagination } from "../../components/TablePagination";
 
 interface ApprovalWorkflow {
   id: string;
@@ -49,16 +51,31 @@ interface ApprovalNotification {
   readAt: string | null;
 }
 
+interface ApprovalPolicyHookDescriptor {
+  enabled: boolean;
+  evaluateEndpoint: string;
+  targetPluginRoute: string;
+  defaultOutcome: "require_approval";
+  supportedResources: string[];
+  supportedActions: string[];
+}
+
 export const ApprovalWorkflowsPage: React.FC = () => {
   const [workflows, setWorkflows] = useState<ApprovalWorkflow[]>([]);
   const [requests, setRequests] = useState<ApprovalRequest[]>([]);
   const [notifications, setNotifications] = useState<ApprovalNotification[]>([]);
+  const [workflowsPage, setWorkflowsPage] = useState(1);
+  const [requestsPage, setRequestsPage] = useState(1);
+  const [notificationsPage, setNotificationsPage] = useState(1);
   const [loading, setLoading] = useState(false);
   const [activeTab, setActiveTab] = useState("workflows");
+  const [requestQueueTab, setRequestQueueTab] = useState<"pending" | "mine" | "closed">("pending");
   const [showCreateWorkflow, setShowCreateWorkflow] = useState(false);
   const [showCreateRequest, setShowCreateRequest] = useState(false);
   const [selectedWorkflow, setSelectedWorkflow] = useState<ApprovalWorkflow | null>(null);
   const [selectedRequest, setSelectedRequest] = useState<ApprovalRequest | null>(null);
+  const [policyHook, setPolicyHook] = useState<ApprovalPolicyHookDescriptor | null>(null);
+  const currentUserId = getSession()?.user.id ?? "";
 
 
   const fetchWorkflows = async () => {
@@ -112,10 +129,24 @@ export const ApprovalWorkflowsPage: React.FC = () => {
     }
   };
 
+  const fetchPolicyHook = async () => {
+    try {
+      const response = await apiFetch(`${API_URL}/plugin/approval-workflows/policy-hook`);
+      if (!response.ok) {
+        throw new Error(`Failed to fetch policy hook (${response.status})`);
+      }
+      const data = await response.json();
+      setPolicyHook(data.data || null);
+    } catch (error) {
+      console.error("Failed to fetch policy hook", error);
+    }
+  };
+
   useEffect(() => {
     fetchWorkflows();
     fetchRequests();
     fetchNotifications();
+    fetchPolicyHook();
   }, []);
 
   const handleCreateWorkflow = async (e: React.FormEvent) => {
@@ -235,6 +266,79 @@ export const ApprovalWorkflowsPage: React.FC = () => {
     }
   };
 
+  const requestIdsAssignedToMe = useMemo(() => {
+    return new Set(
+      notifications
+        .map((item) => item.requestId)
+        .filter((requestId): requestId is string => Boolean(requestId)),
+    );
+  }, [notifications]);
+
+  const filteredRequests = useMemo(() => {
+    if (requestQueueTab === "pending") {
+      return requests.filter((request) => request.status === "pending");
+    }
+    if (requestQueueTab === "mine") {
+      return requests.filter(
+        (request) => request.requesterId === currentUserId || requestIdsAssignedToMe.has(request.id),
+      );
+    }
+    return requests.filter((request) => request.status !== "pending");
+  }, [currentUserId, requestIdsAssignedToMe, requestQueueTab, requests]);
+
+  const queueTabCounts = useMemo(
+    () => ({
+      pending: requests.filter((request) => request.status === "pending").length,
+      mine: requests.filter((request) => request.requesterId === currentUserId || requestIdsAssignedToMe.has(request.id))
+        .length,
+      closed: requests.filter((request) => request.status !== "pending").length,
+    }),
+    [currentUserId, requestIdsAssignedToMe, requests],
+  );
+
+  const workflowsPageSize = 10;
+  const requestsPageSize = 10;
+  const notificationsPageSize = 10;
+
+  const workflowsTotalPages = Math.max(1, Math.ceil(workflows.length / workflowsPageSize));
+  const safeWorkflowsPage = Math.min(workflowsPage, workflowsTotalPages);
+  const workflowsStart = (safeWorkflowsPage - 1) * workflowsPageSize;
+  const pagedWorkflows = workflows.slice(workflowsStart, workflowsStart + workflowsPageSize);
+
+  const requestsTotalPages = Math.max(1, Math.ceil(filteredRequests.length / requestsPageSize));
+  const safeRequestsPage = Math.min(requestsPage, requestsTotalPages);
+  const requestsStart = (safeRequestsPage - 1) * requestsPageSize;
+  const pagedRequests = filteredRequests.slice(requestsStart, requestsStart + requestsPageSize);
+
+  const notificationsTotalPages = Math.max(1, Math.ceil(notifications.length / notificationsPageSize));
+  const safeNotificationsPage = Math.min(notificationsPage, notificationsTotalPages);
+  const notificationsStart = (safeNotificationsPage - 1) * notificationsPageSize;
+  const pagedNotifications = notifications.slice(
+    notificationsStart,
+    notificationsStart + notificationsPageSize,
+  );
+
+  useEffect(() => {
+    setRequestsPage(1);
+  }, [requestQueueTab]);
+
+  useEffect(() => {
+    if (workflowsPage !== safeWorkflowsPage) {
+      setWorkflowsPage(safeWorkflowsPage);
+    }
+  }, [safeWorkflowsPage, workflowsPage]);
+
+  useEffect(() => {
+    if (requestsPage !== safeRequestsPage) {
+      setRequestsPage(safeRequestsPage);
+    }
+  }, [requestsPage, safeRequestsPage]);
+
+  useEffect(() => {
+    if (notificationsPage !== safeNotificationsPage) {
+      setNotificationsPage(safeNotificationsPage);
+    }
+  }, [notificationsPage, safeNotificationsPage]);
 
   return (
     <div className="space-y-6">
@@ -259,10 +363,62 @@ export const ApprovalWorkflowsPage: React.FC = () => {
         </div>
       </div>
 
+      <SurfaceCard className="p-3">
+        <div className="flex flex-wrap gap-2">
+          {[
+            { id: "workflows", label: "Workflows" },
+            { id: "requests", label: "Requests" },
+            { id: "notifications", label: "Notifications" },
+          ].map((tab) => (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => setActiveTab(tab.id)}
+              className={[
+                "rounded-lg px-3 py-1.5 text-sm font-medium",
+                activeTab === tab.id
+                  ? "bg-brand-600 text-white"
+                  : "border border-surface-200 text-ink-700 dark:border-slate-700 dark:text-slate-200",
+              ].join(" ")}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </div>
+      </SurfaceCard>
+
+      {policyHook?.enabled ? (
+        <SurfaceCard className="p-4">
+          <h3 className="text-sm font-semibold text-ink-900 dark:text-white">Policy Hook Integration</h3>
+          <p className="mt-1 text-sm text-ink-600 dark:text-slate-300">
+            Approval decisions can be pre-evaluated via Policy Engine before high-risk actions.
+          </p>
+          <div className="mt-2 text-xs text-ink-500 dark:text-slate-400">
+            Endpoint: <code>{policyHook.evaluateEndpoint}</code> · Default outcome:{" "}
+            <code>{policyHook.defaultOutcome}</code>
+          </div>
+          <div className="mt-3">
+            <Link
+              to={policyHook.targetPluginRoute}
+              className="inline-flex rounded-md border border-surface-200 px-3 py-1.5 text-xs font-semibold text-ink-700 hover:bg-surface-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
+            >
+              Open Policy Engine
+            </Link>
+          </div>
+        </SurfaceCard>
+      ) : null}
+
       <div className="space-y-6">
         {/* Workflows Tab */}
         {activeTab === "workflows" && (
           <SurfaceCard className="p-6">
+            <TablePagination
+              className="mb-3 text-xs text-gray-500 dark:text-gray-400"
+              totalItems={workflows.length}
+              page={safeWorkflowsPage}
+              pageSize={workflowsPageSize}
+              onPageChange={setWorkflowsPage}
+            />
             <div className="overflow-x-auto">
               <table className="min-w-full divide-y divide-gray-200 dark:divide-gray-700">
                 <thead className="bg-gray-50 dark:bg-gray-800">
@@ -288,7 +444,7 @@ export const ApprovalWorkflowsPage: React.FC = () => {
                   </tr>
                 </thead>
                 <tbody className="bg-white dark:bg-gray-900 divide-y divide-gray-200 dark:divide-gray-700">
-                  {workflows.map((workflow) => (
+                  {pagedWorkflows.map((workflow) => (
                     <tr key={workflow.id}>
                       <td className="px-6 py-4 whitespace-nowrap font-medium text-gray-900 dark:text-white">
                         {workflow.name}
@@ -332,6 +488,34 @@ export const ApprovalWorkflowsPage: React.FC = () => {
         {/* Requests Tab */}
         {activeTab === "requests" && (
           <SurfaceCard className="p-6">
+            <div className="mb-4 flex flex-wrap gap-2">
+              {([
+                { id: "pending", label: "Pending", count: queueTabCounts.pending },
+                { id: "mine", label: "Mine", count: queueTabCounts.mine },
+                { id: "closed", label: "Closed", count: queueTabCounts.closed },
+              ] as const).map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setRequestQueueTab(tab.id)}
+                  className={[
+                    "rounded-lg px-3 py-1.5 text-xs font-semibold",
+                    requestQueueTab === tab.id
+                      ? "bg-brand-600 text-white"
+                      : "border border-surface-200 text-ink-700 dark:border-slate-700 dark:text-slate-200",
+                  ].join(" ")}
+                >
+                  {tab.label} ({tab.count})
+                </button>
+              ))}
+            </div>
+            <TablePagination
+              className="mb-3 text-xs text-gray-500 dark:text-gray-400"
+              totalItems={filteredRequests.length}
+              page={safeRequestsPage}
+              pageSize={requestsPageSize}
+              onPageChange={setRequestsPage}
+            />
             <div className="overflow-x-auto">
               <table className="min-w-full divide-y divide-gray-200 dark:divide-gray-700">
                 <thead className="bg-gray-50 dark:bg-gray-800">
@@ -357,7 +541,7 @@ export const ApprovalWorkflowsPage: React.FC = () => {
                   </tr>
                 </thead>
                 <tbody className="bg-white dark:bg-gray-900 divide-y divide-gray-200 dark:divide-gray-700">
-                  {requests.map((request) => (
+                  {pagedRequests.map((request) => (
                     <tr key={request.id}>
                       <td className="px-6 py-4 whitespace-nowrap">
                         <div>
@@ -405,6 +589,16 @@ export const ApprovalWorkflowsPage: React.FC = () => {
                       </td>
                     </tr>
                   ))}
+                  {filteredRequests.length === 0 ? (
+                    <tr>
+                      <td
+                        colSpan={6}
+                        className="px-6 py-8 text-center text-sm text-gray-500 dark:text-gray-400"
+                      >
+                        No requests in this queue.
+                      </td>
+                    </tr>
+                  ) : null}
                 </tbody>
               </table>
             </div>
@@ -414,8 +608,15 @@ export const ApprovalWorkflowsPage: React.FC = () => {
         {/* Notifications Tab */}
         {activeTab === "notifications" && (
           <SurfaceCard className="p-6">
+            <TablePagination
+              className="mb-3 text-xs text-gray-500 dark:text-gray-400"
+              totalItems={notifications.length}
+              page={safeNotificationsPage}
+              pageSize={notificationsPageSize}
+              onPageChange={setNotificationsPage}
+            />
             <div className="space-y-4">
-              {notifications.map((notification) => (
+              {pagedNotifications.map((notification) => (
                 <SurfaceCard key={notification.id} className="p-4">
                   <div className="flex justify-between items-start">
                     <div className="space-y-2">

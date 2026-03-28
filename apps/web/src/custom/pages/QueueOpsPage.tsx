@@ -1,7 +1,9 @@
+import { useCan } from "@refinedev/core";
 import { useEffect, useMemo, useState } from "react";
 import { API_URL } from "../../config/runtime";
 import { apiFetch } from "../../auth/apiFetch";
 import { SectionHeader, SurfaceCard } from "../../components/Infographic";
+import { TablePagination } from "../../components/TablePagination";
 
 type QueueState = "queued" | "running" | "failed" | "completed" | "cancelled";
 
@@ -36,6 +38,8 @@ type QueueMeta = {
 const queueStateOptions: QueueState[] = ["queued", "running", "failed", "completed", "cancelled"];
 
 export const QueueOpsPage = () => {
+  const { data: canPauseQueues } = useCan({ resource: "queues", action: "pause" });
+  const { data: canRetryQueues } = useCan({ resource: "queues", action: "retry" });
   const [meta, setMeta] = useState<QueueMeta | null>(null);
   const [health, setHealth] = useState<QueueHealth[]>([]);
   const [jobs, setJobs] = useState<QueueJob[]>([]);
@@ -47,6 +51,8 @@ export const QueueOpsPage = () => {
   const [newJobStepName, setNewJobStepName] = useState("ingest_card");
   const [newJobState, setNewJobState] = useState<QueueState>("queued");
   const [error, setError] = useState("");
+  const [jobsPage, setJobsPage] = useState(1);
+  const jobsPageSize = 20;
 
   const queueNames = useMemo(
     () => Array.from(new Set(health.map((item) => item.queueName))).sort(),
@@ -109,6 +115,21 @@ export const QueueOpsPage = () => {
       setError(loadError instanceof Error ? loadError.message : "Failed to load jobs");
     });
   }, [jobFilterQueue, jobFilterState]);
+
+  useEffect(() => {
+    setJobsPage(1);
+  }, [jobFilterQueue, jobFilterState]);
+
+  const jobsTotalPages = Math.max(1, Math.ceil(jobs.length / jobsPageSize));
+  const safeJobsPage = Math.min(Math.max(jobsPage, 1), jobsTotalPages);
+  const jobsStart = (safeJobsPage - 1) * jobsPageSize;
+  const pagedJobs = jobs.slice(jobsStart, jobsStart + jobsPageSize);
+
+  useEffect(() => {
+    if (jobsPage !== safeJobsPage) {
+      setJobsPage(safeJobsPage);
+    }
+  }, [jobsPage, safeJobsPage]);
 
   const toggleQueuePause = async (queueName: string, paused: boolean) => {
     const endpoint = paused ? "resume" : "pause";
@@ -243,10 +264,16 @@ export const QueueOpsPage = () => {
             onClick={() => void createDemoJob().catch((createError) => {
               setError(createError instanceof Error ? createError.message : "Failed to enqueue job");
             })}
+            disabled={!canRetryQueues?.can}
             className="rounded-lg border border-ink-200 px-3 py-1.5 text-sm font-medium text-ink-700 transition hover:bg-ink-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
           >
             Enqueue
           </button>
+          {!canRetryQueues?.can ? (
+            <p className="mt-2 text-xs text-ink-500 dark:text-slate-400">
+              You need <code>queues:retry</code> permission to enqueue demo jobs.
+            </p>
+          ) : null}
         </div>
       </SurfaceCard>
 
@@ -263,6 +290,7 @@ export const QueueOpsPage = () => {
               <button
                 type="button"
                 onClick={() => void toggleQueuePause(item.queueName, item.paused)}
+                disabled={!canPauseQueues?.can}
                 className="rounded-lg border border-ink-200 px-3 py-1.5 text-xs font-medium text-ink-700 transition hover:bg-ink-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
               >
                 {item.paused ? "Resume" : "Pause"}
@@ -314,6 +342,13 @@ export const QueueOpsPage = () => {
         </div>
 
         <div className="mt-4 overflow-x-auto">
+          <TablePagination
+            className="mb-3 gap-2 text-xs text-ink-500 dark:text-slate-400"
+            totalItems={jobs.length}
+            page={safeJobsPage}
+            pageSize={jobsPageSize}
+            onPageChange={setJobsPage}
+          />
           <table className="w-full min-w-[780px] border-collapse text-left text-sm">
             <thead>
               <tr className="border-b border-ink-200 dark:border-slate-700">
@@ -327,7 +362,7 @@ export const QueueOpsPage = () => {
               </tr>
             </thead>
             <tbody>
-              {jobs.map((job) => (
+              {pagedJobs.map((job) => (
                 <tr key={job.id} className="border-b border-ink-100 dark:border-slate-800">
                   <td className="py-2">{job.queueName}</td>
                   <td className="py-2">{job.workflowId}</td>
@@ -342,6 +377,7 @@ export const QueueOpsPage = () => {
                       <button
                         type="button"
                         onClick={() => void retryJob(job.id)}
+                        disabled={!canRetryQueues?.can}
                         className="rounded-md border border-ink-200 px-2 py-1 text-xs font-medium text-ink-700 transition hover:bg-ink-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
                       >
                         Retry

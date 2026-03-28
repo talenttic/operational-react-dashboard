@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { apiFetch } from "../../auth/apiFetch";
 import { SectionHeader, SurfaceCard } from "../../components/Infographic";
 import { API_URL } from "../../config/runtime";
+import { TablePagination } from "../../components/TablePagination";
 
 type ChangeStatus = "draft" | "submitted" | "approved" | "deployed" | "rejected";
 
@@ -36,6 +37,8 @@ type ChangeWindow = {
 export const ChangeManagementPage = () => {
   const [requests, setRequests] = useState<ChangeRequest[]>([]);
   const [windows, setWindows] = useState<ChangeWindow[]>([]);
+  const [windowsPage, setWindowsPage] = useState(1);
+  const [requestsPage, setRequestsPage] = useState(1);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [title, setTitle] = useState("Infrastructure hardening rollout");
@@ -77,6 +80,31 @@ export const ChangeManagementPage = () => {
   useEffect(() => {
     void loadData();
   }, []);
+
+  const windowsPageSize = 10;
+  const requestsPageSize = 10;
+
+  const windowsTotalPages = Math.max(1, Math.ceil(windows.length / windowsPageSize));
+  const safeWindowsPage = Math.min(windowsPage, windowsTotalPages);
+  const windowsStart = (safeWindowsPage - 1) * windowsPageSize;
+  const pagedWindows = windows.slice(windowsStart, windowsStart + windowsPageSize);
+
+  const requestsTotalPages = Math.max(1, Math.ceil(requests.length / requestsPageSize));
+  const safeRequestsPage = Math.min(requestsPage, requestsTotalPages);
+  const requestsStart = (safeRequestsPage - 1) * requestsPageSize;
+  const pagedRequests = requests.slice(requestsStart, requestsStart + requestsPageSize);
+
+  useEffect(() => {
+    if (windowsPage !== safeWindowsPage) {
+      setWindowsPage(safeWindowsPage);
+    }
+  }, [safeWindowsPage, windowsPage]);
+
+  useEffect(() => {
+    if (requestsPage !== safeRequestsPage) {
+      setRequestsPage(safeRequestsPage);
+    }
+  }, [requestsPage, safeRequestsPage]);
 
   const createRequest = async () => {
     const response = await apiFetch(`${API_URL}/plugin/change-management/requests`, {
@@ -202,6 +230,13 @@ export const ChangeManagementPage = () => {
 
       <SurfaceCard>
         <h3 className="text-base font-semibold text-ink-900 dark:text-white">Maintenance Windows (Calendar)</h3>
+        <TablePagination
+          className="mt-3 text-xs text-ink-500 dark:text-slate-400"
+          totalItems={windows.length}
+          page={safeWindowsPage}
+          pageSize={windowsPageSize}
+          onPageChange={setWindowsPage}
+        />
         <div className="mt-3 overflow-x-auto">
           <table className="w-full min-w-[640px] text-left text-sm">
             <thead className="text-xs uppercase tracking-wide text-ink-500 dark:text-slate-400">
@@ -212,7 +247,7 @@ export const ChangeManagementPage = () => {
               </tr>
             </thead>
             <tbody>
-              {windows.map((window) => (
+              {pagedWindows.map((window) => (
                 <tr key={window.id} className="border-t border-ink-100 dark:border-slate-800">
                   <td className="px-2 py-2 text-ink-700 dark:text-slate-200">{window.name}</td>
                   <td className="px-2 py-2 text-ink-700 dark:text-slate-200">{window.startsAt}</td>
@@ -226,6 +261,13 @@ export const ChangeManagementPage = () => {
 
       <SurfaceCard>
         <h3 className="text-base font-semibold text-ink-900 dark:text-white">Change Requests</h3>
+        <TablePagination
+          className="mt-3 text-xs text-ink-500 dark:text-slate-400"
+          totalItems={requests.length}
+          page={safeRequestsPage}
+          pageSize={requestsPageSize}
+          onPageChange={setRequestsPage}
+        />
         <div className="mt-3 overflow-x-auto">
           <table className="w-full min-w-[980px] text-left text-sm">
             <thead className="text-xs uppercase tracking-wide text-ink-500 dark:text-slate-400">
@@ -239,7 +281,7 @@ export const ChangeManagementPage = () => {
               </tr>
             </thead>
             <tbody>
-              {requests.map((request) => (
+              {pagedRequests.map((request) => (
                 <tr key={request.id} className="border-t border-ink-100 dark:border-slate-800">
                   <td className="px-2 py-2 text-ink-700 dark:text-slate-200">{request.title}</td>
                   <td className="px-2 py-2 text-ink-700 dark:text-slate-200">{request.owner}</td>

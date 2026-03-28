@@ -5,6 +5,7 @@ import { useCan } from "@refinedev/core";
 import { API_URL } from "../config/runtime";
 import { SectionHeader, SurfaceCard } from "../components/Infographic";
 import { apiFetch } from "../auth/apiFetch";
+import { TablePagination } from "../components/TablePagination";
 
 interface ApiLogsResponse {
   data: Array<{
@@ -115,6 +116,8 @@ export const LogsPage = () => {
   >([]);
   const [globalExportOwnerFilter, setGlobalExportOwnerFilter] = useState("");
   const [globalExportFormatFilter, setGlobalExportFormatFilter] = useState<"all" | "csv" | "json">("all");
+  const [exportHistoryPage, setExportHistoryPage] = useState(1);
+  const [globalExportHistoryPage, setGlobalExportHistoryPage] = useState(1);
   const [timeRange, setTimeRange] = useState<TimeRange>("24h");
   const [sourceFilter, setSourceFilter] = useState<SourceFilter>("all");
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
@@ -125,6 +128,8 @@ export const LogsPage = () => {
   const [textQuery, setTextQuery] = useState("");
   const [correlationFilter, setCorrelationFilter] = useState("");
   const [traceFilter, setTraceFilter] = useState("");
+  const [currentPage, setCurrentPage] = useState(1);
+  const [pageSize, setPageSize] = useState(50);
 
   const buildApiQueryParams = (limit: number): URLSearchParams => {
     const query = new URLSearchParams();
@@ -288,7 +293,7 @@ export const LogsPage = () => {
 
   const loadExportHistory = async () => {
     try {
-      const response = await apiFetch(`${API_URL}/plugin/logging/exports?limit=20`);
+      const response = await apiFetch(`${API_URL}/plugin/logging/exports?limit=200`);
       if (!response.ok) {
         return;
       }
@@ -310,6 +315,7 @@ export const LogsPage = () => {
     }
     try {
       const query = new URLSearchParams({ limit: "50" });
+      query.set("limit", "200");
       if (globalExportOwnerFilter.trim()) {
         query.set("owner", globalExportOwnerFilter.trim());
       }
@@ -332,6 +338,14 @@ export const LogsPage = () => {
   useEffect(() => {
     void loadGlobalExportHistory();
   }, [canListGlobalExports?.can, globalExportFormatFilter, globalExportOwnerFilter]);
+
+  useEffect(() => {
+    setExportHistoryPage(1);
+  }, [exportHistory.length]);
+
+  useEffect(() => {
+    setGlobalExportHistoryPage(1);
+  }, [globalExportFormatFilter, globalExportHistory.length, globalExportOwnerFilter]);
 
   const snapshotFilters = (): LogFilterSnapshot => ({
     timeRange,
@@ -520,6 +534,64 @@ export const LogsPage = () => {
       .sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
   }, [apiLogs, sourceFilter, statusFilter, textQuery, uiRows]);
 
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [
+    timeRange,
+    sourceFilter,
+    statusFilter,
+    levelFilter,
+    methodFilter,
+    pathFilter,
+    actorFilter,
+    textQuery,
+    correlationFilter,
+    traceFilter,
+  ]);
+
+  const totalPages = Math.max(1, Math.ceil(combinedLogs.length / pageSize));
+  const safePage = Math.min(Math.max(currentPage, 1), totalPages);
+  const pageStart = (safePage - 1) * pageSize;
+  const pagedLogs = combinedLogs.slice(pageStart, pageStart + pageSize);
+  const exportHistoryPageSize = 10;
+  const exportHistoryTotalPages = Math.max(1, Math.ceil(exportHistory.length / exportHistoryPageSize));
+  const safeExportHistoryPage = Math.min(Math.max(exportHistoryPage, 1), exportHistoryTotalPages);
+  const exportHistoryPageStart = (safeExportHistoryPage - 1) * exportHistoryPageSize;
+  const pagedExportHistory = exportHistory.slice(
+    exportHistoryPageStart,
+    exportHistoryPageStart + exportHistoryPageSize,
+  );
+
+  const globalExportHistoryPageSize = 10;
+  const globalExportHistoryTotalPages = Math.max(1, Math.ceil(globalExportHistory.length / globalExportHistoryPageSize));
+  const safeGlobalExportHistoryPage = Math.min(
+    Math.max(globalExportHistoryPage, 1),
+    globalExportHistoryTotalPages,
+  );
+  const globalExportHistoryPageStart = (safeGlobalExportHistoryPage - 1) * globalExportHistoryPageSize;
+  const pagedGlobalExportHistory = globalExportHistory.slice(
+    globalExportHistoryPageStart,
+    globalExportHistoryPageStart + globalExportHistoryPageSize,
+  );
+
+  useEffect(() => {
+    if (currentPage !== safePage) {
+      setCurrentPage(safePage);
+    }
+  }, [currentPage, safePage]);
+
+  useEffect(() => {
+    if (exportHistoryPage !== safeExportHistoryPage) {
+      setExportHistoryPage(safeExportHistoryPage);
+    }
+  }, [exportHistoryPage, safeExportHistoryPage]);
+
+  useEffect(() => {
+    if (globalExportHistoryPage !== safeGlobalExportHistoryPage) {
+      setGlobalExportHistoryPage(safeGlobalExportHistoryPage);
+    }
+  }, [globalExportHistoryPage, safeGlobalExportHistoryPage]);
+
   return (
     <div className="space-y-8">
       <SectionHeader
@@ -569,6 +641,13 @@ export const LogsPage = () => {
             </button>
           </div>
           <div className="mt-3 overflow-x-auto">
+            <TablePagination
+              className="mb-2 text-xs text-ink-500 dark:text-slate-400"
+              totalItems={exportHistory.length}
+              page={safeExportHistoryPage}
+              pageSize={exportHistoryPageSize}
+              onPageChange={setExportHistoryPage}
+            />
             <table className="min-w-full text-left text-xs">
               <thead className="text-ink-500 dark:text-slate-400">
                 <tr>
@@ -585,7 +664,7 @@ export const LogsPage = () => {
                     </td>
                   </tr>
                 ) : null}
-                {exportHistory.map((entry) => (
+                {pagedExportHistory.map((entry) => (
                   <tr key={entry.id} className="border-t border-surface-200 dark:border-slate-800">
                     <td className="px-2 py-1.5 text-ink-700 dark:text-slate-200">
                       {new Date(entry.createdAt).toLocaleString()}
@@ -631,6 +710,13 @@ export const LogsPage = () => {
               </select>
             </div>
             <div className="mt-3 overflow-x-auto">
+              <TablePagination
+                className="mb-2 text-xs text-ink-500 dark:text-slate-400"
+                totalItems={globalExportHistory.length}
+                page={safeGlobalExportHistoryPage}
+                pageSize={globalExportHistoryPageSize}
+                onPageChange={setGlobalExportHistoryPage}
+              />
               <table className="min-w-full text-left text-xs">
                 <thead className="text-ink-500 dark:text-slate-400">
                   <tr>
@@ -648,7 +734,7 @@ export const LogsPage = () => {
                       </td>
                     </tr>
                   ) : null}
-                  {globalExportHistory.map((entry) => (
+                  {pagedGlobalExportHistory.map((entry) => (
                     <tr key={entry.id} className="border-t border-surface-200 dark:border-slate-800">
                       <td className="px-2 py-1.5 text-ink-700 dark:text-slate-200">
                         {new Date(entry.createdAt).toLocaleString()}
@@ -931,6 +1017,29 @@ export const LogsPage = () => {
         </div>
 
         <div className="overflow-x-auto">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <TablePagination
+              className="text-xs text-ink-500 dark:text-slate-400"
+              totalItems={combinedLogs.length}
+              page={safePage}
+              pageSize={pageSize}
+              onPageChange={setCurrentPage}
+            />
+            <div className="flex items-center gap-2">
+              <label className="text-xs text-ink-500 dark:text-slate-400">
+                Per page
+                <select
+                  value={pageSize}
+                  onChange={(event) => setPageSize(Number(event.target.value))}
+                  className="ml-2 rounded-md border border-surface-200 bg-white px-2 py-1 text-xs dark:border-slate-700 dark:bg-slate-900"
+                >
+                  <option value={25}>25</option>
+                  <option value={50}>50</option>
+                  <option value={100}>100</option>
+                </select>
+              </label>
+            </div>
+          </div>
           <table className="min-w-full text-left text-sm">
             <thead className="text-xs uppercase tracking-wide text-ink-500 dark:text-slate-400">
               <tr>
@@ -954,7 +1063,7 @@ export const LogsPage = () => {
                   </td>
                 </tr>
               ) : null}
-              {combinedLogs.map((log) => (
+              {pagedLogs.map((log) => (
                 <tr key={log.id} className="border-t border-surface-200 align-top dark:border-slate-800">
                   <td className="px-3 py-3 whitespace-nowrap text-ink-700 dark:text-slate-200">
                     {new Date(log.timestamp).toLocaleTimeString()}

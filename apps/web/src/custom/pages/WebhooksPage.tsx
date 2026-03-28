@@ -3,6 +3,7 @@ import { useCan } from "@refinedev/core";
 import { API_URL } from "../../config/runtime";
 import { apiFetch } from "../../auth/apiFetch";
 import { SectionHeader, SurfaceCard } from "../../components/Infographic";
+import { TablePagination } from "../../components/TablePagination";
 
 interface WebhookEndpoint {
   id: string;
@@ -31,6 +32,8 @@ interface WebhookDelivery {
 export const WebhooksPage = () => {
   const [endpoints, setEndpoints] = useState<WebhookEndpoint[]>([]);
   const [deliveries, setDeliveries] = useState<WebhookDelivery[]>([]);
+  const [endpointsPage, setEndpointsPage] = useState(1);
+  const [deliveriesPage, setDeliveriesPage] = useState(1);
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
   const [error, setError] = useState("");
@@ -51,7 +54,7 @@ export const WebhooksPage = () => {
     try {
       const [endpointsResponse, deliveriesResponse] = await Promise.all([
         apiFetch(`${API_URL}/plugin/webhooks/endpoints`),
-        apiFetch(`${API_URL}/plugin/webhooks/deliveries?limit=20`),
+        apiFetch(`${API_URL}/plugin/webhooks/deliveries?limit=200`),
       ]);
 
       if (!endpointsResponse.ok) {
@@ -78,6 +81,31 @@ export const WebhooksPage = () => {
     }
     void loadData();
   }, [canList?.can, loadData]);
+
+  const endpointsPageSize = 10;
+  const deliveriesPageSize = 10;
+
+  const endpointsTotalPages = Math.max(1, Math.ceil(endpoints.length / endpointsPageSize));
+  const safeEndpointsPage = Math.min(endpointsPage, endpointsTotalPages);
+  const endpointsStart = (safeEndpointsPage - 1) * endpointsPageSize;
+  const pagedEndpoints = endpoints.slice(endpointsStart, endpointsStart + endpointsPageSize);
+
+  const deliveriesTotalPages = Math.max(1, Math.ceil(deliveries.length / deliveriesPageSize));
+  const safeDeliveriesPage = Math.min(deliveriesPage, deliveriesTotalPages);
+  const deliveriesStart = (safeDeliveriesPage - 1) * deliveriesPageSize;
+  const pagedDeliveries = deliveries.slice(deliveriesStart, deliveriesStart + deliveriesPageSize);
+
+  useEffect(() => {
+    if (endpointsPage !== safeEndpointsPage) {
+      setEndpointsPage(safeEndpointsPage);
+    }
+  }, [endpointsPage, safeEndpointsPage]);
+
+  useEffect(() => {
+    if (deliveriesPage !== safeDeliveriesPage) {
+      setDeliveriesPage(safeDeliveriesPage);
+    }
+  }, [deliveriesPage, safeDeliveriesPage]);
 
   const createEndpoint = async () => {
     setIsSaving(true);
@@ -242,6 +270,13 @@ export const WebhooksPage = () => {
             {isLoading ? <p className="mt-3 text-sm text-ink-500">Loading endpoints...</p> : null}
             {!isLoading ? (
               <div className="mt-3 overflow-x-auto">
+                <TablePagination
+                  className="mb-3"
+                  totalItems={endpoints.length}
+                  page={safeEndpointsPage}
+                  pageSize={endpointsPageSize}
+                  onPageChange={setEndpointsPage}
+                />
                 <table className="min-w-full text-left text-sm text-ink-800 dark:text-slate-200">
                   <thead className="text-xs uppercase tracking-wide text-ink-500 dark:text-slate-400">
                     <tr>
@@ -254,7 +289,7 @@ export const WebhooksPage = () => {
                     </tr>
                   </thead>
                   <tbody>
-                    {endpoints.map((endpoint) => (
+                    {pagedEndpoints.map((endpoint) => (
                       <tr key={endpoint.id} className="border-t border-surface-200 dark:border-slate-800">
                         <td className="px-2 py-2">{endpoint.name}</td>
                         <td className="px-2 py-2">{endpoint.provider}</td>
@@ -286,6 +321,13 @@ export const WebhooksPage = () => {
             {isLoading ? <p className="mt-3 text-sm text-ink-500">Loading deliveries...</p> : null}
             {!isLoading ? (
               <div className="mt-3 overflow-x-auto">
+                <TablePagination
+                  className="mb-3"
+                  totalItems={deliveries.length}
+                  page={safeDeliveriesPage}
+                  pageSize={deliveriesPageSize}
+                  onPageChange={setDeliveriesPage}
+                />
                 <table className="min-w-full text-left text-sm text-ink-800 dark:text-slate-200">
                   <thead className="text-xs uppercase tracking-wide text-ink-500 dark:text-slate-400">
                     <tr>
@@ -299,7 +341,7 @@ export const WebhooksPage = () => {
                     </tr>
                   </thead>
                   <tbody>
-                    {deliveries.map((delivery) => (
+                    {pagedDeliveries.map((delivery) => (
                       <tr key={delivery.id} className="border-t border-surface-200 dark:border-slate-800">
                         <td className="px-2 py-2">{delivery.endpointName}</td>
                         <td className="px-2 py-2">{delivery.eventName}</td>

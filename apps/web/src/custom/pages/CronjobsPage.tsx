@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { apiFetch } from "../../auth/apiFetch";
 import { SectionHeader, SurfaceCard } from "../../components/Infographic";
 import { API_URL } from "../../config/runtime";
+import { TablePagination } from "../../components/TablePagination";
 
 type CronJob = {
   id: string;
@@ -38,6 +39,8 @@ type CronjobsPageProps = {
 const CronjobsContent = ({ initialTab = "jobs" }: CronjobsPageProps) => {
   const [jobs, setJobs] = useState<CronJob[]>([]);
   const [runs, setRuns] = useState<CronRun[]>([]);
+  const [jobsPage, setJobsPage] = useState(1);
+  const [runsPage, setRunsPage] = useState(1);
   const [activeTab, setActiveTab] = useState<"jobs" | "runs">(initialTab);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
@@ -76,6 +79,31 @@ const CronjobsContent = ({ initialTab = "jobs" }: CronjobsPageProps) => {
   useEffect(() => {
     void loadData();
   }, []);
+
+  const jobsPageSize = 10;
+  const runsPageSize = 15;
+
+  const jobsTotalPages = Math.max(1, Math.ceil(jobs.length / jobsPageSize));
+  const safeJobsPage = Math.min(jobsPage, jobsTotalPages);
+  const jobsStart = (safeJobsPage - 1) * jobsPageSize;
+  const pagedJobs = jobs.slice(jobsStart, jobsStart + jobsPageSize);
+
+  const runsTotalPages = Math.max(1, Math.ceil(runs.length / runsPageSize));
+  const safeRunsPage = Math.min(runsPage, runsTotalPages);
+  const runsStart = (safeRunsPage - 1) * runsPageSize;
+  const pagedRuns = runs.slice(runsStart, runsStart + runsPageSize);
+
+  useEffect(() => {
+    if (jobsPage !== safeJobsPage) {
+      setJobsPage(safeJobsPage);
+    }
+  }, [jobsPage, safeJobsPage]);
+
+  useEffect(() => {
+    if (runsPage !== safeRunsPage) {
+      setRunsPage(safeRunsPage);
+    }
+  }, [runsPage, safeRunsPage]);
 
   const createJob = async () => {
     const response = await apiFetch(`${API_URL}/plugin/cronjobs/jobs`, {
@@ -241,6 +269,13 @@ const CronjobsContent = ({ initialTab = "jobs" }: CronjobsPageProps) => {
 
           <SurfaceCard>
             <h3 className="text-base font-semibold text-ink-900 dark:text-white">Jobs</h3>
+            <TablePagination
+              className="mt-3 text-xs text-ink-500 dark:text-slate-400"
+              totalItems={jobs.length}
+              page={safeJobsPage}
+              pageSize={jobsPageSize}
+              onPageChange={setJobsPage}
+            />
             <div className="mt-3 overflow-x-auto">
               <table className="w-full min-w-[1020px] text-left text-sm">
                 <thead className="text-xs uppercase tracking-wide text-ink-500 dark:text-slate-400">
@@ -255,7 +290,7 @@ const CronjobsContent = ({ initialTab = "jobs" }: CronjobsPageProps) => {
                   </tr>
                 </thead>
                 <tbody>
-                  {jobs.map((job) => (
+                  {pagedJobs.map((job) => (
                     <tr key={job.id} className="border-t border-ink-100 dark:border-slate-800">
                       <td className="px-2 py-2 text-ink-700 dark:text-slate-200">{job.name}</td>
                       <td className="px-2 py-2 text-ink-700 dark:text-slate-200">
@@ -301,6 +336,13 @@ const CronjobsContent = ({ initialTab = "jobs" }: CronjobsPageProps) => {
       ) : (
         <SurfaceCard>
           <h3 className="text-base font-semibold text-ink-900 dark:text-white">Run History</h3>
+          <TablePagination
+            className="mt-3 text-xs text-ink-500 dark:text-slate-400"
+            totalItems={runs.length}
+            page={safeRunsPage}
+            pageSize={runsPageSize}
+            onPageChange={setRunsPage}
+          />
           <div className="mt-3 overflow-x-auto">
             <table className="w-full min-w-[980px] text-left text-sm">
               <thead className="text-xs uppercase tracking-wide text-ink-500 dark:text-slate-400">
@@ -314,7 +356,7 @@ const CronjobsContent = ({ initialTab = "jobs" }: CronjobsPageProps) => {
                 </tr>
               </thead>
               <tbody>
-                {runs.map((run) => (
+                {pagedRuns.map((run) => (
                   <tr key={run.id} className="border-t border-ink-100 dark:border-slate-800">
                     <td className="px-2 py-2 text-ink-700 dark:text-slate-200">{run.id}</td>
                     <td className="px-2 py-2 text-ink-700 dark:text-slate-200">{run.jobId}</td>

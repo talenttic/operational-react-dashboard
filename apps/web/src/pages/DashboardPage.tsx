@@ -5,6 +5,7 @@ import { apiFetch } from "../auth/apiFetch";
 import { getSession } from "../auth/session";
 import { API_URL } from "../config/runtime";
 import { SectionHeader, SurfaceCard } from "../components/Infographic";
+import { TablePagination } from "../components/TablePagination";
 
 interface DashboardPluginSummary {
   id: string;
@@ -83,6 +84,8 @@ export const DashboardPage = ({ activePlugins }: DashboardPageProps) => {
   const [jobs, setJobs] = useState<AutomationJob[]>([]);
   const [deliveries, setDeliveries] = useState<WebhookDelivery[]>([]);
   const [sessions, setSessions] = useState<SessionEntry[]>([]);
+  const [activityPage, setActivityPage] = useState(1);
+  const [modulesPage, setModulesPage] = useState(1);
   const [timeRange, setTimeRange] = useState<DashboardRange>("7d");
   const session = getSession();
   const viewStorageKey = `dashboard_view_mode_${session?.user.role ?? "user"}`;
@@ -246,6 +249,37 @@ export const DashboardPage = ({ activePlugins }: DashboardPageProps) => {
     [timeRange],
   );
 
+  const showAuditActivity = canAuditActivity?.can && activity.length > 0;
+  const activityRowCount = showAuditActivity ? activity.length : recentLogs.length;
+  const activityPageSize = 10;
+  const activityTotalPages = Math.max(1, Math.ceil(activityRowCount / activityPageSize));
+  const safeActivityPage = Math.min(activityPage, activityTotalPages);
+  const activityStart = (safeActivityPage - 1) * activityPageSize;
+  const pagedActivity = activity.slice(activityStart, activityStart + activityPageSize);
+  const pagedRecentLogs = recentLogs.slice(activityStart, activityStart + activityPageSize);
+
+  const modulesPageSize = 10;
+  const modulesTotalPages = Math.max(1, Math.ceil(activePlugins.length / modulesPageSize));
+  const safeModulesPage = Math.min(modulesPage, modulesTotalPages);
+  const modulesStart = (safeModulesPage - 1) * modulesPageSize;
+  const pagedModules = activePlugins.slice(modulesStart, modulesStart + modulesPageSize);
+
+  useEffect(() => {
+    setActivityPage(1);
+  }, [canAuditActivity?.can, timeRange]);
+
+  useEffect(() => {
+    if (activityPage !== safeActivityPage) {
+      setActivityPage(safeActivityPage);
+    }
+  }, [activityPage, safeActivityPage]);
+
+  useEffect(() => {
+    if (modulesPage !== safeModulesPage) {
+      setModulesPage(safeModulesPage);
+    }
+  }, [modulesPage, safeModulesPage]);
+
   return (
     <div className="space-y-8">
       <SectionHeader
@@ -385,6 +419,13 @@ export const DashboardPage = ({ activePlugins }: DashboardPageProps) => {
 
       <SurfaceCard className="p-6">
         <h2 className="text-2xl font-bold text-ink-900 dark:text-white">Recent Activity</h2>
+        <TablePagination
+          className="mt-3"
+          totalItems={activityRowCount}
+          page={safeActivityPage}
+          pageSize={activityPageSize}
+          onPageChange={setActivityPage}
+        />
         <div className="mt-4 overflow-x-auto">
           <table className="min-w-full text-left text-sm text-ink-800 dark:text-slate-200">
             <thead className="text-xs uppercase tracking-wide text-ink-500 dark:text-slate-400">
@@ -397,8 +438,8 @@ export const DashboardPage = ({ activePlugins }: DashboardPageProps) => {
               </tr>
             </thead>
             <tbody>
-              {canAuditActivity?.can && activity.length > 0
-                ? activity.map((entry) => (
+              {showAuditActivity
+                ? pagedActivity.map((entry) => (
                     <tr key={entry.id} className="border-t border-surface-200 dark:border-slate-800">
                       <td className="px-3 py-3">{new Date(entry.timestamp).toLocaleString()}</td>
                       <td className="px-3 py-3">{entry.category}</td>
@@ -418,7 +459,7 @@ export const DashboardPage = ({ activePlugins }: DashboardPageProps) => {
                     </tr>
                   ))
                 : recentLogs.length > 0
-                  ? recentLogs.map((entry) => (
+                  ? pagedRecentLogs.map((entry) => (
                       <tr key={entry.id} className="border-t border-surface-200 dark:border-slate-800">
                         <td className="px-3 py-3">{new Date(entry.timestamp).toLocaleString()}</td>
                         <td className="px-3 py-3">{entry.direction}</td>
@@ -442,6 +483,13 @@ export const DashboardPage = ({ activePlugins }: DashboardPageProps) => {
       {viewMode !== "security" ? (
         <SurfaceCard className="p-6">
           <h2 className="text-2xl font-bold text-ink-900 dark:text-white">Operational Modules</h2>
+          <TablePagination
+            className="mt-3"
+            totalItems={activePlugins.length}
+            page={safeModulesPage}
+            pageSize={modulesPageSize}
+            onPageChange={setModulesPage}
+          />
           <div className="mt-4 overflow-x-auto">
             <table className="min-w-full text-left text-sm text-ink-800 dark:text-slate-200">
               <thead className="text-xs uppercase tracking-wide text-ink-500 dark:text-slate-400">
@@ -460,7 +508,7 @@ export const DashboardPage = ({ activePlugins }: DashboardPageProps) => {
                     </td>
                   </tr>
                 ) : (
-                  activePlugins.map((plugin) => (
+                  pagedModules.map((plugin) => (
                     <tr key={plugin.id} className="border-t border-surface-200 dark:border-slate-800">
                       <td className="px-3 py-3 font-semibold">{plugin.name}</td>
                       <td className="px-3 py-3">{plugin.description}</td>

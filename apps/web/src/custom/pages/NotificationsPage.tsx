@@ -3,6 +3,7 @@ import { useCan } from "@refinedev/core";
 import { API_URL } from "../../config/runtime";
 import { apiFetch } from "../../auth/apiFetch";
 import { SectionHeader, SurfaceCard } from "../../components/Infographic";
+import { TablePagination } from "../../components/TablePagination";
 
 interface NotificationRule {
   id: string;
@@ -29,6 +30,8 @@ export const NotificationsPage = () => {
   const { data: canTest } = useCan({ resource: "notifications", action: "test" });
   const [rules, setRules] = useState<NotificationRule[]>([]);
   const [deliveries, setDeliveries] = useState<NotificationDelivery[]>([]);
+  const [rulesPage, setRulesPage] = useState(1);
+  const [deliveriesPage, setDeliveriesPage] = useState(1);
   const [name, setName] = useState("");
   const [eventType, setEventType] = useState("incident.created");
   const [severity, setSeverity] = useState<"info" | "warn" | "error">("warn");
@@ -46,7 +49,7 @@ export const NotificationsPage = () => {
       const payload = (await response.json()) as { data?: NotificationRule[] };
       setRules(Array.isArray(payload.data) ? payload.data : []);
 
-      const deliveriesResponse = await apiFetch(`${API_URL}/plugin/notifications/deliveries?limit=10`);
+      const deliveriesResponse = await apiFetch(`${API_URL}/plugin/notifications/deliveries?limit=200`);
       if (deliveriesResponse.ok) {
         const deliveriesPayload = (await deliveriesResponse.json()) as { data?: NotificationDelivery[] };
         setDeliveries(Array.isArray(deliveriesPayload.data) ? deliveriesPayload.data : []);
@@ -65,6 +68,31 @@ export const NotificationsPage = () => {
       void load();
     }
   }, [canList?.can, load]);
+
+  const rulesPageSize = 10;
+  const deliveriesPageSize = 10;
+
+  const rulesTotalPages = Math.max(1, Math.ceil(rules.length / rulesPageSize));
+  const safeRulesPage = Math.min(rulesPage, rulesTotalPages);
+  const rulesStart = (safeRulesPage - 1) * rulesPageSize;
+  const pagedRules = rules.slice(rulesStart, rulesStart + rulesPageSize);
+
+  const deliveriesTotalPages = Math.max(1, Math.ceil(deliveries.length / deliveriesPageSize));
+  const safeDeliveriesPage = Math.min(deliveriesPage, deliveriesTotalPages);
+  const deliveriesStart = (safeDeliveriesPage - 1) * deliveriesPageSize;
+  const pagedDeliveries = deliveries.slice(deliveriesStart, deliveriesStart + deliveriesPageSize);
+
+  useEffect(() => {
+    if (rulesPage !== safeRulesPage) {
+      setRulesPage(safeRulesPage);
+    }
+  }, [rulesPage, safeRulesPage]);
+
+  useEffect(() => {
+    if (deliveriesPage !== safeDeliveriesPage) {
+      setDeliveriesPage(safeDeliveriesPage);
+    }
+  }, [deliveriesPage, safeDeliveriesPage]);
 
   const createRule = async () => {
     setError("");
@@ -169,6 +197,13 @@ export const NotificationsPage = () => {
             {loading ? <p className="mt-3 text-sm text-ink-500">Loading...</p> : null}
             {!loading ? (
               <div className="mt-3 overflow-x-auto">
+                <TablePagination
+                  className="mb-3"
+                  totalItems={rules.length}
+                  page={safeRulesPage}
+                  pageSize={rulesPageSize}
+                  onPageChange={setRulesPage}
+                />
                 <table className="min-w-full text-left text-sm text-ink-800 dark:text-slate-200">
                   <thead className="text-xs uppercase tracking-wide text-ink-500 dark:text-slate-400">
                     <tr>
@@ -180,7 +215,7 @@ export const NotificationsPage = () => {
                     </tr>
                   </thead>
                   <tbody>
-                    {rules.map((rule) => (
+                    {pagedRules.map((rule) => (
                       <tr key={rule.id} className="border-t border-surface-200 dark:border-slate-800">
                         <td className="px-2 py-2">{rule.name}</td>
                         <td className="px-2 py-2">{rule.eventType}</td>
@@ -200,6 +235,13 @@ export const NotificationsPage = () => {
               Recent Deliveries
             </h3>
             <div className="mt-3 overflow-x-auto">
+              <TablePagination
+                className="mb-3"
+                totalItems={deliveries.length}
+                page={safeDeliveriesPage}
+                pageSize={deliveriesPageSize}
+                onPageChange={setDeliveriesPage}
+              />
               <table className="min-w-full text-left text-sm text-ink-800 dark:text-slate-200">
                 <thead className="text-xs uppercase tracking-wide text-ink-500 dark:text-slate-400">
                   <tr>
@@ -211,7 +253,7 @@ export const NotificationsPage = () => {
                   </tr>
                 </thead>
                 <tbody>
-                  {deliveries.map((delivery) => (
+                  {pagedDeliveries.map((delivery) => (
                     <tr key={delivery.id} className="border-t border-surface-200 dark:border-slate-800">
                       <td className="px-2 py-2">{delivery.eventType}</td>
                       <td className="px-2 py-2">{delivery.severity}</td>

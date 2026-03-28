@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { apiFetch } from "../auth/apiFetch";
 import { API_URL } from "../config/runtime";
 import { SectionHeader, SurfaceCard } from "../components/Infographic";
+import { TablePagination } from "../components/TablePagination";
 
 interface RbacAuditEntry {
   id: string;
@@ -30,6 +31,7 @@ const readError = async (response: Response): Promise<string> => {
 
 export const RbacAuditPage = () => {
   const [entries, setEntries] = useState<RbacAuditEntry[]>([]);
+  const [entriesPage, setEntriesPage] = useState(1);
   const [limit, setLimit] = useState("100");
   const [actionFilter, setActionFilter] = useState("");
   const [actorFilter, setActorFilter] = useState("");
@@ -116,6 +118,22 @@ export const RbacAuditPage = () => {
       .sort(([left], [right]) => left.localeCompare(right))
       .map(([action, count]) => ({ action, count }));
   }, [entries]);
+
+  const entriesPageSize = 20;
+  const entriesTotalPages = Math.max(1, Math.ceil(filteredEntries.length / entriesPageSize));
+  const safeEntriesPage = Math.min(entriesPage, entriesTotalPages);
+  const entriesStart = (safeEntriesPage - 1) * entriesPageSize;
+  const pagedEntries = filteredEntries.slice(entriesStart, entriesStart + entriesPageSize);
+
+  useEffect(() => {
+    setEntriesPage(1);
+  }, [actionFilter, actorFilter, entityFilter, fromDateTime, toDateTime]);
+
+  useEffect(() => {
+    if (entriesPage !== safeEntriesPage) {
+      setEntriesPage(safeEntriesPage);
+    }
+  }, [entriesPage, safeEntriesPage]);
 
   const clearFilters = () => {
     setActionFilter("");
@@ -236,6 +254,12 @@ export const RbacAuditPage = () => {
 
       <SurfaceCard className="space-y-4 p-5">
         <h2 className="text-lg font-bold text-ink-900 dark:text-white">Entries</h2>
+        <TablePagination
+          totalItems={filteredEntries.length}
+          page={safeEntriesPage}
+          pageSize={entriesPageSize}
+          onPageChange={setEntriesPage}
+        />
         <div className="max-h-[560px] overflow-y-auto rounded-xl border border-surface-200 bg-white/60 dark:border-slate-700 dark:bg-slate-900/30">
           <table className="min-w-full text-left text-sm text-ink-800 dark:text-slate-200">
             <thead className="sticky top-0 bg-surface-100 text-xs uppercase tracking-wide text-ink-500 dark:bg-slate-900 dark:text-slate-400">
@@ -248,7 +272,7 @@ export const RbacAuditPage = () => {
               </tr>
             </thead>
             <tbody>
-              {filteredEntries.map((entry) => (
+              {pagedEntries.map((entry) => (
                 <tr key={entry.id} className="border-t border-surface-200 dark:border-slate-800">
                   <td className="px-3 py-2 whitespace-nowrap">{new Date(entry.timestamp).toLocaleString()}</td>
                   <td className="px-3 py-2">
