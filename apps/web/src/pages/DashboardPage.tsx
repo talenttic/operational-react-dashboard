@@ -205,7 +205,7 @@ export const DashboardPage = ({ activePlugins }: DashboardPageProps) => {
         canAdmin?.can ? { label: "Admin", path: "/admin" } : null,
         canRbac?.can ? { label: "RBAC", path: "/admin/rbac" } : null,
         canLogs?.can ? { label: "Logs", path: "/logs" } : null,
-        canAuditActivity?.can ? { label: "Activity Audit", path: "/admin" } : null,
+        canAuditActivity?.can ? { label: "Activity Audit", path: "/settings/rbac/audit" } : null,
         canWebhooks?.can ? { label: "Webhooks", path: "/plugins/webhooks" } : null,
       ].filter((item): item is { label: string; path: string } => Boolean(item)),
     [canAdmin?.can, canAuditActivity?.can, canLogs?.can, canRbac?.can, canSettings?.can, canWebhooks?.can],
@@ -369,7 +369,7 @@ export const DashboardPage = ({ activePlugins }: DashboardPageProps) => {
           <div className="mt-4 flex flex-wrap gap-2">
             {quickLinks.map((item) => (
               <Link
-                key={item.path}
+                key={`${item.label}:${item.path}`}
                 to={item.path}
                 className="inline-flex rounded-xl bg-brand-500 px-3 py-1.5 text-xs font-semibold text-white"
               >

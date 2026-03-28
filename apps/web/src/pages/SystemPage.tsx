@@ -59,6 +59,7 @@ export const SystemPage = ({
   const [diagnostics, setDiagnostics] = useState<AuthDiagnosticsResponse | null>(null);
   const [error, setError] = useState("");
   const [actionError, setActionError] = useState("");
+  const [actionSuccess, setActionSuccess] = useState("");
   const [pendingPluginId, setPendingPluginId] = useState("");
 
   useEffect(() => {
@@ -111,10 +112,12 @@ export const SystemPage = ({
       return;
     }
     setActionError("");
+    setActionSuccess("");
     setPendingPluginId(pluginId);
     const nextStatus: PluginStatus = currentStatus === "active" ? "inactive" : "active";
     try {
       await onUpdatePluginStatus(pluginId, nextStatus);
+      setActionSuccess(`Plugin "${pluginId}" is now ${nextStatus}.`);
     } catch (updateError) {
       setActionError(updateError instanceof Error ? updateError.message : "Failed to update plugin");
     } finally {
@@ -154,6 +157,11 @@ export const SystemPage = ({
       {actionError ? (
         <SurfaceCard className="border-rose-200 bg-rose-50 p-4 text-sm text-rose-700 dark:border-rose-900/50 dark:bg-rose-950/30 dark:text-rose-200">
           {actionError}
+        </SurfaceCard>
+      ) : null}
+      {actionSuccess ? (
+        <SurfaceCard className="border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-700 dark:border-emerald-900/50 dark:bg-emerald-950/30 dark:text-emerald-200">
+          {actionSuccess}
         </SurfaceCard>
       ) : null}
 

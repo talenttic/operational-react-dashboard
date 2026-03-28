@@ -1,3 +1,5 @@
+import { clearSession } from "./session";
+
 const CSRF_COOKIE_NAME = "enterprise_csrf";
 
 const readCookie = (name: string): string | null => {
@@ -27,7 +29,7 @@ const isUnsafeMethod = (method: string): boolean => {
   return normalized === "POST" || normalized === "PUT" || normalized === "PATCH" || normalized === "DELETE";
 };
 
-export const apiFetch = (input: string | URL | Request, init: RequestInit = {}) => {
+export const apiFetch = async (input: string | URL | Request, init: RequestInit = {}) => {
   const method = (init.method ?? "GET").toUpperCase();
   const headers = new Headers(init.headers);
   if (isUnsafeMethod(method) && !headers.has("x-csrf-token")) {
@@ -36,9 +38,15 @@ export const apiFetch = (input: string | URL | Request, init: RequestInit = {}) 
       headers.set("x-csrf-token", csrf);
     }
   }
-  return fetch(input, {
+  const response = await fetch(input, {
     ...init,
     headers,
     credentials: "include",
   });
+
+  if (response.status === 401) {
+    clearSession();
+  }
+
+  return response;
 };
