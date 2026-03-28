@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { after, test } from "node:test";
 import type { AppUser } from "@shared";
 import { SqliteSessionStore } from "./sessions";
@@ -50,4 +51,25 @@ test("session store revokes all active sessions for a user", () => {
 
   assert.equal(store.getActiveSession(one.token), null);
   assert.equal(store.getActiveSession(two.token), null);
+});
+
+test("session store auto-prunes undecryptable session rows", () => {
+  const store = new SqliteSessionStore(sqlitePath);
+  const db = new DatabaseSync(sqlitePath);
+  const now = new Date().toISOString();
+  const future = new Date(Date.now() + 10 * 60 * 1000).toISOString();
+  db.prepare(
+    `
+      INSERT INTO app_sessions (id, user_id, token_hash, user_json, created_at, expires_at)
+      VALUES (?, ?, ?, ?, ?, ?)
+    `,
+  ).run("sess_corrupt_row", "u_bad", "hash_bad", "not-valid-base64-payload", now, future);
+
+  const sessions = store.listSessions({ includeRevoked: true, limit: 500 });
+  assert.equal(sessions.some((session) => session.id === "sess_corrupt_row"), false);
+
+  const remaining = db
+    .prepare("SELECT COUNT(1) AS total FROM app_sessions WHERE id = ?")
+    .get("sess_corrupt_row") as { total: number } | undefined;
+  assert.equal(Number(remaining?.total ?? 0), 0);
 });

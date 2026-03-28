@@ -10,6 +10,7 @@ interface SessionRow {
   expires_at: string;
   revoked_at: string | null;
   revoked_reason: string | null;
+  token_hash?: string;
 }
 
 export interface AppSessionView {
@@ -88,6 +89,19 @@ export class SqliteSessionStore {
     }
   }
 
+  private pruneCorruptedSessionById(id: string, reason = "decrypt_failed"): void {
+    this.db
+      .prepare(
+        `
+          DELETE FROM app_sessions
+          WHERE id = ?
+        `,
+      )
+      .run(id);
+    // eslint-disable-next-line no-console
+    console.warn(`[SessionStore] Auto-pruned corrupted session row: ${id} (${reason})`);
+  }
+
   private hashToken(token: string): string {
     return createHash("sha256").update(token, "utf8").digest("hex");
   }
@@ -127,7 +141,7 @@ export class SqliteSessionStore {
     const row = this.db
       .prepare(
         `
-          SELECT user_json, expires_at
+          SELECT id, user_json, created_at, expires_at
           FROM app_sessions
           WHERE token_hash = ?
             AND revoked_at IS NULL
@@ -159,7 +173,7 @@ export class SqliteSessionStore {
       
       return { user, expiresAt };
     } catch {
-      this.revokeSession(token, "invalid_session_payload");
+      this.pruneCorruptedSessionById(row.id, "invalid_session_payload");
       return null;
     }
   }
@@ -270,6 +284,7 @@ export class SqliteSessionStore {
           },
         ];
       } catch {
+        this.pruneCorruptedSessionById(row.id);
         return [];
       }
     });
@@ -305,6 +320,7 @@ export class SqliteSessionStore {
         revokedReason: row.revoked_reason,
       };
     } catch {
+      this.pruneCorruptedSessionById(row.id);
       return null;
     }
   }
