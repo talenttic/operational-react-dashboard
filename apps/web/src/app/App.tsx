@@ -224,6 +224,7 @@ const AppShell = ({
   const { data: canAdmin } = useCan({ resource: "admin", action: "list" });
   const { data: canRbac } = useCan({ resource: "rbac.roles", action: "list" });
   const { data: canLogs } = useCan({ resource: "logs", action: "list" });
+  const { data: canNotifications } = useCan({ resource: "notifications", action: "list" });
   const location = useLocation();
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(() => {
@@ -246,6 +247,7 @@ const AppShell = ({
     }
   });
   const environment = import.meta.env.MODE ?? "development";
+  const [notificationBadgeCount, setNotificationBadgeCount] = useState(0);
 
   useEffect(() => {
     try {
@@ -269,6 +271,11 @@ const AppShell = ({
       { label: branding.navLabels.workflows, to: "/workflows", icon: <WorkflowsIcon /> },
     ],
     [branding.navLabels.dashboard, branding.navLabels.workflows],
+  );
+
+  const notificationsRoute = useMemo(
+    () => activePlugins.find((plugin) => plugin.id.includes("notification"))?.route.path ?? "/plugins/notifications",
+    [activePlugins],
   );
 
   const pluginNavSections = useMemo(() => {
@@ -376,6 +383,36 @@ const AppShell = ({
     // Close mobile sidebar whenever route changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [location.pathname]);
+
+  useEffect(() => {
+    if (!canNotifications?.can) {
+      setNotificationBadgeCount(0);
+      return;
+    }
+
+    let cancelled = false;
+    const loadNotificationBadge = async () => {
+      const response = await apiFetch(`${API_URL}/plugin/notifications/deliveries/unread-count`);
+      if (!response.ok) {
+        return;
+      }
+      const payload = (await response.json()) as { data?: { unreadCount?: number } };
+      if (cancelled) {
+        return;
+      }
+      setNotificationBadgeCount(Number(payload.data?.unreadCount ?? 0));
+    };
+
+    void loadNotificationBadge().catch(() => setNotificationBadgeCount(0));
+    const timer = window.setInterval(() => {
+      void loadNotificationBadge().catch(() => setNotificationBadgeCount(0));
+    }, 20_000);
+
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [canNotifications?.can]);
 
   return (
     <div
@@ -555,6 +592,20 @@ const AppShell = ({
                 placeholder="Search modules, logs, settings..."
                 className="hidden w-72 rounded-xl border border-surface-200 bg-white px-3 py-1.5 text-sm text-ink-900 focus:border-brand-400 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-white lg:block"
               />
+              {canNotifications?.can ? (
+                <NavLink
+                  to={notificationsRoute}
+                  className="relative inline-flex cursor-pointer items-center rounded-xl border border-surface-200 bg-white px-3 py-1.5 text-sm font-medium text-ink-800 transition hover:border-brand-200 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                  title="Notification Center"
+                >
+                  <BellIcon />
+                  {notificationBadgeCount > 0 ? (
+                    <span className="absolute -right-1.5 -top-1.5 inline-flex min-w-[1.25rem] items-center justify-center rounded-full bg-brand-500 px-1 text-[10px] font-bold text-white">
+                      {notificationBadgeCount > 99 ? "99+" : notificationBadgeCount}
+                    </span>
+                  ) : null}
+                </NavLink>
+              ) : null}
               <ThemeToggle />
               <button
                 type="button"

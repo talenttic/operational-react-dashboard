@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 import { Router } from "express";
 import type { ApiPluginContext, ApiPluginDefinition } from "../../plugins/types";
+import type { AppUser } from "@shared";
 
 type NotificationRule = {
   id: string;
@@ -23,6 +24,7 @@ type NotificationDelivery = {
   status: "success" | "failed";
   detail: string;
   createdAt: string;
+  readAt: string | null;
 };
 
 const asBoolean = (value: unknown): boolean => value === 1 || value === true || value === "1";
@@ -62,6 +64,14 @@ class SqliteNotificationStore {
         detail TEXT,
         created_at TEXT NOT NULL
       );
+      CREATE TABLE IF NOT EXISTS notification_delivery_reads (
+        delivery_id TEXT NOT NULL,
+        user_id TEXT NOT NULL,
+        read_at TEXT NOT NULL,
+        PRIMARY KEY (delivery_id, user_id)
+      );
+      CREATE INDEX IF NOT EXISTS idx_notification_delivery_reads_user
+        ON notification_delivery_reads(user_id, read_at DESC);
     `);
     this.seedDefaultChannel();
   }
@@ -225,26 +235,112 @@ class SqliteNotificationStore {
       );
   }
 
-  listDeliveries(limit: number): NotificationDelivery[] {
+  listDeliveries(limit: number, userId: string): NotificationDelivery[] {
     const safeLimit = Number.isFinite(limit) ? Math.min(Math.max(Math.floor(limit), 1), 200) : 50;
     return this.db
       .prepare(
         `
           SELECT
-            id,
-            rule_id AS ruleId,
-            channel_id AS channelId,
-            event_type AS eventType,
-            severity,
-            status,
-            detail,
-            created_at AS createdAt
-          FROM notification_deliveries
-          ORDER BY created_at DESC
+            d.id,
+            d.rule_id AS ruleId,
+            d.channel_id AS channelId,
+            d.event_type AS eventType,
+            d.severity,
+            d.status,
+            d.detail,
+            d.created_at AS createdAt,
+            r.read_at AS readAt
+          FROM notification_deliveries d
+          LEFT JOIN notification_delivery_reads r
+            ON r.delivery_id = d.id
+            AND r.user_id = ?
+          ORDER BY d.created_at DESC
           LIMIT ?
         `,
       )
-      .all(safeLimit) as NotificationDelivery[];
+      .all(userId, safeLimit) as NotificationDelivery[];
+  }
+
+  countUnreadDeliveries(userId: string): number {
+    const row = this.db
+      .prepare(
+        `
+          SELECT COUNT(*) AS unreadCount
+          FROM notification_deliveries d
+          LEFT JOIN notification_delivery_reads r
+            ON r.delivery_id = d.id
+            AND r.user_id = ?
+          WHERE r.read_at IS NULL
+        `,
+      )
+      .get(userId) as { unreadCount?: number } | undefined;
+    return Number(row?.unreadCount ?? 0);
+  }
+
+  markDeliveryRead(deliveryId: string, userId: string): boolean {
+    const exists = this.db
+      .prepare("SELECT id FROM notification_deliveries WHERE id = ?")
+      .get(deliveryId) as { id: string } | undefined;
+    if (!exists) {
+      return false;
+    }
+    const now = new Date().toISOString();
+    this.db
+      .prepare(
+        `
+          INSERT INTO notification_delivery_reads (delivery_id, user_id, read_at)
+          VALUES (?, ?, ?)
+          ON CONFLICT(delivery_id, user_id) DO UPDATE SET read_at = excluded.read_at
+        `,
+      )
+      .run(deliveryId, userId, now);
+    return true;
+  }
+
+  markDeliveryUnread(deliveryId: string, userId: string): boolean {
+    const exists = this.db
+      .prepare("SELECT id FROM notification_deliveries WHERE id = ?")
+      .get(deliveryId) as { id: string } | undefined;
+    if (!exists) {
+      return false;
+    }
+    this.db
+      .prepare(
+        `
+          DELETE FROM notification_delivery_reads
+          WHERE delivery_id = ?
+            AND user_id = ?
+        `,
+      )
+      .run(deliveryId, userId);
+    return true;
+  }
+
+  markDeliveriesRead(deliveryIds: string[], userId: string): number {
+    const ids = deliveryIds.map((id) => id.trim()).filter(Boolean);
+    if (ids.length === 0) {
+      return 0;
+    }
+    const now = new Date().toISOString();
+    const insert = this.db.prepare(
+      `
+        INSERT INTO notification_delivery_reads (delivery_id, user_id, read_at)
+        VALUES (?, ?, ?)
+        ON CONFLICT(delivery_id, user_id) DO UPDATE SET read_at = excluded.read_at
+      `,
+    );
+    let count = 0;
+    for (const deliveryId of ids) {
+      const exists = this.db
+        .prepare("SELECT id FROM notification_deliveries WHERE id = ?")
+        .get(deliveryId) as { id: string } | undefined;
+      if (!exists) {
+        continue;
+      }
+      insert.run(deliveryId, userId, now);
+      count += 1;
+    }
+    return count;
   }
 }
 
@@ -267,9 +363,15 @@ const buildRouter = (context: ApiPluginContext) => {
     res.json({ data: store.listRules() });
   });
 
-  router.get("/deliveries", context.guards.permission("notifications:list"), (req, res) => {
+  router.get("/deliveries", context.guards.permission("notifications:list"), (req: any, res) => {
     const limit = Number(req.query.limit);
-    res.json({ data: store.listDeliveries(limit) });
+    const user = req.authUser as AppUser;
+    res.json({ data: store.listDeliveries(limit, user.id) });
+  });
+
+  router.get("/deliveries/unread-count", context.guards.permission("notifications:list"), (req: any, res) => {
+    const user = req.authUser as AppUser;
+    res.json({ ok: true, data: { unreadCount: store.countUnreadDeliveries(user.id) } });
   });
 
   router.post("/rules", context.guards.permission("notifications:update"), (req, res) => {
@@ -332,6 +434,48 @@ const buildRouter = (context: ApiPluginContext) => {
         timestamp: new Date().toISOString(),
       },
     });
+  });
+
+  router.post("/deliveries/:id/read", context.guards.permission("notifications:list"), (req: any, res) => {
+    const deliveryId = String(req.params.id ?? "").trim();
+    if (!deliveryId) {
+      res.status(400).json({ ok: false, error: "Delivery id is required" });
+      return;
+    }
+    const user = req.authUser as AppUser;
+    const updated = store.markDeliveryRead(deliveryId, user.id);
+    if (!updated) {
+      res.status(404).json({ ok: false, error: "Delivery not found" });
+      return;
+    }
+    res.json({ ok: true });
+  });
+
+  router.post("/deliveries/:id/unread", context.guards.permission("notifications:list"), (req: any, res) => {
+    const deliveryId = String(req.params.id ?? "").trim();
+    if (!deliveryId) {
+      res.status(400).json({ ok: false, error: "Delivery id is required" });
+      return;
+    }
+    const user = req.authUser as AppUser;
+    const updated = store.markDeliveryUnread(deliveryId, user.id);
+    if (!updated) {
+      res.status(404).json({ ok: false, error: "Delivery not found" });
+      return;
+    }
+    res.json({ ok: true });
+  });
+
+  router.post("/deliveries/read", context.guards.permission("notifications:list"), (req: any, res) => {
+    const ids = Array.isArray(req.body?.ids) ? req.body.ids : [];
+    const parsedIds = (ids as unknown[]).filter((id: unknown): id is string => typeof id === "string");
+    if (parsedIds.length === 0) {
+      res.status(400).json({ ok: false, error: "ids[] is required" });
+      return;
+    }
+    const user = req.authUser as AppUser;
+    const updated = store.markDeliveriesRead(parsedIds, user.id);
+    res.json({ ok: true, data: { updated } });
   });
 
   return router;

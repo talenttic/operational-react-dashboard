@@ -22,6 +22,7 @@ interface NotificationDelivery {
   status: "success" | "failed";
   detail: string;
   createdAt: string;
+  readAt: string | null;
 }
 
 export const NotificationsPage = () => {
@@ -36,7 +37,10 @@ export const NotificationsPage = () => {
   const [eventType, setEventType] = useState("incident.created");
   const [severity, setSeverity] = useState<"info" | "warn" | "error">("warn");
   const [loading, setLoading] = useState(false);
+  const [sendingTest, setSendingTest] = useState(false);
+  const [updatingReadState, setUpdatingReadState] = useState(false);
   const [error, setError] = useState("");
+  const [info, setInfo] = useState("");
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -96,6 +100,7 @@ export const NotificationsPage = () => {
 
   const createRule = async () => {
     setError("");
+    setInfo("");
     const response = await apiFetch(`${API_URL}/plugin/notifications/rules`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -112,18 +117,79 @@ export const NotificationsPage = () => {
       return;
     }
     setName("");
+    setInfo("Rule created.");
     await load();
   };
 
   const sendTest = async () => {
     setError("");
-    const response = await apiFetch(`${API_URL}/plugin/notifications/test`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ eventType, severity }),
-    });
-    if (!response.ok) {
-      setError(`Failed to send test (${response.status})`);
+    setInfo("");
+    setSendingTest(true);
+    try {
+      const response = await apiFetch(`${API_URL}/plugin/notifications/test`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ eventType, severity }),
+      });
+      if (!response.ok) {
+        setError(`Failed to send test (${response.status})`);
+        return;
+      }
+      setInfo("Test notification accepted.");
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to send test notification");
+    } finally {
+      setSendingTest(false);
+    }
+  };
+
+  const setDeliveryReadState = async (deliveryId: string, read: boolean) => {
+    setError("");
+    setInfo("");
+    setUpdatingReadState(true);
+    try {
+      const endpoint = read ? "read" : "unread";
+      const response = await apiFetch(`${API_URL}/plugin/notifications/deliveries/${encodeURIComponent(deliveryId)}/${endpoint}`, {
+        method: "POST",
+      });
+      if (!response.ok) {
+        setError(`Failed to update delivery state (${response.status})`);
+        return;
+      }
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to update delivery state");
+    } finally {
+      setUpdatingReadState(false);
+    }
+  };
+
+  const markVisibleRead = async () => {
+    const ids = pagedDeliveries.filter((item) => !item.readAt).map((item) => item.id);
+    if (ids.length === 0) {
+      setInfo("No unread deliveries on this page.");
+      return;
+    }
+    setError("");
+    setInfo("");
+    setUpdatingReadState(true);
+    try {
+      const response = await apiFetch(`${API_URL}/plugin/notifications/deliveries/read`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ids }),
+      });
+      if (!response.ok) {
+        setError(`Failed to mark deliveries as read (${response.status})`);
+        return;
+      }
+      setInfo("Visible deliveries marked as read.");
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to mark deliveries as read");
+    } finally {
+      setUpdatingReadState(false);
     }
   };
 
@@ -181,11 +247,12 @@ export const NotificationsPage = () => {
               <button
                 type="button"
                 onClick={() => void sendTest()}
-                disabled={!canTest?.can}
+                disabled={!canTest?.can || sendingTest}
                 className="rounded-xl border border-surface-300 px-4 py-2 text-sm font-semibold text-ink-700 dark:border-slate-700 dark:text-slate-200 disabled:opacity-60"
               >
-                Send Test
+                {sendingTest ? "Sending..." : "Send Test"}
               </button>
+              {info ? <p className="text-sm text-emerald-600">{info}</p> : null}
               {error ? <p className="text-sm text-red-600">{error}</p> : null}
             </div>
           </SurfaceCard>
@@ -234,6 +301,16 @@ export const NotificationsPage = () => {
             <h3 className="text-sm font-semibold uppercase tracking-wide text-ink-500 dark:text-slate-400">
               Recent Deliveries
             </h3>
+            <div className="mt-3 flex justify-end">
+              <button
+                type="button"
+                onClick={() => void markVisibleRead()}
+                disabled={updatingReadState || !canList?.can}
+                className="rounded-xl border border-surface-300 px-3 py-1.5 text-xs font-semibold text-ink-700 dark:border-slate-700 dark:text-slate-200 disabled:opacity-60"
+              >
+                Mark Visible Read
+              </button>
+            </div>
             <div className="mt-3 overflow-x-auto">
               <TablePagination
                 className="mb-3"
@@ -250,6 +327,7 @@ export const NotificationsPage = () => {
                     <th className="px-2 py-2">Status</th>
                     <th className="px-2 py-2">Detail</th>
                     <th className="px-2 py-2">Created</th>
+                    <th className="px-2 py-2">Read</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -260,6 +338,30 @@ export const NotificationsPage = () => {
                       <td className="px-2 py-2">{delivery.status}</td>
                       <td className="px-2 py-2">{delivery.detail}</td>
                       <td className="px-2 py-2">{delivery.createdAt}</td>
+                      <td className="px-2 py-2">
+                        <div className="flex items-center gap-2">
+                          <span
+                            className={[
+                              "inline-flex rounded-full px-2 py-0.5 text-xs font-semibold",
+                              delivery.readAt
+                                ? "bg-slate-200 text-slate-700 dark:bg-slate-700 dark:text-slate-200"
+                                : "bg-brand-100 text-brand-700 dark:bg-brand-900/40 dark:text-brand-200",
+                            ].join(" ")}
+                          >
+                            {delivery.readAt ? "Read" : "Unread"}
+                          </span>
+                          {canList?.can ? (
+                            <button
+                              type="button"
+                              onClick={() => void setDeliveryReadState(delivery.id, !delivery.readAt)}
+                              disabled={updatingReadState}
+                              className="rounded-lg border border-surface-300 px-2 py-1 text-xs font-semibold text-ink-700 dark:border-slate-700 dark:text-slate-200 disabled:opacity-60"
+                            >
+                              {delivery.readAt ? "Mark Unread" : "Mark Read"}
+                            </button>
+                          ) : null}
+                        </div>
+                      </td>
                     </tr>
                   ))}
                 </tbody>
