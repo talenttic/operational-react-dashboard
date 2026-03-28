@@ -403,6 +403,9 @@ System plugin management routes:
 
 ## Documentation
 
+- In-app internal stakeholder briefing: open `/stakeholder-docs` (last sidebar section: `Documentation`).
+- Stakeholder briefing source: `apps/web/src/pages/StakeholderDocsPage.tsx`.
+- UI QA Manual Testing checklist: [`docs/plugin-checklist.md` → `UI Manual Testing Checklist (Step-by-Step)`](docs/plugin-checklist.md#ui-manual-testing-checklist-step-by-step).
 - [Configuration](docs/configuration.md)
 - [Database](docs/database.md)
 - [Database Migrations](docs/database-migrations.md)

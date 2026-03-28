@@ -596,12 +596,128 @@ Goal: provide implementation-ready plugin blueprints for enterprise-grade extens
 
 ---
 
+## 14) RAG Knowledge Plugin (Planned)
+
+### Scope
+- [ ] Provide retrieval + indexing capabilities through a provider-agnostic plugin contract.
+- [ ] Support document and asset ingestion from multiple external sources (not tied to a single PM/DAM vendor).
+- [ ] Provide full UI inspection of indexed/embedded records (including parsed content preview and metadata).
+- [ ] Treat embedding/index operations as async jobs through queue/cron controls.
+- [ ] Emit operational events for indexing/query failures and notification integration.
+
+### Backend
+- [ ] Mount path: `/plugin/rag`.
+- [ ] Core endpoints:
+  - [ ] `POST /plugin/rag/query` (semantic retrieval + answer composition; include trace metadata).
+  - [ ] `POST /plugin/rag/index` (enqueue indexing/embedding job for documents/assets).
+  - [ ] `GET /plugin/rag/jobs/:id` (job status, retries, error context).
+  - [ ] `GET /plugin/rag/collections` (knowledge collections/inventories).
+  - [ ] `GET /plugin/rag/records` (filterable inspection list).
+  - [ ] `GET /plugin/rag/records/:id` (record detail: extracted text/content blocks + metadata).
+  - [ ] `GET /plugin/rag/chunks` (chunk-level search/index inspection).
+  - [ ] `GET /plugin/rag/chunks/:id` (embedding/vector metadata and source linkage).
+  - [ ] `GET /plugin/rag/health` (provider readiness, vector DB connectivity, queue health summary).
+- [ ] DB tables (suggested):
+  - [ ] `rag_collections` (collection metadata and ownership).
+  - [ ] `rag_records` (source file/item registry + parser/ingest status).
+  - [ ] `rag_chunks` (chunk text/content + offsets/page refs + embedding model info).
+  - [ ] `rag_embeddings` (vector metadata + provider reference/id; local or external store pointer).
+  - [ ] `rag_index_jobs` (job lifecycle, attempts, error detail, timestamps).
+  - [ ] `rag_query_logs` (query/request metadata, retrieved refs, latency/cost, decision trace).
+- [ ] Provider abstraction:
+  - [ ] `embed(content, metadata)`
+  - [ ] `upsert(chunks)`
+  - [ ] `search(query, topK, filters)`
+  - [ ] `delete(recordId|collectionId)`
+  - [ ] `health()` (provider/model/index availability checks)
+- [ ] Indexing failure handling:
+  - [ ] Persist parser errors, embed errors, and storage errors with machine-readable codes.
+  - [ ] Push failure events to Notification plugin rule pipeline (`eventType`: `rag.embedding.failed`, `rag.index.failed`).
+
+### Multimodal Assets (Images/InDesign)
+- [ ] Accept binary assets with parser strategy by mime/file type.
+- [ ] Store canonical metadata (source system, hash, size, tenant/env scope, version, ingest timestamp).
+- [ ] For images:
+  - [ ] Store OCR/caption/extracted text artifacts as inspectable content blocks.
+  - [ ] Keep relation to source asset and derived chunk records.
+- [ ] For InDesign/package assets:
+  - [ ] Store extracted text frames/metadata artifacts and parse diagnostics.
+  - [ ] Track unsupported components explicitly (so failures are visible, not silent).
+- [ ] UI must show both:
+  - [ ] Raw source metadata (file/type/version/provenance).
+  - [ ] Extracted/indexed content preview used for retrieval.
+
+### Permissions
+- [ ] `rag:list` (inspect collections/records/chunks/jobs).
+- [ ] `rag:query` (run retrieval/query calls).
+- [ ] `rag:index` (submit ingestion/index jobs).
+- [ ] `rag:update` (reindex/delete/repair operations).
+
+### Frontend
+- [ ] Route: `/plugins/rag`.
+- [ ] Tabs:
+  - [ ] `Collections`
+  - [ ] `Records`
+  - [ ] `Chunks`
+  - [ ] `Jobs`
+  - [ ] `Query Playground`
+- [ ] Inspection UX requirements:
+  - [ ] Collection summary (counts, freshness, last index run).
+  - [ ] Record list with status badges (`indexed`, `partial`, `failed`, `pending`).
+  - [ ] Record detail panel with extracted content preview and provenance metadata.
+  - [ ] Chunk inspector with similarity/debug context (score, source refs, chunk boundaries).
+  - [ ] Job detail with retry history and failure diagnostics.
+- [ ] Notification UX:
+  - [ ] RAG failure events visible in Notification Center deliveries.
+  - [ ] Quick filters for `rag.embedding.failed` / `rag.index.failed`.
+- [ ] RAG Health UI:
+  - [ ] provider readiness status (embedding model, retrieval model, vector DB).
+  - [ ] index freshness, failed-job count, queue backlog, last successful index timestamp.
+  - [ ] actionable remediation hints when health is degraded.
+
+### Runtime/Execution Controls
+- [ ] Use Queue Ops for indexing and reindex tasks (retry + dead-letter support).
+- [ ] Optional scheduled sync/reindex through Cronjobs plugin.
+- [ ] Policy + Approval hooks for sensitive collections/actions.
+- [ ] Correlate query/index runs with global trace/correlation IDs.
+- [ ] Runtime configuration in Settings:
+  - [ ] select vector DB provider (e.g., pgvector, Pinecone, Weaviate, Qdrant, etc.).
+  - [ ] select embedding model and retrieval/generation model per environment/profile.
+  - [ ] configure default top-k, chunk size/overlap, and timeout/retry policy.
+  - [ ] validate and show config health before save.
+
+### Storage/Connector Contract (Integration Hub)
+- [ ] RAG must consume normalized connector contract, not vendor-specific logic in core plugin.
+- [ ] Required connector capabilities:
+  - [ ] list assets (with pagination/filtering and updated-since sync).
+  - [ ] fetch asset metadata and stable version/hash.
+  - [ ] fetch content stream or derivation suitable for parsing/indexing.
+  - [ ] emit sync events for create/update/delete.
+- [ ] Planned connectors to support roadmap:
+  - [ ] DAM connector (e.g., Canto).
+  - [ ] Cloud drive connector (e.g., Google Drive).
+  - [ ] Creative generation connector (Canvas API for image generation workflows).
+  - [ ] Scheduling connector (e.g., Postix) for downstream publish/schedule operations.
+- [ ] Orchestration examples:
+  - [ ] RAG query -> compose content brief -> Canvas image generation -> policy/approval -> schedule via Postix.
+  - [ ] asset update event from Canto/Drive -> reindex job -> health + notification on failure.
+
+### Tests
+- [ ] Authz allow/deny tests for each RAG endpoint.
+- [ ] Parser/ingestion tests for text/pdf/image/indesign sample fixtures.
+- [ ] Chunking/embedding contract tests (stable schema + provider adapter behavior).
+- [ ] Failure-path tests that assert notification events are emitted for failed embeddings/index jobs.
+- [ ] UI tests for record/chunk/job inspection and failure-state rendering.
+
+---
+
 ## Delivery Plan (Recommended Order)
 
 - [ ] Wave 1 (Critical): Incident Management, Approval Workflows, Policy Engine, Integration Hub.
 - [ ] Wave 2 (Operations): Notification Center, Retention Lifecycle, Compliance Center, Credential Health.
 - [ ] Wave 3 (Scale): Tenant Management, Change Management, Cronjob Orchestrator.
 - [ ] Wave 4 (Advanced): AI Workflow Orchestrator + optional agentic mode rollout.
+- [ ] Wave 5 (Knowledge): RAG Knowledge Plugin + inspection/alerting integration.
 
 ## Definition of Done Per Plugin
 

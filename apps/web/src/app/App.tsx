@@ -23,6 +23,7 @@ import { SystemPage } from "../pages/SystemPage";
 import { RbacPage } from "../pages/RbacPage";
 import { RbacAuditPage } from "../pages/RbacAuditPage";
 import { AuthDiagnosticsPage } from "../pages/AuthDiagnosticsPage";
+import { StakeholderDocsPage } from "../pages/StakeholderDocsPage";
 import { ThemeToggle } from "../theme/ThemeToggle";
 
 const DashboardIcon = () => (
@@ -103,10 +104,22 @@ const ServerIcon = () => (
   </svg>
 );
 
+const BookIcon = () => (
+  <svg viewBox="0 0 24 24" aria-hidden="true" className="h-5 w-5 fill-current">
+    <path d="M5.5 4A2.5 2.5 0 0 0 3 6.5v11A2.5 2.5 0 0 0 5.5 20H19a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-1.25A2.75 2.75 0 0 0 15 2.25H6.25A2.25 2.25 0 0 0 4 4.5V18h-.5A1.5 1.5 0 0 1 2 16.5V6.5A3.5 3.5 0 0 1 5.5 3H15a.75.75 0 0 1 0 1.5H5.5ZM6.25 4.5a.75.75 0 0 1 .75-.75H15A1.25 1.25 0 0 1 16.25 5v13H6.25A.75.75 0 0 1 5.5 17.25V4.5h.75Zm2.25 3a.75.75 0 0 1 .75-.75h4.5a.75.75 0 0 1 0 1.5H9.25a.75.75 0 0 1-.75-.75Zm0 3a.75.75 0 0 1 .75-.75h4.5a.75.75 0 0 1 0 1.5H9.25a.75.75 0 0 1-.75-.75Z" />
+  </svg>
+);
+
 const RequireAuth = ({ children }: { children: ReactNode }) => {
   const { data, isLoading } = useIsAuthenticated();
   if (isLoading) {
-    return <div className="text-lg text-ink-500 dark:text-slate-300">Checking access...</div>;
+    return (
+      <div className="flex min-h-screen items-center justify-center">
+        <div className="rounded-2xl border border-surface-200 bg-white px-5 py-3 text-lg font-medium text-ink-600 shadow-sm dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300">
+          Checking access...
+        </div>
+      </div>
+    );
   }
   if (!data?.authenticated) {
     return <Navigate to="/login" replace />;
@@ -127,7 +140,13 @@ const RequirePermission = ({
   const { data, isLoading } = useCan({ resource, action });
 
   if (authLoading) {
-    return <div className="text-lg text-ink-500 dark:text-slate-300">Checking session...</div>;
+    return (
+      <div className="flex min-h-screen items-center justify-center">
+        <div className="rounded-2xl border border-surface-200 bg-white px-5 py-3 text-lg font-medium text-ink-600 shadow-sm dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300">
+          Checking session...
+        </div>
+      </div>
+    );
   }
 
   if (!auth?.authenticated) {
@@ -135,7 +154,13 @@ const RequirePermission = ({
   }
 
   if (isLoading) {
-    return <div className="text-lg text-ink-500 dark:text-slate-300">Checking access...</div>;
+    return (
+      <div className="flex min-h-screen items-center justify-center">
+        <div className="rounded-2xl border border-surface-200 bg-white px-5 py-3 text-lg font-medium text-ink-600 shadow-sm dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300">
+          Checking access...
+        </div>
+      </div>
+    );
   }
 
   if (!data?.can) {
@@ -148,7 +173,13 @@ const RequirePermission = ({
 const AuthCatchAll = () => {
   const { data, isLoading } = useIsAuthenticated();
   if (isLoading) {
-    return <div className="text-lg text-ink-500 dark:text-slate-300">Checking access...</div>;
+    return (
+      <div className="flex min-h-screen items-center justify-center">
+        <div className="rounded-2xl border border-surface-200 bg-white px-5 py-3 text-lg font-medium text-ink-600 shadow-sm dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300">
+          Checking access...
+        </div>
+      </div>
+    );
   }
   return data?.authenticated ? <CatchAllNavigate to="/" /> : <CatchAllNavigate to="/login" />;
 };
@@ -347,6 +378,7 @@ const AppShell = ({
       "/admin/rbac/files": "RBAC File Access",
       "/admin/rbac/audit": branding.navLabels.rbacAudit,
       "/admin/auth-diagnostics": branding.navLabels.authDiagnostics,
+      "/stakeholder-docs": "Stakeholder Docs",
       "/settings/rbac": branding.navLabels.rbac,
       "/settings/rbac/users": "RBAC User Assignments",
       "/settings/rbac/files": "RBAC File Access",
@@ -529,6 +561,26 @@ const AppShell = ({
                   ))}
                 </nav>
               ) : null}
+            </div>
+
+            <div>
+              {!sidebarCollapsed ? (
+                <p className="px-2 py-1 text-xs font-semibold uppercase tracking-wide text-ink-500 dark:text-slate-400">
+                  Documentation
+                </p>
+              ) : null}
+              <nav className="mt-2 space-y-1">
+                <NavLink
+                  to="/stakeholder-docs"
+                  className={(state) => sidebarLinkClass({ isActive: state.isActive, isCollapsed: sidebarCollapsed })}
+                  style={({ isActive }) => (isActive ? { backgroundColor: "var(--brand-primary)" } : undefined)}
+                  onClick={() => setSidebarOpen(false)}
+                  title="Stakeholder Docs"
+                >
+                  <BookIcon />
+                  {!sidebarCollapsed ? <span>Stakeholder Docs</span> : null}
+                </NavLink>
+              </nav>
             </div>
           </div>
 
@@ -843,6 +895,16 @@ export const App = () => {
                 <RbacAuditPage />
               </AppShell>
             </RequirePermission>
+          }
+        />
+        <Route
+          path="/stakeholder-docs"
+          element={
+            <RequireAuth>
+              <AppShell activePlugins={activePlugins} branding={branding}>
+                <StakeholderDocsPage activePlugins={activePlugins} />
+              </AppShell>
+            </RequireAuth>
           }
         />
         <Route
