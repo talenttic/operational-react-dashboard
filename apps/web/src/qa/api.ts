@@ -8,8 +8,10 @@ import type {
   QaCaseStatus,
   QaGenerationJob,
   QaManualRunReport,
+  QaPlaywrightArtifacts,
   QaRun,
   QaRunDetail,
+  QaSuiteFile,
   QaStepRunCheck,
   QaSuite,
   QaMarkdownValidationReport,
@@ -32,6 +34,32 @@ export const fetchQaSuites = async (): Promise<QaSuite[]> => {
   }
   const payload = (await response.json()) as { data?: QaSuite[] };
   return Array.isArray(payload.data) ? payload.data : [];
+};
+
+export const fetchQaSuiteFiles = async (): Promise<QaSuiteFile[]> => {
+  const response = await apiFetch(`${API_URL}/plugin/qa/suites/files`);
+  if (!response.ok) {
+    throw await parseError(response);
+  }
+  const payload = (await response.json()) as {
+    data?: Array<{
+      suiteId?: unknown;
+      fileName?: unknown;
+      relativePath?: unknown;
+      suiteName?: unknown;
+      feature?: unknown;
+      date?: unknown;
+    }>;
+  };
+  const rows = Array.isArray(payload.data) ? payload.data : [];
+  return rows.map((row) => ({
+    suiteId: safeText(row.suiteId),
+    fileName: safeText(row.fileName),
+    relativePath: safeText(row.relativePath),
+    suiteName: safeText(row.suiteName),
+    feature: safeText(row.feature),
+    date: safeText(row.date),
+  }));
 };
 
 export const fetchQaMarkdownValidation = async (): Promise<QaMarkdownValidationReport> => {
@@ -573,6 +601,65 @@ export const fetchQaAiExecutionStatus = async (input: {
   const payload = (await response.json()) as { data?: QaAiExecutionStatus };
   if (!payload.data) {
     throw new Error("AI execution status response shape mismatch");
+  }
+  return payload.data;
+};
+
+export const importQaPlaywrightArtifacts = async (
+  input: {
+    runId: string;
+    executionJobId?: string;
+    status?: "queued" | "running" | "completed" | "failed" | "cancelled";
+    playwrightCommand?: string;
+    reportRef?: string;
+    traceRef?: string;
+    videoRef?: string;
+    error?: string;
+    startedAt?: string;
+    completedAt?: string;
+  },
+): Promise<QaAiExecutionStatus> => {
+  const response = await apiFetch(`${API_URL}/plugin/qa/runs/${encodeURIComponent(input.runId)}/playwright/import`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      executionJobId: input.executionJobId,
+      status: input.status,
+      playwrightCommand: input.playwrightCommand,
+      reportRef: input.reportRef,
+      traceRef: input.traceRef,
+      videoRef: input.videoRef,
+      error: input.error,
+      startedAt: input.startedAt,
+      completedAt: input.completedAt,
+    }),
+  });
+  if (!response.ok) {
+    throw await parseError(response);
+  }
+  const payload = (await response.json()) as { data?: QaAiExecutionStatus };
+  if (!payload.data) {
+    throw new Error("Playwright import response shape mismatch");
+  }
+  return payload.data;
+};
+
+export const fetchQaPlaywrightArtifacts = async (input: {
+  runId: string;
+  executionJobId?: string;
+}): Promise<QaPlaywrightArtifacts> => {
+  const query = input.executionJobId
+    ? `?executionJobId=${encodeURIComponent(input.executionJobId)}`
+    : "";
+  const response = await apiFetch(
+    `${API_URL}/plugin/qa/runs/${encodeURIComponent(input.runId)}/playwright/artifacts${query}`,
+  );
+  if (!response.ok) {
+    throw await parseError(response);
+  }
+  const payload = (await response.json()) as { data?: QaPlaywrightArtifacts };
+  if (!payload.data) {
+    throw new Error("Playwright artifacts response shape mismatch");
   }
   return payload.data;
 };

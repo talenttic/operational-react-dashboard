@@ -1434,6 +1434,18 @@ const ManualTestingPageContent = ({
                   <code>QA_RUNNER_CASES_DIR</code> (relative to workspace root).
                 </p>
                 <p className="mt-1 text-xs text-ink-600 dark:text-slate-300">
+                  Evidence storage: <code>{runtimeStatus?.evidenceStorageMode ?? "metadata_only"}</code>. Store only
+                  artifact references (for example <code>qa://...</code> or <code>file:...</code>), not raw binary payloads.
+                </p>
+                <p className="mt-1 text-xs text-ink-600 dark:text-slate-300">
+                  Execution isolation: <code>{runtimeStatus?.executionIsolationMode ?? "local_worker"}</code> · QA data
+                  scope: <code>{runtimeStatus?.qaDataScopeMode ?? "global"}</code>.
+                </p>
+                <p className="mt-1 text-xs text-ink-600 dark:text-slate-300">
+                  Extraction timing: <code>{runtimeStatus?.extractionTiming ?? "in_repo_until_v1"}</code> (QA runner
+                  stays plugin-scoped in this repo through v1 template release).
+                </p>
+                <p className="mt-1 text-xs text-ink-600 dark:text-slate-300">
                   POM rules: mode <code>{runtimeStatus?.pomRuleMode ?? "warn"}</code> with direct-locator threshold{" "}
                   <code>{runtimeStatus?.pomDirectLocatorThreshold ?? 8}</code>. Configure with{" "}
                   <code>QA_RUNNER_POM_RULE_MODE</code> and <code>QA_RUNNER_POM_DIRECT_LOCATOR_THRESHOLD</code>.
@@ -1689,6 +1701,11 @@ const ManualTestingPageContent = ({
                       <p className="mt-1">{generationJob.result.intelligentReview.summary}</p>
                       <p className="mt-1">
                         Generated at <code>{generationJob.result.intelligentReview.generatedAt}</code>
+                      </p>
+                      <p className="mt-1">
+                        Provider <code>{generationJob.result.intelligentReview.metadata.provider}</code> · Model{" "}
+                        <code>{generationJob.result.intelligentReview.metadata.model}</code> · Mode{" "}
+                        <code>{generationJob.result.intelligentReview.metadata.mode}</code>
                       </p>
                       <ul className="mt-2 list-disc pl-5">
                         {generationJob.result.intelligentReview.suggestions.map((item) => (

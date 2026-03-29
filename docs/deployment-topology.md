@@ -39,3 +39,9 @@ Use when:
 3. Keep `ALLOW_CONFIG_WRITES` controlled per environment.
 4. Restrict `/metrics` exposure (internal network or monitoring auth layer).
 5. Use centralized secret management for IdP and DB credentials.
+
+## QA Runner Placement Decision
+
+1. Current decision: keep QA runner as in-repo plugin through `v1` template release.
+2. Extract to separate service/repository only post-`v1`, after operational baseline is stable.
+3. During in-repo phase, keep execution guardrails strict and monitor runtime impact with existing observability hooks.

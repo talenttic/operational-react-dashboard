@@ -78,6 +78,7 @@ Base path: `/plugin/qa`
 
 ### 6.1 Read APIs
 - [x] `GET /plugin/qa/suites`
+- [x] `GET /plugin/qa/suites/files`
 - [x] `GET /plugin/qa/suites/:suiteId/cases`
 - [x] `GET /plugin/qa/runs?limit=&suiteId=&status=&mode=`
 - [x] `GET /plugin/qa/runs/:runId`
@@ -110,15 +111,15 @@ Base path: `/plugin/qa`
 - [x] `POST /plugin/qa/runs/:runId/ai/prepare`
 - [x] `POST /plugin/qa/runs/:runId/ai/execute`
 - [x] `GET /plugin/qa/runs/:runId/ai/executions/:executionJobId`
-- [ ] `POST /plugin/qa/runs/:runId/playwright/import`
-- [ ] `GET /plugin/qa/runs/:runId/playwright/artifacts`
+- [x] `POST /plugin/qa/runs/:runId/playwright/import`
+- [x] `GET /plugin/qa/runs/:runId/playwright/artifacts`
 
 ### 6.6 Admin APIs
-- [ ] `POST /plugin/qa/suites`
-- [ ] `PUT /plugin/qa/suites/:suiteId`
-- [ ] `POST /plugin/qa/cases`
-- [ ] `PUT /plugin/qa/cases/:caseId`
-- [ ] `PUT /plugin/qa/cases/:caseId/mapping`
+- [x] `POST /plugin/qa/suites`
+- [x] `PUT /plugin/qa/suites/:suiteId`
+- [x] `POST /plugin/qa/cases`
+- [x] `PUT /plugin/qa/cases/:caseId`
+- [x] `PUT /plugin/qa/cases/:caseId/mapping`
 
 ## 7. Frontend UX
 ### 7.1 Route split
@@ -170,15 +171,15 @@ Base path: `/plugin/qa`
 
 ### 10.2 API integration
 - [x] Full endpoint authz matrix verified in QA-specific integration tests.
-- [ ] Import/export flow tests (markdown/json).
-- [ ] Tester attribution tests.
+- [x] Import/export flow tests (markdown/json).
+- [x] Tester attribution tests.
 
 ## 11. Skill-Driven Development
 - [x] Create `qa-implementation` skill.
 - [x] Define skill I/O contract (feature intent -> manual cases/tests/fix actions).
 - [x] Enforce testability hook generation (`data-testid` policy).
 - [x] Enforce POM-first test generation policy.
-- [ ] Persist model/provider metadata for generated suggestions.
+- [x] Persist model/provider metadata for generated suggestions.
 
 ### 11.1 Skill Usage
 - [x] Skill canonical path in repo: `tools/skills/qa-implementation/SKILL.md`
@@ -194,8 +195,8 @@ Base path: `/plugin/qa`
 - [x] Define canonical case folder (example: `docs/qa-cases/`).
 - [x] Implement folder scanner that reads all `*.md` files from the canonical folder.
 - [x] Enforce dated filename convention (`YYYY-MM-DD__feature-slug.md`).
-- [ ] Parse markdown case schema (frontmatter + checklist steps + metadata).
-- [ ] Add API to list available case files/features from folder scan.
+- [x] Parse markdown case schema (frontmatter + checklist steps + metadata).
+- [x] Add API to list available case files/features from folder scan.
 - [x] Add API to load parsed cases directly from markdown files (no upload/import flow).
 - [x] Add sync/index strategy: markdown as source of truth, DB as operational index.
 - [x] Add conflict handling/locking strategy for concurrent updates.
@@ -235,10 +236,10 @@ Base path: `/plugin/qa`
 - [x] Scheduler/cron branch integration for unattended alert-only runs.
 
 ## 16. Open Decisions
-- [ ] Evidence storage strategy: metadata-only vs binary store.
-- [ ] Execution isolation model: local worker vs dedicated runner service.
-- [ ] Profile scope for QA data: global vs config-profile scoped.
-- [ ] Extraction timing to separate repository/application.
+- [x] Evidence storage strategy decided: metadata-only (reference URIs only; no binary payload storage in QA runner DB).
+- [x] Execution isolation model decided: local worker (same host process context for QA command execution).
+- [x] Profile scope for QA data decided: global (not config-profile partitioned).
+- [x] Extraction timing decided: keep QA runner plugin in-repo through v1 template release; evaluate service/repo extraction post-v1.
 
 ## 17. Immediate Next Tasks
 - [x] Implement `qa-implementation` skill (first priority).

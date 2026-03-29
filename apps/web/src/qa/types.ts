@@ -18,6 +18,15 @@ export interface QaSuite {
   updatedAt: string;
 }
 
+export interface QaSuiteFile {
+  suiteId: string;
+  fileName: string;
+  relativePath: string;
+  suiteName: string;
+  feature: string;
+  date: string;
+}
+
 export interface QaStepRunCheck {
   id: string;
   runId: string;
@@ -198,10 +207,17 @@ export interface QaIntelligentReviewSuggestion {
   retestScope: "single_spec" | "affected_specs" | "full_suite";
 }
 
+export interface QaSuggestionModelMetadata {
+  provider: string;
+  model: string;
+  mode: "heuristic" | "llm" | "hybrid";
+}
+
 export interface QaIntelligentReview {
   generatedAt: string;
   score: number;
   summary: string;
+  metadata: QaSuggestionModelMetadata;
   suggestions: QaIntelligentReviewSuggestion[];
 }
 
@@ -291,6 +307,22 @@ export interface QaAiExecutionStatus {
   updatedAt: string;
 }
 
+export interface QaPlaywrightArtifacts {
+  runId: string;
+  executionJobId: string;
+  status: "queued" | "running" | "completed" | "failed" | "cancelled";
+  playwrightCommand: string;
+  artifacts: {
+    reportRef: string;
+    traceRef: string;
+    videoRef: string;
+  };
+  error: string | null;
+  startedAt: string | null;
+  completedAt: string | null;
+  updatedAt: string;
+}
+
 export interface QaMarkdownValidationIssue {
   filePath: string;
   line: number;
@@ -319,4 +351,8 @@ export interface QaRuntimeStatus {
   scheduledAlertOnlyIntervalMs?: number;
   scheduledAlertOnlyMaxIterations?: number;
   scheduledAlertOnlyActorId?: string;
+  evidenceStorageMode?: "metadata_only";
+  executionIsolationMode?: "local_worker";
+  qaDataScopeMode?: "global";
+  extractionTiming?: "in_repo_until_v1";
 }

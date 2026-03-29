@@ -11,6 +11,10 @@ type QaCaseStatus = "not_started" | "in_progress" | "passed" | "failed" | "block
 type QaRunMode = "manual" | "ai";
 type QaTestType = "ui_functional" | "visual_regression" | "accessibility" | "integration_e2e" | "security";
 type QaPomRuleMode = "off" | "warn" | "strict";
+type QaEvidenceStorageMode = "metadata_only";
+type QaExecutionIsolationMode = "local_worker";
+type QaDataScopeMode = "global";
+type QaExtractionTimingMode = "in_repo_until_v1";
 
 interface QaSuite {
   id: string;
@@ -163,10 +167,17 @@ interface QaIntelligentReviewSuggestion {
   retestScope: "single_spec" | "affected_specs" | "full_suite";
 }
 
+interface QaSuggestionModelMetadata {
+  provider: string;
+  model: string;
+  mode: "heuristic" | "llm" | "hybrid";
+}
+
 interface QaIntelligentReview {
   generatedAt: string;
   score: number;
   summary: string;
+  metadata: QaSuggestionModelMetadata;
   suggestions: QaIntelligentReviewSuggestion[];
 }
 
@@ -567,6 +578,17 @@ const mapGenerationJobRow = (row: Record<string, unknown>): QaGenerationJob => {
       }
     : undefined;
   const parsedIntelligentReview = asRecord(parsedResult?.intelligentReview);
+  const parsedIntelligentMetadata = asRecord(parsedIntelligentReview?.metadata);
+  const intelligentMetadata: QaSuggestionModelMetadata = {
+    provider: asString(parsedIntelligentMetadata?.provider).trim() || "internal-heuristic",
+    model: asString(parsedIntelligentMetadata?.model).trim() || "qa-review-ruleset-v1",
+    mode:
+      parsedIntelligentMetadata?.mode === "llm" ||
+      parsedIntelligentMetadata?.mode === "hybrid" ||
+      parsedIntelligentMetadata?.mode === "heuristic"
+        ? parsedIntelligentMetadata.mode
+        : "heuristic",
+  };
   const intelligentSuggestionsRaw = asArray(parsedIntelligentReview?.suggestions);
   const intelligentSuggestions: QaIntelligentReviewSuggestion[] = intelligentSuggestionsRaw
     .map((value) => asRecord(value))
@@ -609,6 +631,7 @@ const mapGenerationJobRow = (row: Record<string, unknown>): QaGenerationJob => {
         generatedAt: asString(parsedIntelligentReview.generatedAt).trim() || "",
         score: Math.max(0, Math.min(100, Number(parsedIntelligentReview.score ?? 0))),
         summary: asString(parsedIntelligentReview.summary).trim(),
+        metadata: intelligentMetadata,
         suggestions: intelligentSuggestions,
       }
     : undefined;
@@ -763,6 +786,9 @@ class QaRunnerService {
   private readonly scheduledAlertOnlyActorId: string;
   private readonly manualReportWebhookEnabled: boolean;
   private readonly manualReportWebhookEventName: string;
+  private readonly evidenceStorageMode: QaEvidenceStorageMode;
+  private readonly executionIsolationMode: QaExecutionIsolationMode;
+  private readonly qaDataScopeMode: QaDataScopeMode;
   private lastScheduledAlertOnlyFingerprint: string | null = null;
 
   constructor(input: {
@@ -779,6 +805,9 @@ class QaRunnerService {
     scheduledAlertOnlyActorId?: string;
     manualReportWebhookEnabled?: boolean;
     manualReportWebhookEventName?: string;
+    evidenceStorageMode?: QaEvidenceStorageMode;
+    executionIsolationMode?: QaExecutionIsolationMode;
+    qaDataScopeMode?: QaDataScopeMode;
   }) {
     this.db = new DatabaseSync(input.sqlitePath);
     this.executionMode = input.executionMode;
@@ -794,6 +823,9 @@ class QaRunnerService {
     this.manualReportWebhookEnabled = Boolean(input.manualReportWebhookEnabled);
     this.manualReportWebhookEventName =
       asString(input.manualReportWebhookEventName).trim() || "qa.manual.report.ready";
+    this.evidenceStorageMode = input.evidenceStorageMode ?? "metadata_only";
+    this.executionIsolationMode = input.executionIsolationMode ?? "local_worker";
+    this.qaDataScopeMode = input.qaDataScopeMode ?? "global";
     this.initializeSchema();
     this.seedDefaults();
   }
@@ -882,6 +914,10 @@ class QaRunnerService {
     scheduledAlertOnlyActorId: string;
     manualReportWebhookEnabled: boolean;
     manualReportWebhookEventName: string;
+    evidenceStorageMode: QaEvidenceStorageMode;
+    executionIsolationMode: QaExecutionIsolationMode;
+    qaDataScopeMode: QaDataScopeMode;
+    extractionTiming: QaExtractionTimingMode;
   } {
     return {
       aiEnabled: input.aiEnabled,
@@ -898,6 +934,10 @@ class QaRunnerService {
       scheduledAlertOnlyActorId: this.scheduledAlertOnlyActorId,
       manualReportWebhookEnabled: this.manualReportWebhookEnabled,
       manualReportWebhookEventName: this.manualReportWebhookEventName,
+      evidenceStorageMode: this.evidenceStorageMode,
+      executionIsolationMode: this.executionIsolationMode,
+      qaDataScopeMode: this.qaDataScopeMode,
+      extractionTiming: "in_repo_until_v1",
     };
   }
 
@@ -1037,13 +1077,17 @@ class QaRunnerService {
   private recordQaEvent(input: {
     runId: string;
     action:
+      | "qa.suite.created"
+      | "qa.suite.updated"
       | "qa.suite.duplicated"
       | "qa.suite.archived"
       | "qa.suite.deleted"
       | "qa.suite.restored"
+      | "qa.case.created"
       | "qa.run.created"
       | "qa.run.finalized"
       | "qa.case.updated"
+      | "qa.case.mapping.updated"
       | "qa.step.toggled"
       | "qa.evidence.attached"
       | "qa.generation.completed"
@@ -1054,7 +1098,8 @@ class QaRunnerService {
       | "qa.generation.automation.completed"
       | "qa.tests.loaded"
       | "qa.ai.prepared"
-      | "qa.ai.executed";
+      | "qa.ai.executed"
+      | "qa.playwright.imported";
     actorUserId?: string | null;
     payload?: Record<string, unknown>;
   }): void {
@@ -1256,6 +1301,32 @@ class QaRunnerService {
     };
     walk(rootDir);
     return files.sort((a, b) => a.localeCompare(b));
+  }
+
+  listSuiteFiles(): Array<{
+    suiteId: string;
+    fileName: string;
+    relativePath: string;
+    suiteName: string;
+    feature: string;
+    date: string;
+  }> {
+    this.syncMarkdownSuitesToDatabase();
+    const files = this.listMarkdownCaseFiles(this.casesRoot);
+    return files.map((absolutePath) => {
+      const parsed = this.parseMarkdownCaseSuite(absolutePath);
+      const fileName = path.basename(absolutePath);
+      const relativePath = path.relative(this.workspaceRoot, absolutePath);
+      const suiteSlug = this.slugify(path.basename(fileName, ".md")) || generateId();
+      return {
+        suiteId: `qa_md_suite_${suiteSlug}`,
+        fileName,
+        relativePath,
+        suiteName: parsed?.suiteName || fileName.replace(/\.md$/i, ""),
+        feature: parsed?.feature || "",
+        date: parsed?.date || "",
+      };
+    });
   }
 
   private withMarkdownFileLock<T>(absolutePath: string, fn: () => T): T {
@@ -1463,6 +1534,41 @@ class QaRunnerService {
     };
   }
 
+  private parseSimpleFrontmatter(source: string): { metadata: Record<string, string>; content: string } {
+    const lines = source.split(/\r?\n/);
+    if ((lines[0] ?? "").trim() !== "---") {
+      return { metadata: {}, content: source };
+    }
+    let endIndex = -1;
+    for (let idx = 1; idx < lines.length; idx += 1) {
+      if ((lines[idx] ?? "").trim() === "---") {
+        endIndex = idx;
+        break;
+      }
+    }
+    if (endIndex < 0) {
+      return { metadata: {}, content: source };
+    }
+    const metadata: Record<string, string> = {};
+    for (const rawLine of lines.slice(1, endIndex)) {
+      const line = rawLine.trim();
+      if (!line || line.startsWith("#")) {
+        continue;
+      }
+      const match = line.match(/^([a-zA-Z0-9_.-]+)\s*:\s*(.*)$/);
+      if (!match) {
+        continue;
+      }
+      const key = (match[1] ?? "").trim().toLowerCase();
+      const value = (match[2] ?? "").trim().replace(/^['"]|['"]$/g, "");
+      if (!key) {
+        continue;
+      }
+      metadata[key] = value;
+    }
+    return { metadata, content: lines.slice(endIndex + 1).join("\n") };
+  }
+
   private parseMarkdownCaseSuite(absolutePath: string): MarkdownSuiteDefinition | null {
     let source = "";
     try {
@@ -1473,32 +1579,67 @@ class QaRunnerService {
     const relativePath = path.relative(this.workspaceRoot, absolutePath);
     const fileName = path.basename(absolutePath);
     const dateFromName = fileName.split("__")[0] ?? "";
-    const lines = source.split(/\r?\n/);
+    const parsedFrontmatter = this.parseSimpleFrontmatter(source);
+    const lines = parsedFrontmatter.content.split(/\r?\n/);
+    const metadata = parsedFrontmatter.metadata;
+    const readMetadata = (...keys: string[]): string => {
+      for (const key of keys) {
+        const value = metadata[key.toLowerCase()];
+        if (typeof value === "string" && value.trim()) {
+          return value.trim();
+        }
+      }
+      return "";
+    };
     let suiteName = fileName.replace(/\.md$/i, "").replace(/^\d{4}-\d{2}-\d{2}__/, "");
     let feature = suiteName;
     let runStatus = "";
     let runTester = "";
     let runCompletedAt = "";
     let runNotes = "";
+    const frontmatterTitle = readMetadata("title", "suite", "suite_name");
+    if (frontmatterTitle) {
+      suiteName = frontmatterTitle;
+    }
     const titleLine = lines.find((line) => /^#\s+/.test(line.trim()));
     if (titleLine) {
       suiteName = titleLine.replace(/^#\s+/, "").trim() || suiteName;
+    }
+    const frontmatterFeature = readMetadata("feature");
+    if (frontmatterFeature) {
+      feature = frontmatterFeature;
     }
     const featureLine = lines.find((line) => /^feature:\s*/i.test(line.trim()));
     if (featureLine) {
       feature = featureLine.replace(/^feature:\s*/i, "").trim() || feature;
     }
+    const frontmatterRunStatus = readMetadata("run_status", "runstatus");
+    if (frontmatterRunStatus) {
+      runStatus = frontmatterRunStatus;
+    }
     const runStatusLine = lines.find((line) => /^run_status:\s*/i.test(line.trim()));
     if (runStatusLine) {
       runStatus = runStatusLine.replace(/^run_status:\s*/i, "").trim();
+    }
+    const frontmatterRunTester = readMetadata("run_tester", "runtester");
+    if (frontmatterRunTester) {
+      runTester = frontmatterRunTester;
     }
     const runTesterLine = lines.find((line) => /^run_tester:\s*/i.test(line.trim()));
     if (runTesterLine) {
       runTester = runTesterLine.replace(/^run_tester:\s*/i, "").trim();
     }
+    const frontmatterCompletedAt = readMetadata("run_completed_at", "runcompletedat");
+    if (frontmatterCompletedAt) {
+      runCompletedAt = frontmatterCompletedAt;
+    }
     const runCompletedAtLine = lines.find((line) => /^run_completed_at:\s*/i.test(line.trim()));
     if (runCompletedAtLine) {
       runCompletedAt = runCompletedAtLine.replace(/^run_completed_at:\s*/i, "").trim();
+    }
+    const frontmatterRunNotes = readMetadata("run_notes", "runnotes");
+    if (frontmatterRunNotes) {
+      runNotes = frontmatterRunNotes;
     }
     const runNotesLine = lines.find((line) => /^run_notes:\s*/i.test(line.trim()));
     if (runNotesLine) {
@@ -1637,7 +1778,7 @@ class QaRunnerService {
       fileName,
       suiteName,
       feature,
-      date: dateFromName,
+      date: readMetadata("date") || dateFromName,
       runStatus,
       runTester,
       runCompletedAt,
@@ -2270,6 +2411,319 @@ class QaRunnerService {
     }));
   }
 
+  private getCaseWithSteps(caseId: string): (QaCase & { steps: QaCaseStep[] }) | null {
+    const caseRow = this.db.prepare("SELECT * FROM qa_cases WHERE id = ?").get(caseId) as
+      | Record<string, unknown>
+      | undefined;
+    if (!caseRow) {
+      return null;
+    }
+    const mappedCase = mapCaseRow(caseRow);
+    const stepRows = this.db
+      .prepare(
+        `SELECT id, case_id, text, expected_step_result, order_index
+         FROM qa_case_steps
+         WHERE case_id = ?
+         ORDER BY order_index ASC`,
+      )
+      .all(caseId) as Array<Record<string, unknown>>;
+    return {
+      ...mappedCase,
+      steps: stepRows.map(mapStepRow),
+    };
+  }
+
+  createSuiteAdmin(input: {
+    name: string;
+    description?: string;
+    status?: "active" | "inactive";
+    createdByUserId: string;
+  }): QaSuite {
+    const now = new Date().toISOString();
+    const suiteId = generateId();
+    const name = input.name.trim();
+    if (!name) {
+      throw new Error("qa_suite_name_required");
+    }
+    this.db
+      .prepare(
+        `INSERT INTO qa_suites (id, name, description, status, version, created_at, updated_at)
+         VALUES (?, ?, ?, ?, 1, ?, ?)`,
+      )
+      .run(
+        suiteId,
+        name,
+        (input.description ?? "").trim(),
+        input.status === "inactive" ? "inactive" : "active",
+        now,
+        now,
+      );
+    const suiteRow = this.db.prepare("SELECT * FROM qa_suites WHERE id = ?").get(suiteId) as
+      | Record<string, unknown>
+      | undefined;
+    if (!suiteRow) {
+      throw new Error("qa_suite_create_failed");
+    }
+    this.recordQaEvent({
+      runId: suiteId,
+      action: "qa.suite.created",
+      actorUserId: input.createdByUserId,
+      payload: { name },
+    });
+    return mapSuiteRow(suiteRow);
+  }
+
+  updateSuiteAdmin(input: {
+    suiteId: string;
+    name?: string;
+    description?: string;
+    status?: "active" | "inactive";
+    updatedByUserId: string;
+  }): QaSuite {
+    this.syncMarkdownSuitesToDatabase();
+    const suiteRow = this.db.prepare("SELECT * FROM qa_suites WHERE id = ?").get(input.suiteId) as
+      | Record<string, unknown>
+      | undefined;
+    if (!suiteRow) {
+      throw new Error("qa_suite_not_found");
+    }
+    if (this.resolveMarkdownSuiteSource(input.suiteId)) {
+      throw new Error("qa_suite_markdown_read_only");
+    }
+    const suite = mapSuiteRow(suiteRow);
+    const nextName = input.name !== undefined ? input.name.trim() : suite.name;
+    if (!nextName) {
+      throw new Error("qa_suite_name_required");
+    }
+    const nextDescription = input.description !== undefined ? input.description.trim() : suite.description;
+    const nextStatus = input.status !== undefined ? input.status : suite.status;
+    const now = new Date().toISOString();
+    this.db
+      .prepare(
+        `UPDATE qa_suites
+         SET name = ?, description = ?, status = ?, version = ?, updated_at = ?
+         WHERE id = ?`,
+      )
+      .run(nextName, nextDescription, nextStatus, suite.version + 1, now, input.suiteId);
+    const updatedRow = this.db.prepare("SELECT * FROM qa_suites WHERE id = ?").get(input.suiteId) as
+      | Record<string, unknown>
+      | undefined;
+    if (!updatedRow) {
+      throw new Error("qa_suite_not_found");
+    }
+    this.recordQaEvent({
+      runId: input.suiteId,
+      action: "qa.suite.updated",
+      actorUserId: input.updatedByUserId,
+      payload: { name: nextName, status: nextStatus },
+    });
+    return mapSuiteRow(updatedRow);
+  }
+
+  createCaseAdmin(input: {
+    suiteId: string;
+    title: string;
+    useCase: string;
+    expectedResult: string;
+    priority?: QaPriority;
+    tags?: string[];
+    playwrightMap?: Record<string, unknown>;
+    orderIndex?: number;
+    steps?: Array<{ text: string; expectedStepResult?: string }>;
+    createdByUserId: string;
+  }): QaCase & { steps: QaCaseStep[] } {
+    this.syncMarkdownSuitesToDatabase();
+    const suiteRow = this.db.prepare("SELECT * FROM qa_suites WHERE id = ?").get(input.suiteId) as
+      | Record<string, unknown>
+      | undefined;
+    if (!suiteRow) {
+      throw new Error("qa_suite_not_found");
+    }
+    if (this.resolveMarkdownSuiteSource(input.suiteId)) {
+      throw new Error("qa_suite_markdown_read_only");
+    }
+    const title = input.title.trim();
+    const useCase = input.useCase.trim();
+    const expectedResult = input.expectedResult.trim();
+    if (!title || !useCase || !expectedResult) {
+      throw new Error("qa_case_required_fields_missing");
+    }
+    const nextPriority = input.priority ?? "medium";
+    const tags = Array.from(new Set((input.tags ?? []).map((tag) => tag.trim()).filter(Boolean)));
+    const now = new Date().toISOString();
+    const caseId = generateId();
+    const maxOrderRow = this.db
+      .prepare("SELECT MAX(order_index) AS max_order FROM qa_cases WHERE suite_id = ?")
+      .get(input.suiteId) as { max_order?: unknown } | undefined;
+    const defaultOrder = Number(maxOrderRow?.max_order ?? -1) + 1;
+    const orderIndex =
+      input.orderIndex !== undefined && Number.isFinite(Number(input.orderIndex))
+        ? Math.max(0, Math.floor(Number(input.orderIndex)))
+        : defaultOrder;
+    this.db
+      .prepare(
+        `INSERT INTO qa_cases (
+          id, suite_id, title, use_case, expected_result, priority, tags_json, playwright_map_json, order_index, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(
+        caseId,
+        input.suiteId,
+        title,
+        useCase,
+        expectedResult,
+        nextPriority,
+        JSON.stringify(tags),
+        JSON.stringify(input.playwrightMap ?? {}),
+        orderIndex,
+        now,
+        now,
+      );
+    const normalizedSteps = (input.steps ?? [])
+      .map((step) => ({
+        text: step.text.trim(),
+        expectedStepResult: step.expectedStepResult?.trim() || null,
+      }))
+      .filter((step) => Boolean(step.text));
+    for (const [index, step] of normalizedSteps.entries()) {
+      this.db
+        .prepare(
+          `INSERT INTO qa_case_steps (id, case_id, text, expected_step_result, order_index)
+           VALUES (?, ?, ?, ?, ?)`,
+        )
+        .run(generateId(), caseId, step.text, step.expectedStepResult, index);
+    }
+    const created = this.getCaseWithSteps(caseId);
+    if (!created) {
+      throw new Error("qa_case_not_found");
+    }
+    this.recordQaEvent({
+      runId: input.suiteId,
+      action: "qa.case.created",
+      actorUserId: input.createdByUserId,
+      payload: { caseId: created.id, title: created.title },
+    });
+    return created;
+  }
+
+  updateCaseAdmin(input: {
+    caseId: string;
+    title?: string;
+    useCase?: string;
+    expectedResult?: string;
+    priority?: QaPriority;
+    tags?: string[];
+    orderIndex?: number;
+    steps?: Array<{ text: string; expectedStepResult?: string }>;
+    updatedByUserId: string;
+  }): QaCase & { steps: QaCaseStep[] } {
+    this.syncMarkdownSuitesToDatabase();
+    const caseRow = this.db.prepare("SELECT * FROM qa_cases WHERE id = ?").get(input.caseId) as
+      | Record<string, unknown>
+      | undefined;
+    if (!caseRow) {
+      throw new Error("qa_case_not_found");
+    }
+    const mappedCase = mapCaseRow(caseRow);
+    if (this.resolveMarkdownSuiteSource(mappedCase.suiteId)) {
+      throw new Error("qa_case_markdown_read_only");
+    }
+    const nextTitle = input.title !== undefined ? input.title.trim() : mappedCase.title;
+    const nextUseCase = input.useCase !== undefined ? input.useCase.trim() : mappedCase.useCase;
+    const nextExpectedResult =
+      input.expectedResult !== undefined ? input.expectedResult.trim() : mappedCase.expectedResult;
+    if (!nextTitle || !nextUseCase || !nextExpectedResult) {
+      throw new Error("qa_case_required_fields_missing");
+    }
+    const nextPriority = input.priority ?? mappedCase.priority;
+    const nextTags =
+      input.tags !== undefined
+        ? Array.from(new Set(input.tags.map((tag) => tag.trim()).filter(Boolean)))
+        : mappedCase.tags;
+    const nextOrderIndex =
+      input.orderIndex !== undefined && Number.isFinite(Number(input.orderIndex))
+        ? Math.max(0, Math.floor(Number(input.orderIndex)))
+        : mappedCase.orderIndex;
+    const now = new Date().toISOString();
+    this.db
+      .prepare(
+        `UPDATE qa_cases
+         SET title = ?, use_case = ?, expected_result = ?, priority = ?, tags_json = ?, order_index = ?, updated_at = ?
+         WHERE id = ?`,
+      )
+      .run(
+        nextTitle,
+        nextUseCase,
+        nextExpectedResult,
+        nextPriority,
+        JSON.stringify(nextTags),
+        nextOrderIndex,
+        now,
+        input.caseId,
+      );
+    if (input.steps !== undefined) {
+      this.db.prepare("DELETE FROM qa_case_steps WHERE case_id = ?").run(input.caseId);
+      const normalizedSteps = input.steps
+        .map((step) => ({
+          text: step.text.trim(),
+          expectedStepResult: step.expectedStepResult?.trim() || null,
+        }))
+        .filter((step) => Boolean(step.text));
+      for (const [index, step] of normalizedSteps.entries()) {
+        this.db
+          .prepare(
+            `INSERT INTO qa_case_steps (id, case_id, text, expected_step_result, order_index)
+             VALUES (?, ?, ?, ?, ?)`,
+          )
+          .run(generateId(), input.caseId, step.text, step.expectedStepResult, index);
+      }
+    }
+    const updated = this.getCaseWithSteps(input.caseId);
+    if (!updated) {
+      throw new Error("qa_case_not_found");
+    }
+    this.recordQaEvent({
+      runId: mappedCase.suiteId,
+      action: "qa.case.updated",
+      actorUserId: input.updatedByUserId,
+      payload: { caseId: updated.id, title: updated.title },
+    });
+    return updated;
+  }
+
+  updateCaseMappingAdmin(input: {
+    caseId: string;
+    playwrightMap: Record<string, unknown>;
+    updatedByUserId: string;
+  }): QaCase & { steps: QaCaseStep[] } {
+    this.syncMarkdownSuitesToDatabase();
+    const caseRow = this.db.prepare("SELECT * FROM qa_cases WHERE id = ?").get(input.caseId) as
+      | Record<string, unknown>
+      | undefined;
+    if (!caseRow) {
+      throw new Error("qa_case_not_found");
+    }
+    const mappedCase = mapCaseRow(caseRow);
+    if (this.resolveMarkdownSuiteSource(mappedCase.suiteId)) {
+      throw new Error("qa_case_markdown_read_only");
+    }
+    const now = new Date().toISOString();
+    this.db
+      .prepare("UPDATE qa_cases SET playwright_map_json = ?, updated_at = ? WHERE id = ?")
+      .run(JSON.stringify(input.playwrightMap), now, input.caseId);
+    const updated = this.getCaseWithSteps(input.caseId);
+    if (!updated) {
+      throw new Error("qa_case_not_found");
+    }
+    this.recordQaEvent({
+      runId: mappedCase.suiteId,
+      action: "qa.case.mapping.updated",
+      actorUserId: input.updatedByUserId,
+      payload: { caseId: updated.id },
+    });
+    return updated;
+  }
+
   createRun(input: { suiteId: string; mode: QaRunMode; executedByUserId: string }): QaRun {
     this.syncMarkdownSuitesToDatabase();
     const now = new Date().toISOString();
@@ -2569,6 +3023,9 @@ class QaRunnerService {
     evidence: { type: string; label: string; ref: string };
     updatedByUserId: string;
   }): QaCaseRunResult {
+    if (this.evidenceStorageMode === "metadata_only" && input.evidence.ref.trim().toLowerCase().startsWith("data:")) {
+      throw new Error("qa_evidence_binary_not_supported");
+    }
     const now = new Date().toISOString();
     const row = this.db
       .prepare("SELECT * FROM qa_case_run_results WHERE run_id = ? AND case_id = ?")
@@ -3187,6 +3644,19 @@ class QaRunnerService {
     return this.getGenerationJob(jobId);
   }
 
+  private getSuggestionModelMetadata(): QaSuggestionModelMetadata {
+    const provider = asString(process.env.QA_RUNNER_SUGGESTION_PROVIDER).trim() || "internal-heuristic";
+    const model = asString(process.env.QA_RUNNER_SUGGESTION_MODEL).trim() || "qa-review-ruleset-v1";
+    const rawMode = asString(process.env.QA_RUNNER_SUGGESTION_MODE).trim().toLowerCase();
+    const mode: QaSuggestionModelMetadata["mode"] =
+      rawMode === "llm" || rawMode === "hybrid" || rawMode === "heuristic" ? rawMode : "heuristic";
+    return {
+      provider,
+      model,
+      mode,
+    };
+  }
+
   private buildIntelligentReview(input: {
     review: QaTestQualityReview;
     tests: QaGeneratedTestArtifact[];
@@ -3315,6 +3785,7 @@ class QaRunnerService {
       generatedAt,
       score: input.review.score,
       summary,
+      metadata: this.getSuggestionModelMetadata(),
       suggestions,
     };
   }
@@ -4176,6 +4647,146 @@ class QaRunnerService {
     return mapAiExecutionJobRow(row);
   }
 
+  importPlaywrightExecution(input: {
+    runId: string;
+    executionJobId?: string;
+    importedByUserId: string;
+    status?: QaAiExecutionJob["status"];
+    playwrightCommand?: string;
+    reportRef?: string;
+    traceRef?: string;
+    videoRef?: string;
+    error?: string;
+    startedAt?: string;
+    completedAt?: string;
+  }): QaAiExecutionJob {
+    const run = this.getRun(input.runId);
+    const now = new Date().toISOString();
+    const status = input.status ?? "completed";
+    const command = this.normalizePlaywrightCommand(input.playwrightCommand?.trim() || buildE2eUiTestCommand(this.workspaceRoot));
+    const reportRef = input.reportRef?.trim() || null;
+    const traceRef = input.traceRef?.trim() || null;
+    const videoRef = input.videoRef?.trim() || null;
+    const errorMessage = input.error?.trim() || null;
+    const startedAt = input.startedAt?.trim() || now;
+    const completedAt =
+      input.completedAt?.trim() ||
+      (status === "completed" || status === "failed" || status === "cancelled" ? now : null);
+
+    const requestedExecutionId = input.executionJobId?.trim() || "";
+    const existing =
+      requestedExecutionId.length > 0
+        ? this.db
+            .prepare("SELECT * FROM qa_ai_execution_jobs WHERE id = ? AND run_id = ?")
+            .get(requestedExecutionId, run.id)
+        : undefined;
+    const executionJobId = requestedExecutionId || `ai_import_${generateId()}`;
+
+    if (existing) {
+      this.db
+        .prepare(
+          `UPDATE qa_ai_execution_jobs
+           SET status = ?, playwright_command = ?, report_ref = ?, trace_ref = ?, video_ref = ?, error = ?, started_at = ?, completed_at = ?, updated_at = ?
+           WHERE id = ? AND run_id = ?`,
+        )
+        .run(
+          status,
+          command,
+          reportRef,
+          traceRef,
+          videoRef,
+          errorMessage,
+          startedAt,
+          completedAt,
+          now,
+          executionJobId,
+          run.id,
+        );
+    } else {
+      this.db
+        .prepare(
+          `INSERT INTO qa_ai_execution_jobs (
+            id, run_id, status, playwright_command, report_ref, trace_ref, video_ref, error, started_at, completed_at, created_at, updated_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .run(
+          executionJobId,
+          run.id,
+          status,
+          command,
+          reportRef,
+          traceRef,
+          videoRef,
+          errorMessage,
+          startedAt,
+          completedAt,
+          now,
+          now,
+        );
+    }
+
+    this.db
+      .prepare("UPDATE qa_runs SET status = ?, updated_at = ? WHERE id = ?")
+      .run(status === "failed" ? "failed" : "in_progress", now, run.id);
+
+    this.recordQaEvent({
+      runId: run.id,
+      action: "qa.playwright.imported",
+      actorUserId: input.importedByUserId,
+      payload: {
+        executionJobId,
+        status,
+        reportRef,
+        traceRef,
+        videoRef,
+      },
+    });
+
+    return this.getAiExecutionJob({
+      runId: run.id,
+      executionJobId,
+    });
+  }
+
+  getPlaywrightArtifacts(input: {
+    runId: string;
+    executionJobId?: string;
+  }): {
+    runId: string;
+    executionJobId: string;
+    status: QaAiExecutionJob["status"];
+    playwrightCommand: string;
+    artifacts: {
+      reportRef: string;
+      traceRef: string;
+      videoRef: string;
+    };
+    error: string | null;
+    startedAt: string | null;
+    completedAt: string | null;
+    updatedAt: string;
+  } {
+    const job = this.getAiExecutionJob({
+      runId: input.runId,
+      executionJobId: input.executionJobId,
+    });
+    return {
+      runId: input.runId,
+      executionJobId: job.id,
+      status: job.status,
+      playwrightCommand: job.playwrightCommand,
+      artifacts: {
+        reportRef: job.reportRef ?? "",
+        traceRef: job.traceRef ?? "",
+        videoRef: job.videoRef ?? "",
+      },
+      error: job.error ?? null,
+      startedAt: job.startedAt,
+      completedAt: job.completedAt,
+      updatedAt: job.updatedAt,
+    };
+  }
+
   private async finalizeAiExecution(input: {
     runId: string;
     executionJobId: string;
@@ -4474,6 +5085,18 @@ interface QaAiExecutePayload {
   executionJobId?: string;
 }
 
+interface QaPlaywrightImportPayload {
+  executionJobId?: string;
+  status?: QaAiExecutionJob["status"];
+  playwrightCommand?: string;
+  reportRef?: string;
+  traceRef?: string;
+  videoRef?: string;
+  error?: string;
+  startedAt?: string;
+  completedAt?: string;
+}
+
 interface QaLoadExistingTestsPayload {
   source?: "playwright";
   testTypes?: QaTestType[];
@@ -4507,6 +5130,49 @@ interface QaAutomationRunPayload {
 interface QaSuiteLifecyclePayload {
   fileName?: string;
   reason?: string;
+}
+
+interface QaSuiteCreatePayload {
+  name: string;
+  description?: string;
+  status?: "active" | "inactive";
+}
+
+interface QaSuiteUpdatePayload {
+  name?: string;
+  description?: string;
+  status?: "active" | "inactive";
+}
+
+interface QaCaseStepInputPayload {
+  text: string;
+  expectedStepResult?: string;
+}
+
+interface QaCaseCreatePayload {
+  suiteId: string;
+  title: string;
+  useCase: string;
+  expectedResult: string;
+  priority?: QaPriority;
+  tags?: string[];
+  playwrightMap?: Record<string, unknown>;
+  orderIndex?: number;
+  steps?: QaCaseStepInputPayload[];
+}
+
+interface QaCaseUpdatePayloadAdmin {
+  title?: string;
+  useCase?: string;
+  expectedResult?: string;
+  priority?: QaPriority;
+  tags?: string[];
+  orderIndex?: number;
+  steps?: QaCaseStepInputPayload[];
+}
+
+interface QaCaseMappingPayload {
+  playwrightMap: Record<string, unknown>;
 }
 
 const isQaRunCreatePayload = (value: unknown): value is QaRunCreatePayload => {
@@ -4614,6 +5280,129 @@ const isQaSuiteLifecyclePayload = (value: unknown): value is QaSuiteLifecyclePay
   return true;
 };
 
+const isQaSuiteCreatePayload = (value: unknown): value is QaSuiteCreatePayload => {
+  const record = asRecord(value);
+  if (!record) {
+    return false;
+  }
+  const name = asString(record.name).trim();
+  if (!name) {
+    return false;
+  }
+  if (record.description !== undefined && typeof record.description !== "string") {
+    return false;
+  }
+  if (record.status !== undefined && record.status !== "active" && record.status !== "inactive") {
+    return false;
+  }
+  return true;
+};
+
+const isQaSuiteUpdatePayload = (value: unknown): value is QaSuiteUpdatePayload => {
+  const record = asRecord(value);
+  if (!record) {
+    return false;
+  }
+  if (record.name !== undefined && typeof record.name !== "string") {
+    return false;
+  }
+  if (record.description !== undefined && typeof record.description !== "string") {
+    return false;
+  }
+  if (record.status !== undefined && record.status !== "active" && record.status !== "inactive") {
+    return false;
+  }
+  return true;
+};
+
+const isQaCaseStepInputPayload = (value: unknown): value is QaCaseStepInputPayload => {
+  const record = asRecord(value);
+  if (!record) {
+    return false;
+  }
+  const text = asString(record.text).trim();
+  if (!text) {
+    return false;
+  }
+  if (record.expectedStepResult !== undefined && typeof record.expectedStepResult !== "string") {
+    return false;
+  }
+  return true;
+};
+
+const isQaCaseCreatePayloadAdmin = (value: unknown): value is QaCaseCreatePayload => {
+  const record = asRecord(value);
+  if (!record) {
+    return false;
+  }
+  const suiteId = asString(record.suiteId).trim();
+  const title = asString(record.title).trim();
+  const useCase = asString(record.useCase).trim();
+  const expectedResult = asString(record.expectedResult).trim();
+  if (!suiteId || !title || !useCase || !expectedResult) {
+    return false;
+  }
+  if (record.priority !== undefined && asPriority(record.priority) !== record.priority) {
+    return false;
+  }
+  if (record.tags !== undefined && !asArray(record.tags).every((item) => typeof item === "string")) {
+    return false;
+  }
+  if (record.playwrightMap !== undefined && !asRecord(record.playwrightMap)) {
+    return false;
+  }
+  if (record.orderIndex !== undefined) {
+    const parsed = Number(record.orderIndex);
+    if (!Number.isFinite(parsed) || parsed < 0) {
+      return false;
+    }
+  }
+  if (record.steps !== undefined && !asArray(record.steps).every((item) => isQaCaseStepInputPayload(item))) {
+    return false;
+  }
+  return true;
+};
+
+const isQaCaseUpdatePayloadAdmin = (value: unknown): value is QaCaseUpdatePayloadAdmin => {
+  const record = asRecord(value);
+  if (!record) {
+    return false;
+  }
+  if (record.title !== undefined && typeof record.title !== "string") {
+    return false;
+  }
+  if (record.useCase !== undefined && typeof record.useCase !== "string") {
+    return false;
+  }
+  if (record.expectedResult !== undefined && typeof record.expectedResult !== "string") {
+    return false;
+  }
+  if (record.priority !== undefined && asPriority(record.priority) !== record.priority) {
+    return false;
+  }
+  if (record.tags !== undefined && !asArray(record.tags).every((item) => typeof item === "string")) {
+    return false;
+  }
+  if (record.orderIndex !== undefined) {
+    const parsed = Number(record.orderIndex);
+    if (!Number.isFinite(parsed) || parsed < 0) {
+      return false;
+    }
+  }
+  if (record.steps !== undefined && !asArray(record.steps).every((item) => isQaCaseStepInputPayload(item))) {
+    return false;
+  }
+  return true;
+};
+
+const isQaCaseMappingPayload = (value: unknown): value is QaCaseMappingPayload => {
+  const record = asRecord(value);
+  if (!record) {
+    return false;
+  }
+  return Boolean(asRecord(record.playwrightMap));
+};
+
 const isQaGeneratePayload = (value: unknown): value is QaGeneratePayload => {
   const record = asRecord(value);
   if (!record) {
@@ -4694,6 +5483,51 @@ const isQaAiExecutePayload = (value: unknown): value is QaAiExecutePayload => {
     return false;
   }
   if (record.executionJobId !== undefined && typeof record.executionJobId !== "string") {
+    return false;
+  }
+  return true;
+};
+
+const isQaPlaywrightImportPayload = (value: unknown): value is QaPlaywrightImportPayload => {
+  if (value === undefined || value === null) {
+    return true;
+  }
+  const record = asRecord(value);
+  if (!record) {
+    return false;
+  }
+  if (record.executionJobId !== undefined && typeof record.executionJobId !== "string") {
+    return false;
+  }
+  if (
+    record.status !== undefined &&
+    record.status !== "queued" &&
+    record.status !== "running" &&
+    record.status !== "completed" &&
+    record.status !== "failed" &&
+    record.status !== "cancelled"
+  ) {
+    return false;
+  }
+  if (record.playwrightCommand !== undefined && typeof record.playwrightCommand !== "string") {
+    return false;
+  }
+  if (record.reportRef !== undefined && typeof record.reportRef !== "string") {
+    return false;
+  }
+  if (record.traceRef !== undefined && typeof record.traceRef !== "string") {
+    return false;
+  }
+  if (record.videoRef !== undefined && typeof record.videoRef !== "string") {
+    return false;
+  }
+  if (record.error !== undefined && typeof record.error !== "string") {
+    return false;
+  }
+  if (record.startedAt !== undefined && typeof record.startedAt !== "string") {
+    return false;
+  }
+  if (record.completedAt !== undefined && typeof record.completedAt !== "string") {
     return false;
   }
   return true;
@@ -4809,6 +5643,10 @@ const createQaRunnerRouter = (
     res.json({ data: service.listSuites() });
   });
 
+  router.get("/suites/files", context.guards.permission("qa:list"), (_req, res) => {
+    res.json({ data: service.listSuiteFiles() });
+  });
+
   router.get("/suites/validation", context.guards.permission("qa:list"), (_req, res) => {
     res.json({ data: service.getMarkdownValidationReport() });
   });
@@ -4821,6 +5659,78 @@ const createQaRunnerRouter = (
     res.json({ data: service.listArchivedSuites() });
   });
 
+  router.post(
+    "/suites",
+    context.guards.permission("qa:admin"),
+    context.validateBody(isQaSuiteCreatePayload, {
+      code: "qa_suite_create_payload_invalid",
+      message: "Invalid suite payload. name is required.",
+      allowUndefinedBody: false,
+    }),
+    (req, res) => {
+      try {
+        const payload = req.body as QaSuiteCreatePayload;
+        const created = service.createSuiteAdmin({
+          name: payload.name,
+          description: payload.description,
+          status: payload.status,
+          createdByUserId: getActorId(req),
+        });
+        res.status(201).json({ data: created });
+      } catch (error) {
+        const message = error instanceof Error ? error.message : "Failed to create QA suite";
+        if (message === "qa_suite_name_required") {
+          res.status(400).json({ error: "Suite name is required" });
+          return;
+        }
+        res.status(500).json({ error: "Failed to create QA suite" });
+      }
+    },
+  );
+
+  router.put(
+    "/suites/:suiteId",
+    context.guards.permission("qa:admin"),
+    context.validateBody(isQaSuiteUpdatePayload, {
+      code: "qa_suite_update_payload_invalid",
+      message: "Invalid suite update payload.",
+      allowUndefinedBody: false,
+    }),
+    (req, res) => {
+      const suiteId = String(req.params.suiteId ?? "").trim();
+      if (!suiteId) {
+        res.status(400).json({ error: "Suite id is required" });
+        return;
+      }
+      try {
+        const payload = req.body as QaSuiteUpdatePayload;
+        const updated = service.updateSuiteAdmin({
+          suiteId,
+          name: payload.name,
+          description: payload.description,
+          status: payload.status,
+          updatedByUserId: getActorId(req),
+        });
+        res.json({ data: updated });
+      } catch (error) {
+        const message = error instanceof Error ? error.message : "Failed to update QA suite";
+        if (message === "qa_suite_not_found") {
+          res.status(404).json({ error: "QA suite not found" });
+          return;
+        }
+        if (message === "qa_suite_markdown_read_only") {
+          res.status(409).json({ error: "Markdown-backed suites are read-only. Edit the source markdown file." });
+          return;
+        }
+        if (message === "qa_suite_name_required") {
+          res.status(400).json({ error: "Suite name is required" });
+          return;
+        }
+        res.status(500).json({ error: "Failed to update QA suite" });
+      }
+    },
+  );
+
   router.get("/suites/:suiteId/cases", context.guards.permission("qa:list"), (req, res) => {
     const suiteId = String(req.params.suiteId ?? "").trim();
     if (!suiteId) {
@@ -4829,6 +5739,136 @@ const createQaRunnerRouter = (
     }
     res.json({ data: service.listCasesForSuite(suiteId) });
   });
+
+  router.post(
+    "/cases",
+    context.guards.permission("qa:admin"),
+    context.validateBody(isQaCaseCreatePayloadAdmin, {
+      code: "qa_case_create_payload_invalid",
+      message: "Invalid case payload.",
+      allowUndefinedBody: false,
+    }),
+    (req, res) => {
+      try {
+        const payload = req.body as QaCaseCreatePayload;
+        const created = service.createCaseAdmin({
+          suiteId: payload.suiteId,
+          title: payload.title,
+          useCase: payload.useCase,
+          expectedResult: payload.expectedResult,
+          priority: payload.priority,
+          tags: payload.tags,
+          playwrightMap: payload.playwrightMap,
+          orderIndex: payload.orderIndex,
+          steps: (payload.steps ?? []).map((step) => ({
+            text: step.text,
+            expectedStepResult: step.expectedStepResult,
+          })),
+          createdByUserId: getActorId(req),
+        });
+        res.status(201).json({ data: created });
+      } catch (error) {
+        const message = error instanceof Error ? error.message : "Failed to create QA case";
+        if (message === "qa_suite_not_found") {
+          res.status(404).json({ error: "QA suite not found" });
+          return;
+        }
+        if (message === "qa_suite_markdown_read_only") {
+          res.status(409).json({ error: "Markdown-backed suites are read-only. Edit the source markdown file." });
+          return;
+        }
+        if (message === "qa_case_required_fields_missing") {
+          res.status(400).json({ error: "title, useCase and expectedResult are required" });
+          return;
+        }
+        res.status(500).json({ error: "Failed to create QA case" });
+      }
+    },
+  );
+
+  router.put(
+    "/cases/:caseId",
+    context.guards.permission("qa:admin"),
+    context.validateBody(isQaCaseUpdatePayloadAdmin, {
+      code: "qa_case_update_admin_payload_invalid",
+      message: "Invalid case update payload.",
+      allowUndefinedBody: false,
+    }),
+    (req, res) => {
+      const caseId = String(req.params.caseId ?? "").trim();
+      if (!caseId) {
+        res.status(400).json({ error: "Case id is required" });
+        return;
+      }
+      try {
+        const payload = req.body as QaCaseUpdatePayloadAdmin;
+        const updated = service.updateCaseAdmin({
+          caseId,
+          title: payload.title,
+          useCase: payload.useCase,
+          expectedResult: payload.expectedResult,
+          priority: payload.priority,
+          tags: payload.tags,
+          orderIndex: payload.orderIndex,
+          steps: payload.steps,
+          updatedByUserId: getActorId(req),
+        });
+        res.json({ data: updated });
+      } catch (error) {
+        const message = error instanceof Error ? error.message : "Failed to update QA case";
+        if (message === "qa_case_not_found") {
+          res.status(404).json({ error: "QA case not found" });
+          return;
+        }
+        if (message === "qa_case_markdown_read_only") {
+          res.status(409).json({ error: "Markdown-backed cases are read-only. Edit the source markdown file." });
+          return;
+        }
+        if (message === "qa_case_required_fields_missing") {
+          res.status(400).json({ error: "title, useCase and expectedResult are required" });
+          return;
+        }
+        res.status(500).json({ error: "Failed to update QA case" });
+      }
+    },
+  );
+
+  router.put(
+    "/cases/:caseId/mapping",
+    context.guards.permission("qa:admin"),
+    context.validateBody(isQaCaseMappingPayload, {
+      code: "qa_case_mapping_payload_invalid",
+      message: "Invalid case mapping payload. playwrightMap object is required.",
+      allowUndefinedBody: false,
+    }),
+    (req, res) => {
+      const caseId = String(req.params.caseId ?? "").trim();
+      if (!caseId) {
+        res.status(400).json({ error: "Case id is required" });
+        return;
+      }
+      try {
+        const payload = req.body as QaCaseMappingPayload;
+        const updated = service.updateCaseMappingAdmin({
+          caseId,
+          playwrightMap: payload.playwrightMap,
+          updatedByUserId: getActorId(req),
+        });
+        res.json({ data: updated });
+      } catch (error) {
+        const message = error instanceof Error ? error.message : "Failed to update QA case mapping";
+        if (message === "qa_case_not_found") {
+          res.status(404).json({ error: "QA case not found" });
+          return;
+        }
+        if (message === "qa_case_markdown_read_only") {
+          res.status(409).json({ error: "Markdown-backed cases are read-only. Edit the source markdown file." });
+          return;
+        }
+        res.status(500).json({ error: "Failed to update QA case mapping" });
+      }
+    },
+  );
 
   router.post("/suites/:suiteId/duplicate", context.guards.permission("qa:execute"), (req, res) => {
     const suiteId = String(req.params.suiteId ?? "").trim();
@@ -5221,6 +6261,13 @@ const createQaRunnerRouter = (
         const message = error instanceof Error ? error.message : "Failed to attach evidence";
         if (message === "qa_case_result_not_found") {
           res.status(404).json({ error: "QA case result not found" });
+          return;
+        }
+        if (message === "qa_evidence_binary_not_supported") {
+          res.status(409).json({
+            error:
+              "Binary evidence payloads are not supported in metadata-only mode. Attach a stable artifact reference URI instead.",
+          });
           return;
         }
         if (message === "qa_markdown_file_locked") {
@@ -5638,6 +6685,65 @@ const createQaRunnerRouter = (
   );
 
   router.post(
+    "/runs/:runId/playwright/import",
+    context.guards.permission("qa:run-ai"),
+    context.validateBody(isQaPlaywrightImportPayload, {
+      code: "qa_playwright_import_payload_invalid",
+      message: "Invalid Playwright import payload.",
+      allowUndefinedBody: true,
+    }),
+    (req, res) => {
+      try {
+        const payload = (req.body ?? {}) as QaPlaywrightImportPayload;
+        const result = service.importPlaywrightExecution({
+          runId: String(req.params.runId ?? "").trim(),
+          executionJobId: payload.executionJobId?.trim() || undefined,
+          status: payload.status,
+          playwrightCommand: payload.playwrightCommand,
+          reportRef: payload.reportRef,
+          traceRef: payload.traceRef,
+          videoRef: payload.videoRef,
+          error: payload.error,
+          startedAt: payload.startedAt,
+          completedAt: payload.completedAt,
+          importedByUserId: getActorId(req),
+        });
+        res.status(201).json({ data: result });
+      } catch (error) {
+        const message = error instanceof Error ? error.message : "Failed to import Playwright artifacts";
+        if (message === "qa_run_not_found") {
+          res.status(404).json({ error: "QA run not found" });
+          return;
+        }
+        res.status(500).json({ error: "Failed to import Playwright artifacts" });
+      }
+    },
+  );
+
+  router.get("/runs/:runId/playwright/artifacts", context.guards.permission("qa:run-ai"), (req, res) => {
+    try {
+      const runId = String(req.params.runId ?? "").trim();
+      const executionJobId = asString(req.query.executionJobId).trim() || undefined;
+      const result = service.getPlaywrightArtifacts({
+        runId,
+        executionJobId,
+      });
+      res.json({ data: result });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Failed to fetch Playwright artifacts";
+      if (message === "qa_run_not_found") {
+        res.status(404).json({ error: "QA run not found" });
+        return;
+      }
+      if (message === "qa_ai_execution_job_not_found") {
+        res.status(404).json({ error: "QA AI execution job not found" });
+        return;
+      }
+      res.status(500).json({ error: "Failed to fetch Playwright artifacts" });
+    }
+  });
+
+  router.post(
     "/runs/:runId/ai/prepare",
     context.guards.permission("qa:run-ai"),
     context.validateBody(isQaAiPreparePayload, {
@@ -5795,6 +6901,10 @@ const asPomRuleMode = (value: string | undefined): QaPomRuleMode => {
   return "warn";
 };
 
+const asEvidenceStorageMode = (_value: string | undefined): QaEvidenceStorageMode => "metadata_only";
+const asExecutionIsolationMode = (_value: string | undefined): QaExecutionIsolationMode => "local_worker";
+const asQaDataScopeMode = (_value: string | undefined): QaDataScopeMode => "global";
+
 const buildE2eUiTestCommand = (workspaceRoot: string, grepPattern?: string): string => {
   const e2eUiRoot = path.join(workspaceRoot, "e2e/ui");
   const escapedRoot = JSON.stringify(e2eUiRoot);
@@ -5829,6 +6939,9 @@ export const qaRunnerApiPlugin: ApiPluginDefinition = {
       process.env.QA_RUNNER_POM_DIRECT_LOCATOR_THRESHOLD,
       8,
     );
+    const qaRunnerEvidenceStorageMode = asEvidenceStorageMode(process.env.QA_RUNNER_EVIDENCE_STORAGE_MODE);
+    const qaRunnerExecutionIsolationMode = asExecutionIsolationMode(process.env.QA_RUNNER_EXECUTION_ISOLATION_MODE);
+    const qaRunnerDataScopeMode = asQaDataScopeMode(process.env.QA_RUNNER_DATA_SCOPE_MODE);
     const qaRunnerManualReportWebhookEnabled = asBoolean(
       process.env.QA_RUNNER_MANUAL_REPORT_WEBHOOK_ENABLED,
       false,
@@ -5867,6 +6980,9 @@ export const qaRunnerApiPlugin: ApiPluginDefinition = {
       scheduledAlertOnlyActorId: qaRunnerScheduleAlertOnlyActorId,
       manualReportWebhookEnabled: qaRunnerManualReportWebhookEnabled,
       manualReportWebhookEventName: qaRunnerManualReportWebhookEventName,
+      evidenceStorageMode: qaRunnerEvidenceStorageMode,
+      executionIsolationMode: qaRunnerExecutionIsolationMode,
+      qaDataScopeMode: qaRunnerDataScopeMode,
     });
     if (qaRunnerAiEnabled && qaRunnerScheduleAlertOnlyEnabled) {
       const timer = setInterval(() => {

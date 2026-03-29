@@ -42,6 +42,7 @@ Result is exposed by:
   - QA AI mode toggles: `QA_RUNNER_AI_ENABLED=true`, `QA_RUNNER_PLAYWRIGHT_UI_ENABLED=true`.
   - When `QA_RUNNER_PLAYWRIGHT_UI_ENABLED=false`, AI Playwright bridge endpoints are disabled (`/runs/:runId/ai/prepare`, `/runs/:runId/ai/execute`, and execution status route).
   - QA AI execute runner mode: `QA_RUNNER_PLAYWRIGHT_EXECUTION_MODE=stub|shell`, timeout `QA_RUNNER_PLAYWRIGHT_TIMEOUT_MS=120000`, optional monorepo command root `QA_RUNNER_WORKSPACE_ROOT=/abs/path/to/repo`.
+  - Intelligent review metadata labels (persisted with generated suggestions): `QA_RUNNER_SUGGESTION_PROVIDER`, `QA_RUNNER_SUGGESTION_MODEL`, `QA_RUNNER_SUGGESTION_MODE=heuristic|llm|hybrid`.
   - Optional unattended alert-only automation scheduler:
     - `QA_RUNNER_SCHEDULE_ALERT_ONLY_ENABLED=true|false` (default `false`)
     - `QA_RUNNER_SCHEDULE_ALERT_ONLY_INTERVAL_MS=3600000` (minimum 60000)
@@ -51,6 +52,9 @@ Result is exposed by:
     - `QA_RUNNER_MANUAL_REPORT_WEBHOOK_ENABLED=true|false` (default `false`)
     - `QA_RUNNER_MANUAL_REPORT_WEBHOOK_EVENT=qa.manual.report.ready`
     - When enabled, QA runner emits webhook event payload with full manual run report data via the webhooks plugin.
+  - QA evidence storage strategy: `QA_RUNNER_EVIDENCE_STORAGE_MODE=metadata_only` (raw binary/data URI evidence uploads are intentionally rejected; store reference URIs only).
+  - QA execution isolation strategy: `QA_RUNNER_EXECUTION_ISOLATION_MODE=local_worker` (QA commands run in the same application host process context).
+  - QA data scope strategy: `QA_RUNNER_DATA_SCOPE_MODE=global` (QA runs/suites are global, not profile-partitioned).
   - QA manual suites source: set `QA_RUNNER_CASES_DIR` (default `docs/qa-cases`). QA runner auto-loads all markdown files matching `YYYY-MM-DD__feature-name.md` (excluding `archive/`), and creates suites/cases from those files.
   - Manual Testing UI supports suite duplication: `Duplicate Suite (Today)` creates a new suite dated with the duplication day and resets checklist completion fields.
   - Manual Testing UI supports lifecycle actions for markdown suites: `Archive Suite` moves source files to `docs/qa-cases/archive/`; `Delete Suite Permanently` removes source files. Active runs block archive/delete.
