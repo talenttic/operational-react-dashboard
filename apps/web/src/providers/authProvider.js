@@ -55,7 +55,7 @@ export const buildAuthProvider = (onLog) => {
             await apiFetch(`${API_URL}/auth/logout`, {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ allSessions: true }),
+                body: JSON.stringify({ allSessions: false }),
             }).catch(() => {
                 // Best-effort logout.
             });

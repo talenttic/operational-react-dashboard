@@ -104,6 +104,109 @@ Default sample users created by `npm run seed` (unless disabled):
 - operator: `operator@enterprise.local` / `operator123!` (RBAC role `user`)
 - viewer: `viewer@enterprise.local` / `viewer123!` (RBAC role `viewer`)
 
+## QA Suite Setup
+
+This repo includes a public, versioned QA skill and manual QA markdown workflow.
+
+### 1. Setup the repo
+
+```bash
+npm run bootstrap
+npm run dev:all
+```
+
+For QA pages, ensure these are set in `.env`:
+
+```bash
+VITE_ENABLE_MANUAL_TEST_DOCS=true
+VITE_QA_RUNNER_AI_ENABLED=true
+QA_RUNNER_ENABLED=true
+QA_RUNNER_CASES_DIR=docs/qa-cases
+```
+
+Playwright local execution policy (default):
+- Reuse your already running app/API servers.
+- Do not auto-start dedicated Playwright web servers unless explicitly enabled.
+
+Optional overrides:
+
+```bash
+# Enable Playwright-managed servers (off by default)
+PW_MANAGED_WEBSERVERS=true
+
+# When managed servers are enabled, reuse existing instances if present (default true)
+PW_REUSE_EXISTING_SERVER=true
+
+# Optional target URLs/ports for E2E runs
+BASE_URL=http://localhost:4173
+E2E_API_URL=http://localhost:4301
+E2E_WEB_PORT=4173
+E2E_API_PORT=4301
+```
+
+### 2. Setup skills
+
+Canonical skill source in repo:
+
+- `tools/skills/qa-implementation/`
+
+Install into your Codex skills directory:
+
+```bash
+npm run setup:qa-skill
+```
+
+This copies the skill to `$CODEX_HOME/skills/qa-implementation` (or `~/.codex/skills/qa-implementation`).
+
+### 3. Use the skill
+
+Prompt pattern:
+
+```text
+Use qa-implementation workflow for this feature: <feature-name>, routes: <routes>, acceptance criteria: <criteria>, risk types: <types>.
+```
+
+Expected outputs:
+
+1. Manual suite markdown in `docs/qa-cases/YYYY-MM-DD__feature-slug.md`
+2. Playwright POM/spec scaffolds when automation is requested
+3. Required `data-testid` hooks for changed UI controls
+
+### 4. Manual markdown file format (`.md`)
+
+Create files under `docs/qa-cases/` with naming:
+
+```text
+YYYY-MM-DD__feature-slug.md
+```
+
+Minimal template:
+
+```md
+# <Suite Name>
+feature: <feature-slug>
+date: YYYY-MM-DD
+run_status:
+run_tester:
+run_completed_at:
+run_notes:
+
+## [<case-key>] <Case Title>
+- Priority: medium
+- Status: not_started
+- Tester:
+- CompletedAt:
+- Use Case: <who does what>
+- Expected: <observable expected outcome>
+- Notes:
+- FailureReason:
+### Steps
+- [ ] Functional flow: execute the primary user path end-to-end
+- [ ] Console check: verify no browser console errors during flow
+- [ ] Network/API check: verify no failed API calls for required endpoints
+- [ ] Expected result verification: assert final UI/backend state matches expected
+```
+
 ## Config Files
 
 Use `.env` in repo root (or exported env vars). Key variables:

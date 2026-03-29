@@ -36,6 +36,49 @@ Result is exposed by:
   - Frontend (Vite): `http://localhost:4173`
   - API (Express): `http://localhost:3001`
   - `apps/web` now uses `--strictPort`, so if `4173` is already occupied `npm run dev:all` will fail fast instead of moving to another port.
+  - Optional in-app QA docs page: set `VITE_ENABLE_MANUAL_TEST_DOCS=true` to show `Manual Testing` under Documentation.
+  - Optional QA AI mode UI: set `VITE_QA_RUNNER_AI_ENABLED=true` to show the AI Mode panel in QA Runner.
+  - Backend QA runner API plugin toggle: `QA_RUNNER_ENABLED=true`.
+  - QA AI mode toggles: `QA_RUNNER_AI_ENABLED=true`, `QA_RUNNER_PLAYWRIGHT_UI_ENABLED=true`.
+  - When `QA_RUNNER_PLAYWRIGHT_UI_ENABLED=false`, AI Playwright bridge endpoints are disabled (`/runs/:runId/ai/prepare`, `/runs/:runId/ai/execute`, and execution status route).
+  - QA AI execute runner mode: `QA_RUNNER_PLAYWRIGHT_EXECUTION_MODE=stub|shell`, timeout `QA_RUNNER_PLAYWRIGHT_TIMEOUT_MS=120000`, optional monorepo command root `QA_RUNNER_WORKSPACE_ROOT=/abs/path/to/repo`.
+  - Optional unattended alert-only automation scheduler:
+    - `QA_RUNNER_SCHEDULE_ALERT_ONLY_ENABLED=true|false` (default `false`)
+    - `QA_RUNNER_SCHEDULE_ALERT_ONLY_INTERVAL_MS=3600000` (minimum 60000)
+    - `QA_RUNNER_SCHEDULE_ALERT_ONLY_MAX_ITERATIONS=15`
+    - `QA_RUNNER_SCHEDULE_ALERT_ONLY_ACTOR_ID=qa-scheduler`
+  - Optional manual QA report webhook on run finalize:
+    - `QA_RUNNER_MANUAL_REPORT_WEBHOOK_ENABLED=true|false` (default `false`)
+    - `QA_RUNNER_MANUAL_REPORT_WEBHOOK_EVENT=qa.manual.report.ready`
+    - When enabled, QA runner emits webhook event payload with full manual run report data via the webhooks plugin.
+  - QA manual suites source: set `QA_RUNNER_CASES_DIR` (default `docs/qa-cases`). QA runner auto-loads all markdown files matching `YYYY-MM-DD__feature-name.md` (excluding `archive/`), and creates suites/cases from those files.
+  - Manual Testing UI supports suite duplication: `Duplicate Suite (Today)` creates a new suite dated with the duplication day and resets checklist completion fields.
+  - Manual Testing UI supports lifecycle actions for markdown suites: `Archive Suite` moves source files to `docs/qa-cases/archive/`; `Delete Suite Permanently` removes source files. Active runs block archive/delete.
+  - Archived markdown suites can be restored from the Manual Testing `Archived suites` panel.
+  - Manual Testing shows a markdown validation report (errors/warnings with file and line) sourced from `GET /plugin/qa/suites/validation`.
+  - Markdown write operations use file-level lock files (`.qa.lock`) and return HTTP `409` if a suite file is currently busy.
+  - Public QA skill source is versioned in `tools/skills/qa-implementation/`; install locally with `npm run setup:qa-skill`.
+  - Minimal markdown suite template:
+    - `# <suite title>`
+    - `feature: <feature-slug>`
+    - `date: YYYY-MM-DD`
+    - `## [<case-key>] <case title>`
+    - `- Priority: low|medium|high|critical`
+    - `- Status: not_started|in_progress|passed|failed|blocked`
+    - `- Tester:`
+    - `- CompletedAt:`
+    - `- Use Case: ...`
+    - `- Expected: ...`
+    - `- Notes:`
+    - `- FailureReason:`
+    - `### Steps`
+    - `- [ ] Step text`
+  - Manual case validation enforces required instruction blocks in steps:
+    - functional flow action (`navigate/open/click/submit/fill`)
+    - browser console check
+    - network/API check
+    - explicit expected-result verification (`verify/assert/expect`)
+  - Playwright run credentials: set `E2E_EMAIL` and `E2E_PASSWORD` to a dedicated test account so e2e logout/session actions do not impact your main interactive admin session.
 - API performs fail-fast startup validation for core env/runtime values (URLs, profile wiring, TTL/rate-limit/audit numeric bounds, port range).
 - Invalid startup config prevents boot and reports all validation errors in one message.
 - API runs startup secret validation policy (`SECRET_VALIDATION_MODE=off|warn|strict`) for direct auth password, OIDC client secret posture, and supabase service key presence.

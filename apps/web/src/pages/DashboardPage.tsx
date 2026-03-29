@@ -405,6 +405,7 @@ export const DashboardPage = ({ activePlugins }: DashboardPageProps) => {
               <Link
                 key={`${item.label}:${item.path}`}
                 to={item.path}
+                data-testid={`dashboard-quick-action-${item.label.toLowerCase().replace(/\s+/g, "-")}`}
                 className="inline-flex rounded-xl bg-brand-500 px-3 py-1.5 text-xs font-semibold text-white"
               >
                 {item.label}

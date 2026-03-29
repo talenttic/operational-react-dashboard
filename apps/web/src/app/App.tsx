@@ -24,6 +24,8 @@ import { RbacPage } from "../pages/RbacPage";
 import { RbacAuditPage } from "../pages/RbacAuditPage";
 import { AuthDiagnosticsPage } from "../pages/AuthDiagnosticsPage";
 import { StakeholderDocsPage } from "../pages/StakeholderDocsPage";
+import { ManualOnlyTestingPage } from "../pages/ManualTestingPage";
+import { AiTestingPage } from "../pages/AiTestingPage";
 import { ThemeToggle } from "../theme/ThemeToggle";
 
 const DashboardIcon = () => (
@@ -256,6 +258,20 @@ const sidebarLinkClass = ({
 const corePluginPaths = new Set(["/", "/workflows", "/logs"]);
 const SIDEBAR_COLLAPSED_KEY = "admin_sidebar_collapsed";
 const SIDEBAR_SECTION_STATE_KEY = "admin_sidebar_section_state";
+const runtimeEnv = (import.meta as ImportMeta & { env?: Record<string, string | undefined> }).env;
+
+const envFlagEnabled = (value: string | undefined): boolean => {
+  if (!value) {
+    return false;
+  }
+  const normalized = value.trim().toLowerCase();
+  return normalized === "1" || normalized === "true" || normalized === "yes" || normalized === "on";
+};
+
+const manualTestingDocsEnabled = envFlagEnabled(runtimeEnv?.VITE_ENABLE_MANUAL_TEST_DOCS);
+const aiTestingDocsEnabled =
+  manualTestingDocsEnabled && envFlagEnabled(runtimeEnv?.VITE_QA_RUNNER_AI_ENABLED);
+
 type ModuleNavItem = { label: string; to: string; icon: ReactNode };
 type PluginNavSection = { title: string; items: ModuleNavItem[] };
 
@@ -433,6 +449,8 @@ const AppShell = ({
       "/admin/rbac/audit": branding.navLabels.rbacAudit,
       "/admin/auth-diagnostics": branding.navLabels.authDiagnostics,
       "/stakeholder-docs": "Stakeholder Docs",
+      "/manual-testing": "Manual Testing",
+      "/ai-testing": "AI Testing",
       "/settings/rbac": branding.navLabels.rbac,
       "/settings/rbac/users": "RBAC User Assignments",
       "/settings/rbac/files": "RBAC File Access",
@@ -634,6 +652,30 @@ const AppShell = ({
                   <BookIcon />
                   {!sidebarCollapsed ? <span>Stakeholder Docs</span> : null}
                 </NavLink>
+                {manualTestingDocsEnabled ? (
+                  <NavLink
+                    to="/manual-testing"
+                    className={(state) => sidebarLinkClass({ isActive: state.isActive, isCollapsed: sidebarCollapsed })}
+                    style={({ isActive }) => (isActive ? { backgroundColor: "var(--brand-primary)" } : undefined)}
+                    onClick={() => setSidebarOpen(false)}
+                    title="Manual Testing"
+                  >
+                    <BookIcon />
+                    {!sidebarCollapsed ? <span>Manual Testing</span> : null}
+                  </NavLink>
+                ) : null}
+                {aiTestingDocsEnabled ? (
+                  <NavLink
+                    to="/ai-testing"
+                    className={(state) => sidebarLinkClass({ isActive: state.isActive, isCollapsed: sidebarCollapsed })}
+                    style={({ isActive }) => (isActive ? { backgroundColor: "var(--brand-primary)" } : undefined)}
+                    onClick={() => setSidebarOpen(false)}
+                    title="AI Testing"
+                  >
+                    <SparkIcon />
+                    {!sidebarCollapsed ? <span>AI Testing</span> : null}
+                  </NavLink>
+                ) : null}
               </nav>
             </div>
           </div>
@@ -970,6 +1012,30 @@ export const App = () => {
             </RequireAuth>
           }
         />
+        {manualTestingDocsEnabled ? (
+          <Route
+            path="/manual-testing"
+            element={
+              <RequireAuth>
+                <AppShell activePlugins={activePlugins} branding={branding}>
+                  <ManualOnlyTestingPage />
+                </AppShell>
+              </RequireAuth>
+            }
+          />
+        ) : null}
+        {aiTestingDocsEnabled ? (
+          <Route
+            path="/ai-testing"
+            element={
+              <RequireAuth>
+                <AppShell activePlugins={activePlugins} branding={branding}>
+                  <AiTestingPage />
+                </AppShell>
+              </RequireAuth>
+            }
+          />
+        ) : null}
         <Route
           path="/admin/auth-diagnostics"
           element={

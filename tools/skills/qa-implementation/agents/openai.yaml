@@ -1,0 +1,4 @@
+interface:
+  display_name: "QA Implementation"
+  short_description: "Generate manual + Playwright QA artifacts for each feature"
+  default_prompt: "Use qa-implementation workflow for this feature"

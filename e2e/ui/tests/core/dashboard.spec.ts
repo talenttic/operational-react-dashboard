@@ -107,35 +107,29 @@ test.describe('Dashboard', () => {
 
   test('should navigate to settings via quick action', async ({ page }) => {
     await dashboardPage.waitForLoad();
-    
-    // Click Settings link if visible
-    const settingsLink = page.locator('a:has-text("Settings")');
-    if (await settingsLink.isVisible()) {
-      await settingsLink.click();
-      await expect(page).toHaveURL('/settings');
-    }
+
+    const settingsLink = page.getByTestId('dashboard-quick-action-settings');
+    await expect(settingsLink).toBeVisible();
+    await settingsLink.click();
+    await expect(page).toHaveURL('/settings');
   });
 
   test('should navigate to admin via quick action', async ({ page }) => {
     await dashboardPage.waitForLoad();
-    
-    // Click Admin link if visible
-    const adminLink = page.locator('a:has-text("Admin")');
-    if (await adminLink.isVisible()) {
-      await adminLink.click();
-      await expect(page).toHaveURL('/admin');
-    }
+
+    const adminLink = page.getByTestId('dashboard-quick-action-admin');
+    await expect(adminLink).toBeVisible();
+    await adminLink.click();
+    await expect(page).toHaveURL('/admin');
   });
 
   test('should navigate to RBAC via quick action', async ({ page }) => {
     await dashboardPage.waitForLoad();
-    
-    // Click RBAC link if visible
-    const rbacLink = page.locator('a:has-text("RBAC")');
-    if (await rbacLink.isVisible()) {
-      await rbacLink.click();
-      await expect(page).toHaveURL('/admin/rbac');
-    }
+
+    const rbacLink = page.getByTestId('dashboard-quick-action-rbac');
+    await expect(rbacLink).toBeVisible();
+    await rbacLink.click();
+    await expect(page).toHaveURL('/admin/rbac');
   });
 
   test('should display operational modules in Operations view', async () => {
