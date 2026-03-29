@@ -711,124 +711,202 @@ Goal: provide implementation-ready plugin blueprints for enterprise-grade extens
 
 ---
 
-## 15) RAG Knowledge Plugin (Planned)
+## 15) RAG Knowledge Plugin (Execution Plan)
 
-### Scope
-- [ ] Provide retrieval + indexing capabilities through a provider-agnostic plugin contract.
-- [ ] Support document and asset ingestion from multiple external sources (not tied to a single PM/DAM vendor).
-- [ ] Provide full UI inspection of indexed/embedded records (including parsed content preview and metadata).
-- [ ] Treat embedding/index operations as async jobs through queue/cron controls.
-- [ ] Emit operational events for indexing/query failures and notification integration.
+### 15.0 QA-Implementation Baseline (Do First)
+- [x] Create manual QA suite: `docs/qa-cases/2026-03-29__rag-knowledge-plugin.md`.
+- [x] Add suite metadata and case format per qa-implementation skill (`Use Case`, `Expected`, `Priority`, `Status`, checklist steps).
+- [x] Include console and network verification steps in every manual case.
+- [x] Create Playwright POM scaffold: `e2e/ui/pages/rag/RagPage.ts`.
+- [x] Create Playwright spec scaffold: `e2e/ui/tests/plugins/rag.spec.ts`.
+- [x] Standardize `data-testid` naming for RAG UI: `rag-<area>-<element>`.
+- [x] Add initial smoke scenario in Playwright (`open page`, `tabs visible`, `health card visible`).
 
-### Backend
-- [ ] Mount path: `/plugin/rag`.
-- [ ] Core endpoints:
-  - [ ] `POST /plugin/rag/query` (semantic retrieval + answer composition; include trace metadata).
-  - [ ] `POST /plugin/rag/index` (enqueue indexing/embedding job for documents/assets).
-  - [ ] `GET /plugin/rag/jobs/:id` (job status, retries, error context).
-  - [ ] `GET /plugin/rag/collections` (knowledge collections/inventories).
-  - [ ] `GET /plugin/rag/records` (filterable inspection list).
-  - [ ] `GET /plugin/rag/records/:id` (record detail: extracted text/content blocks + metadata).
-  - [ ] `GET /plugin/rag/chunks` (chunk-level search/index inspection).
-  - [ ] `GET /plugin/rag/chunks/:id` (embedding/vector metadata and source linkage).
-  - [ ] `GET /plugin/rag/health` (provider readiness, vector DB connectivity, queue health summary).
-- [ ] DB tables (suggested):
-  - [ ] `rag_collections` (collection metadata and ownership).
-  - [ ] `rag_records` (source file/item registry + parser/ingest status).
-  - [ ] `rag_chunks` (chunk text/content + offsets/page refs + embedding model info).
-  - [ ] `rag_embeddings` (vector metadata + provider reference/id; local or external store pointer).
-  - [ ] `rag_index_jobs` (job lifecycle, attempts, error detail, timestamps).
-  - [ ] `rag_query_logs` (query/request metadata, retrieved refs, latency/cost, decision trace).
-- [ ] Provider abstraction:
-  - [ ] `embed(content, metadata)`
-  - [ ] `upsert(chunks)`
-  - [ ] `search(query, topK, filters)`
-  - [ ] `delete(recordId|collectionId)`
-  - [ ] `health()` (provider/model/index availability checks)
-- [ ] Indexing failure handling:
-  - [ ] Persist parser errors, embed errors, and storage errors with machine-readable codes.
-  - [ ] Push failure events to Notification plugin rule pipeline (`eventType`: `rag.embedding.failed`, `rag.index.failed`).
+### 15.1 Foundation: Plugin + Schema + Permissions
+- [x] Mount backend path `/plugin/rag` and frontend route `/plugins/rag`.
+- [x] Add tables:
+  - [x] `rag_collections`
+  - [x] `rag_records`
+  - [x] `rag_chunks`
+  - [x] `rag_embeddings`
+  - [x] `rag_index_jobs`
+  - [x] `rag_query_logs`
+- [x] Seed RBAC permissions:
+  - [x] `rag:list`
+  - [x] `rag:query`
+  - [x] `rag:index`
+  - [x] `rag:update`
+- [x] Implement `GET /plugin/rag/health` baseline.
 
-### Multimodal Assets (Images/InDesign)
-- [ ] Accept binary assets with parser strategy by mime/file type.
-- [ ] Store canonical metadata (source system, hash, size, tenant/env scope, version, ingest timestamp).
-- [ ] For images:
-  - [ ] Store OCR/caption/extracted text artifacts as inspectable content blocks.
-  - [ ] Keep relation to source asset and derived chunk records.
-- [ ] For InDesign/package assets:
-  - [ ] Store extracted text frames/metadata artifacts and parse diagnostics.
-  - [ ] Track unsupported components explicitly (so failures are visible, not silent).
-- [ ] UI must show both:
-  - [ ] Raw source metadata (file/type/version/provenance).
-  - [ ] Extracted/indexed content preview used for retrieval.
+### 15.1 Tests
+- [x] API authz allow/deny tests for `GET /plugin/rag/health`.
+- [x] Migration tests for all RAG tables.
+- [x] Playwright smoke test validates route load + unauthorized behavior (`403` UX).
 
-### Permissions
-- [ ] `rag:list` (inspect collections/records/chunks/jobs).
-- [ ] `rag:query` (run retrieval/query calls).
-- [ ] `rag:index` (submit ingestion/index jobs).
-- [ ] `rag:update` (reindex/delete/repair operations).
+### 15.2 Provider Abstraction
+- [x] Implement provider adapter contract:
+  - [x] `embed(content, metadata)`
+  - [x] `upsert(chunks)`
+  - [x] `search(query, topK, filters)`
+  - [x] `delete(recordId|collectionId)`
+  - [x] `health()`
+- [x] Add settings-driven provider selection (vendor-neutral).
+- [x] Add adapter error normalization (machine-readable error codes).
 
-### Frontend
-- [ ] Route: `/plugins/rag`.
-- [ ] Tabs:
-  - [ ] `Collections`
-  - [ ] `Records`
-  - [ ] `Chunks`
-  - [ ] `Jobs`
-  - [ ] `Query Playground`
-- [ ] Inspection UX requirements:
-  - [ ] Collection summary (counts, freshness, last index run).
-  - [ ] Record list with status badges (`indexed`, `partial`, `failed`, `pending`).
-  - [ ] Record detail panel with extracted content preview and provenance metadata.
-  - [ ] Chunk inspector with similarity/debug context (score, source refs, chunk boundaries).
-  - [ ] Job detail with retry history and failure diagnostics.
-- [ ] Notification UX:
-  - [ ] RAG failure events visible in Notification Center deliveries.
-  - [ ] Quick filters for `rag.embedding.failed` / `rag.index.failed`.
-- [ ] RAG Health UI:
-  - [ ] provider readiness status (embedding model, retrieval model, vector DB).
-  - [ ] index freshness, failed-job count, queue backlog, last successful index timestamp.
-  - [ ] actionable remediation hints when health is degraded.
+### 15.2 Tests
+- [x] Contract tests for all provider methods with deterministic fixtures.
+- [x] Negative tests for provider health and embed failures.
+- [x] Playwright Settings test for provider config validation errors.
 
-### Plugin UX Sections
-- [ ] Add section routes: `/plugins/rag`, `/plugins/rag/settings`, `/plugins/rag/info`.
-- [ ] Add icon menu buttons for `Overview`, `Settings`, `App Info`.
-- [ ] Add plain-language setting cards with icons.
-- [ ] Add app info panel with integrations + example usage.
+### 15.3 Indexing Jobs + Queue Integration
+- [x] Implement endpoints:
+  - [x] `POST /plugin/rag/index`
+  - [x] `GET /plugin/rag/jobs/:id`
+- [x] Run indexing through Queue Ops (retry + dead-letter support).
+- [x] Persist parser/embed/storage failure detail with structured codes.
+- [x] Emit Notification events:
+  - [x] `rag.embedding.failed`
+  - [x] `rag.index.failed`
 
-### Runtime/Execution Controls
-- [ ] Use Queue Ops for indexing and reindex tasks (retry + dead-letter support).
-- [ ] Optional scheduled sync/reindex through Cronjobs plugin.
-- [ ] Policy + Approval hooks for sensitive collections/actions.
-- [ ] Correlate query/index runs with global trace/correlation IDs.
-- [ ] Runtime configuration in Settings:
-  - [ ] select vector DB provider (e.g., pgvector, Pinecone, Weaviate, Qdrant, etc.).
-  - [ ] select embedding model and retrieval/generation model per environment/profile.
-  - [ ] configure default top-k, chunk size/overlap, and timeout/retry policy.
-  - [ ] validate and show config health before save.
+### 15.3 Tests
+- [x] API tests for job create/status and idempotent submit behavior.
+- [x] Retry/dead-letter tests with forced provider/parser failures.
+- [x] Notification integration tests assert event emission on failed jobs.
+- [x] Playwright Jobs tab test for pending/failed/succeeded rendering.
 
-### Storage/Connector Contract (Integration Hub)
-- [ ] RAG must consume normalized connector contract, not vendor-specific logic in core plugin.
-- [ ] Required connector capabilities:
-  - [ ] list assets (with pagination/filtering and updated-since sync).
-  - [ ] fetch asset metadata and stable version/hash.
-  - [ ] fetch content stream or derivation suitable for parsing/indexing.
-  - [ ] emit sync events for create/update/delete.
-- [ ] Planned connectors to support roadmap:
-  - [ ] DAM connector (e.g., Canto).
-  - [ ] Cloud drive connector (e.g., Google Drive).
-  - [ ] Creative generation connector (Canvas API for image generation workflows).
-  - [ ] Scheduling connector (e.g., Postix) for downstream publish/schedule operations.
-- [ ] Orchestration examples:
-  - [ ] RAG query -> compose content brief -> Canvas image generation -> policy/approval -> schedule via Postix.
-  - [ ] asset update event from Canto/Drive -> reindex job -> health + notification on failure.
+### 15.4 Query Pipeline
+- [x] Implement `POST /plugin/rag/query` (retrieval + answer composition + trace metadata).
+- [x] Persist query logs (`rag_query_logs`) with latency, retrieved refs, and decision trace.
+- [x] Enforce stable response schema with references/citations.
 
-### Tests
-- [ ] Authz allow/deny tests for each RAG endpoint.
-- [ ] Parser/ingestion tests for text/pdf/image/indesign sample fixtures.
-- [ ] Chunking/embedding contract tests (stable schema + provider adapter behavior).
-- [ ] Failure-path tests that assert notification events are emitted for failed embeddings/index jobs.
-- [ ] UI tests for record/chunk/job inspection and failure-state rendering.
+### 15.4 Tests
+- [x] Authz allow/deny tests for query endpoint.
+- [x] Contract tests for query response payload shape.
+- [x] Relevance sanity tests with seeded fixtures (top-K + filter behavior).
+- [x] Playwright Query Playground test for submit + results + citations UI.
+
+### 15.5 Inspection APIs (Collections, Records, Chunks)
+- [x] Implement endpoints:
+  - [x] `GET /plugin/rag/collections`
+  - [x] `GET /plugin/rag/records`
+  - [x] `GET /plugin/rag/records/:id`
+  - [x] `GET /plugin/rag/chunks`
+  - [x] `GET /plugin/rag/chunks/:id`
+- [x] Include provenance metadata and extracted content preview fields.
+- [x] Add filter/sort/pagination consistency with existing plugin patterns.
+
+### 15.5 Tests
+- [x] API filter/pagination contract tests for records and chunks.
+- [x] Record/chunk detail tests for provenance and extraction fields.
+- [x] Playwright tests for tab navigation and detail drawers.
+
+### 15.6 Frontend RAG Console + Plugin UX Sections
+- [x] Add routes:
+  - [x] `/plugins/rag`
+  - [x] `/plugins/rag/settings`
+  - [x] `/plugins/rag/info`
+- [x] Add icon menu buttons for `Overview`, `Settings`, `App Info`.
+- [ ] Add tabs:
+  - [x] `Collections`
+  - [x] `Records`
+  - [x] `Chunks`
+  - [x] `Jobs`
+  - [x] `Query Playground`
+- [x] Add RAG health panel (provider readiness, index freshness, backlog, failed jobs, remediation hints).
+- [x] Add loading/error/empty states + RBAC-aware controls for all actions.
+- [x] Add required `data-testid` hooks for menu, tab, table, detail, and action controls.
+
+### 15.6 Tests
+- [x] Playwright coverage for section switching (`overview/settings/info`).
+- [x] Playwright deep-link tests for `/settings` and `/info`.
+- [x] Playwright RBAC visibility tests for query/index/update actions.
+- [x] UI error-state tests (provider down, empty index, job failure).
+
+### 15.7 Connector Contract (Integration Hub)
+- [x] Consume normalized Integration Hub connector contract only (no vendor logic in core plugin).
+- [x] Enforce required capabilities:
+  - [x] list assets (paging/filtering + updated-since)
+  - [x] fetch metadata + stable version/hash
+  - [x] fetch content stream/derivative
+  - [x] emit sync events (`create|update|delete`)
+- [x] Implement first connector (cloud drive), then DAM connector.
+- [x] Hook connector events to reindex jobs.
+
+### 15.7 Tests
+- [x] Connector capability contract tests (all required methods present and validated).
+- [x] Sync event tests for create/update/delete -> reindex job trigger.
+- [x] Playwright ingest workflow test from connector source to indexed record visibility.
+
+### 15.8 Multimodal Assets (Image, Video, Layout Packages)
+- [x] Add capability-based parser strategy by asset class + MIME/file type (`text`, `pdf`, `image`, `video`, `layout_package`, `audio`, `unknown`).
+- [x] Keep connector layer vendor-neutral (`indesign`, `canva`, and future providers map into shared asset classes).
+- [x] For image assets:
+  - [x] store OCR/caption/extracted text artifacts
+  - [x] maintain linkage to source + derived chunks
+- [x] For video assets:
+  - [x] store transcript/frame-caption artifacts + timing metadata
+  - [x] maintain linkage to source + derived chunks
+- [x] For layout/package assets:
+  - [x] store extracted text-frame artifacts + parse diagnostics
+  - [x] track unsupported components explicitly
+- [x] Expose raw source metadata + extracted preview in UI.
+
+### 15.8 Tests
+- [x] Parser/ingestion tests for text, PDF, image, video, and layout-package fixtures (vendor-agnostic).
+- [x] Artifact integrity tests for source-to-chunk linkage.
+- [x] Connector capability mapping tests (`indesign`, `canva`, others) to shared multimodal asset classes.
+- [x] Playwright record detail tests for metadata + extracted-preview rendering across image/video/layout-package records.
+- [x] Playwright assertions for multimodal artifact fields:
+  - [x] image (`ocrText`, `caption`)
+  - [x] video (`transcript`, `frameCaptions`, `timeRanges`)
+  - [x] layout-package (`textFrames`, `parseDiagnostics`, `unsupportedComponents`)
+
+### 15.9 Governance + Runtime Controls
+- [x] Integrate Policy + Approval hooks for sensitive collections/actions.
+- [x] Enforce no autonomous high-risk side effects without explicit approval gate.
+- [x] Add correlation/trace IDs across index/query/job flows.
+- [x] Settings must support:
+  - [x] vector DB provider
+  - [x] embedding mode/provider (`external|internal`, provider identifier)
+  - [x] embedding/retrieval model per environment
+  - [x] top-K, chunk size/overlap, timeout/retry
+  - [x] environment-backed default bootstrap (`RAG_*` defaults at initial settings seed)
+  - [x] pre-save config health validation
+- [x] Add runtime kill switch for advanced/agentic modes and deterministic fallback.
+
+### 15.9 Tests
+- [x] Policy outcome tests (`allow|warn|deny|require_approval`) for RAG actions.
+- [x] Approval gate tests for sensitive operations.
+- [x] Correlation ID propagation tests across request -> job -> notification.
+- [x] Playwright settings tests for validation and degraded-health warnings.
+
+### 15.10 Final Verification and DoD
+- [x] API endpoints implemented and documented in existing docs under `/docs`.
+  - [x] `GET /plugin/rag/query-logs/:id/export`
+  - [x] `GET /plugin/rag/health/deep`
+  - [x] `POST /plugin/rag/embedding/test`
+- [x] RBAC + UI action guards complete.
+- [ ] Manual QA suite completed and signed off.
+- [x] Playwright suite passes in CI for RAG critical flows.
+- [x] Notification/Queue/Cron integration validated in end-to-end scenario.
+- [x] Add orchestration validation examples:
+  - [x] RAG query -> content brief -> policy/approval -> schedule dispatch
+    - Validation path:
+      1. `POST /plugin/rag/query` returns `logId` + `correlationId`.
+      2. Draft brief payload includes retrieved refs + trace export (`GET /plugin/rag/query-logs/:id/export`).
+      3. Sensitive action is gated by policy (`allow|warn|deny|require_approval`) and approval ID when required.
+      4. Dispatch request is queued via orchestrator integration and status is observable from queue/job views.
+  - [x] connector update event -> reindex -> failure notification path
+    - Validation path:
+      1. `POST /plugin/rag/connectors/:id/sync` emits `create|update|delete` sync event.
+      2. Reindex job is created with correlated trace ID.
+      3. Forced failure transitions `failed -> dead_letter` at retry limit.
+      4. Notification delivery includes `rag.embedding.failed` or `rag.index.failed` with job/error diagnostics.
+
+### 15.10 Tests
+- [x] End-to-end happy path: index -> query -> inspect -> export trace.
+- [x] End-to-end failure path: forced embedding failure -> dead-letter -> notification visible.
+- [x] Regression suite integrated into CI (`npm --prefix e2e/ui run test` target).
 
 ---
 

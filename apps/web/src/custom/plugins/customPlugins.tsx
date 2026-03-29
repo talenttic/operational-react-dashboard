@@ -17,6 +17,7 @@ import { ComplianceCenterPage } from "../pages/ComplianceCenterPage";
 import { ChangeManagementPage } from "../pages/ChangeManagementPage";
 import { CronjobRunsPage, CronjobsPage } from "../pages/CronjobsPage";
 import { TenancyPage } from "../pages/TenancyPage";
+import { RagKnowledgePage } from "../pages/RagKnowledgePage";
 
 const asBoolean = (value: string | boolean | undefined, fallback: boolean): boolean => {
   if (value === undefined) {
@@ -257,6 +258,18 @@ export const customPlugins: AppPluginDefinition[] = [
     route: {
       path: "/plugins/cronjobs/runs",
       render: () => <CronjobRunsPage />,
+    },
+  },
+  {
+    id: "rag-knowledge",
+    name: "RAG Knowledge",
+    status: templateModeEnabled ? "inactive" : "active",
+    description: "Retrieval and indexing control plane with health, inspection, and query workflows.",
+    dependencies: pluginDependencyMap["rag-knowledge"],
+    resource: { name: "rag", list: "/plugins/rag" },
+    route: {
+      path: "/plugins/rag/*",
+      render: () => <RagKnowledgePage />,
     },
   },
 ];

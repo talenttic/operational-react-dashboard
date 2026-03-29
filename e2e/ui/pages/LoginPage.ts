@@ -26,9 +26,39 @@ export class LoginPage {
   }
 
   async login(email: string, password: string) {
-    await this.emailInput.fill(email);
-    await this.passwordInput.fill(password);
-    await this.submitButton.click();
+    if (!this.page.url().includes('/login')) {
+      await this.goto();
+    }
+
+    const maxAttempts = 4;
+    for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+      await this.emailInput.waitFor({ state: 'visible', timeout: 10000 });
+      await this.emailInput.fill(email);
+      await this.passwordInput.fill(password);
+      await this.submitButton.click();
+
+      try {
+        await this.page.waitForURL((url) => !url.pathname.startsWith('/login'), { timeout: 4000 });
+        return;
+      } catch {
+        const errorText = (await this.errorMessage.first().textContent().catch(() => null))?.toLowerCase() ?? '';
+        const invalidCredentials =
+          errorText.includes('invalid') || errorText.includes('credential') || errorText.includes('unauthorized');
+        const rateLimited =
+          errorText.includes('too many') || errorText.includes('rate limit') || errorText.includes('try again');
+        if (invalidCredentials) {
+          throw new Error(`Login failed due to invalid credentials: ${errorText}`);
+        }
+        if (attempt === maxAttempts) {
+          throw new Error(
+            `Login failed after ${attempt} attempt(s): ${errorText || 'unknown error'} (url=${this.page.url()})`,
+          );
+        }
+        const waitMs = rateLimited ? 2000 * attempt : 1000 * attempt;
+        await this.page.waitForTimeout(waitMs);
+        await this.goto();
+      }
+    }
   }
 
   async getErrorText() {

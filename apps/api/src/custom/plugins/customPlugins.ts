@@ -17,6 +17,7 @@ import { changeManagementApiPlugin } from "./changeManagement";
 import { cronjobsApiPlugin } from "./cronjobs";
 import { tenancyApiPlugin } from "./tenancy";
 import { qaRunnerApiPlugin } from "./qaRunner";
+import { ragApiPlugin } from "./rag";
 
 const asBoolean = (value: string | undefined, fallback: boolean): boolean => {
   if (value === undefined) {
@@ -49,5 +50,6 @@ export const customApiPlugins: ApiPluginDefinition[] = templateModeEnabled
       changeManagementApiPlugin,
       tenancyApiPlugin,
       cronjobsApiPlugin,
+      ragApiPlugin,
       qaRunnerApiPlugin,
     ];

@@ -5,4 +5,5 @@ export const pluginDependencyMap = {
     "ai-workflow-orchestrator": ["integration-hub"],
     "ai-workflow-run-detail": ["ai-workflow-orchestrator"],
     "cronjobs-runs": ["cronjobs"],
+    "rag-knowledge": ["integration-hub", "queue-ops"],
 };

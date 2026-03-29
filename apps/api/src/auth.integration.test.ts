@@ -1560,6 +1560,1857 @@ test("queue-ops retry endpoint allows admin and requeues failed jobs", async () 
   assert.equal(retryJson.data.attempts, 1);
 });
 
+test("rag plugin initializes baseline schema tables", async () => {
+  const requiredTables = [
+    "rag_collections",
+    "rag_records",
+    "rag_chunks",
+    "rag_embeddings",
+    "rag_index_jobs",
+    "rag_query_logs",
+  ];
+
+  withSqlite((db) => {
+    const rows = db
+      .prepare(
+        `
+          SELECT name
+          FROM sqlite_master
+          WHERE type = 'table' AND name LIKE 'rag_%'
+        `,
+      )
+      .all() as Array<{ name: string }>;
+    const available = new Set(rows.map((row) => row.name));
+    for (const table of requiredTables) {
+      assert.equal(available.has(table), true, `expected table to exist: ${table}`);
+    }
+  });
+});
+
+test("rag health endpoint denies operator without rag:list permission", async () => {
+  const operatorToken = await loginDirect("operator@test.local", "operator-pass-123");
+  const response = await fetch(`${baseUrl}/plugin/rag/health`, {
+    headers: { Authorization: `Bearer ${operatorToken}` },
+  });
+  assert.equal(response.status, 403);
+  const json = await asJson<{ error: string }>(response);
+  assert.match(json.error, /Missing permission: rag:list/i);
+});
+
+test("rag health endpoint allows admin and returns baseline shape", async () => {
+  const adminToken = await loginDirect("admin@test.local", "test-pass-123");
+  const response = await fetch(`${baseUrl}/plugin/rag/health`, {
+    headers: { Authorization: `Bearer ${adminToken}` },
+  });
+  assert.equal(response.status, 200);
+
+  const json = await asJson<{
+    ok: boolean;
+    data: {
+      provider: {
+        embedding: { ready: boolean; status: string };
+        retrieval: { ready: boolean; status: string };
+      };
+      vectorStore: { ready: boolean; status: string };
+      queue: { ready: boolean; pendingJobs: number; failedJobs: number };
+      lastSuccessfulIndexAt: string | null;
+      checkedAt: string;
+    };
+  }>(response);
+
+  assert.equal(json.ok, true);
+  assert.equal(typeof json.data.provider.embedding.ready, "boolean");
+  assert.equal(typeof json.data.provider.embedding.status, "string");
+  assert.equal(typeof json.data.provider.retrieval.ready, "boolean");
+  assert.equal(typeof json.data.provider.retrieval.status, "string");
+  assert.equal(typeof json.data.vectorStore.ready, "boolean");
+  assert.equal(typeof json.data.vectorStore.status, "string");
+  assert.equal(typeof json.data.queue.ready, "boolean");
+  assert.equal(typeof json.data.queue.pendingJobs, "number");
+  assert.equal(typeof json.data.queue.failedJobs, "number");
+  assert.equal(
+    json.data.lastSuccessfulIndexAt === null || typeof json.data.lastSuccessfulIndexAt === "string",
+    true,
+  );
+  assert.equal(typeof json.data.checkedAt, "string");
+});
+
+test("rag deep health endpoint exposes provider/vector readiness diagnostics", async () => {
+  const adminToken = await loginDirect("admin@test.local", "test-pass-123");
+  const response = await fetch(`${baseUrl}/plugin/rag/health/deep`, {
+    headers: { Authorization: `Bearer ${adminToken}` },
+  });
+  assert.equal(response.status, 200);
+  const json = await asJson<{
+    ok: boolean;
+    data: {
+      provider: {
+        embedding: { ready: boolean; status: "ready" | "degraded"; reason: string };
+        retrieval: { ready: boolean; status: "ready" | "degraded"; reason: string };
+      };
+      vectorStore: {
+        ready: boolean;
+        status: "ready" | "disabled" | "unconfigured" | "degraded";
+        reason: string;
+        provider: string;
+        probeUrl: string | null;
+        probeStatusCode: number | null;
+        probeLatencyMs: number | null;
+      };
+      queue: { ready: boolean; pendingJobs: number; failedJobs: number };
+      checkedAt: string;
+      lastSuccessfulIndexAt: string | null;
+    };
+  }>(response);
+  assert.equal(json.ok, true);
+  assert.equal(typeof json.data.provider.embedding.ready, "boolean");
+  assert.equal(typeof json.data.provider.embedding.status, "string");
+  assert.equal(typeof json.data.provider.embedding.reason, "string");
+  assert.equal(typeof json.data.provider.retrieval.ready, "boolean");
+  assert.equal(typeof json.data.vectorStore.ready, "boolean");
+  assert.equal(typeof json.data.vectorStore.status, "string");
+  assert.equal(typeof json.data.vectorStore.reason, "string");
+  assert.equal(typeof json.data.vectorStore.provider, "string");
+  assert.equal(
+    json.data.vectorStore.probeUrl === null || typeof json.data.vectorStore.probeUrl === "string",
+    true,
+  );
+  assert.equal(
+    json.data.vectorStore.probeStatusCode === null || typeof json.data.vectorStore.probeStatusCode === "number",
+    true,
+  );
+  assert.equal(
+    json.data.vectorStore.probeLatencyMs === null || typeof json.data.vectorStore.probeLatencyMs === "number",
+    true,
+  );
+  assert.equal(typeof json.data.queue.ready, "boolean");
+  assert.equal(typeof json.data.checkedAt, "string");
+});
+
+test("rag deep health endpoint reports external vector probe success when healthcheck url is configured", async () => {
+  const adminToken = await loginDirect("admin@test.local", "test-pass-123");
+  const previousHealthUrl = process.env.RAG_VECTOR_DB_HEALTHCHECK_URL;
+  const previousHealthTimeout = process.env.RAG_VECTOR_DB_HEALTHCHECK_TIMEOUT_MS;
+  const previousFetch = globalThis.fetch;
+  process.env.RAG_VECTOR_DB_HEALTHCHECK_URL = "https://vector.example.test/readyz";
+  process.env.RAG_VECTOR_DB_HEALTHCHECK_TIMEOUT_MS = "2000";
+  try {
+    globalThis.fetch = async (input: string | URL | Request, init?: RequestInit) => {
+      const requestUrl = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      if (requestUrl === "https://vector.example.test/readyz") {
+        return new Response("ok", { status: 200 });
+      }
+      return previousFetch(input as RequestInfo, init);
+    };
+
+    const update = await fetch(`${baseUrl}/plugin/rag/settings`, {
+      method: "PUT",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${adminToken}`,
+      },
+      body: JSON.stringify({
+        vectorDbProvider: "pinecone",
+        embeddingMode: "external",
+        embeddingProvider: "openai",
+        embeddingModel: "embed-v2",
+        retrievalModel: "retrieval-v2",
+      }),
+    });
+    assert.equal(update.status, 200);
+
+    const response = await fetch(`${baseUrl}/plugin/rag/health/deep`, {
+      headers: { Authorization: `Bearer ${adminToken}` },
+    });
+    assert.equal(response.status, 200);
+    const json = await asJson<{
+      ok: boolean;
+      data: {
+        vectorStore: {
+          ready: boolean;
+          status: string;
+          reason: string;
+          provider: string;
+          probeUrl: string | null;
+          probeStatusCode: number | null;
+          probeLatencyMs: number | null;
+        };
+      };
+    }>(response);
+    assert.equal(json.ok, true);
+    assert.equal(json.data.vectorStore.provider, "pinecone");
+    assert.equal(json.data.vectorStore.ready, true);
+    assert.equal(json.data.vectorStore.status, "ready");
+    assert.equal(json.data.vectorStore.reason, "external_vector_probe_ok");
+    assert.equal(json.data.vectorStore.probeUrl, "https://vector.example.test/readyz");
+    assert.equal(json.data.vectorStore.probeStatusCode, 200);
+    assert.equal((json.data.vectorStore.probeLatencyMs ?? 0) > 0, true);
+  } finally {
+    globalThis.fetch = previousFetch;
+    await fetch(`${baseUrl}/plugin/rag/settings`, {
+      method: "PUT",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${adminToken}`,
+      },
+      body: JSON.stringify({
+        vectorDbProvider: "sqlite_local",
+        embeddingMode: "external",
+        embeddingProvider: "openai",
+        embeddingModel: "mock-embedding-v1",
+        retrievalModel: "mock-retrieval-v1",
+      }),
+    });
+    if (previousHealthUrl === undefined) {
+      delete process.env.RAG_VECTOR_DB_HEALTHCHECK_URL;
+    } else {
+      process.env.RAG_VECTOR_DB_HEALTHCHECK_URL = previousHealthUrl;
+    }
+    if (previousHealthTimeout === undefined) {
+      delete process.env.RAG_VECTOR_DB_HEALTHCHECK_TIMEOUT_MS;
+    } else {
+      process.env.RAG_VECTOR_DB_HEALTHCHECK_TIMEOUT_MS = previousHealthTimeout;
+    }
+  }
+});
+
+test("rag index endpoint denies operator without rag:index permission", async () => {
+  const operatorToken = await loginDirect("operator@test.local", "operator-pass-123");
+  const response = await fetch(`${baseUrl}/plugin/rag/index`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${operatorToken}`,
+    },
+    body: JSON.stringify({
+      sourceType: "document",
+      sourceRef: "docs/security-guide.md",
+    }),
+  });
+  assert.equal(response.status, 403);
+  const json = await asJson<{ error: string }>(response);
+  assert.match(json.error, /Missing permission: rag:index/i);
+});
+
+test("rag index endpoint queues job and supports idempotent replay", async () => {
+  const adminToken = await loginDirect("admin@test.local", "test-pass-123");
+  const idempotencyKey = `rag-test-${Date.now()}`;
+
+  const createResponse = await fetch(`${baseUrl}/plugin/rag/index`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${adminToken}`,
+    },
+    body: JSON.stringify({
+      sourceType: "document",
+      sourceRef: "docs/plugin-checklist.md",
+      idempotencyKey,
+    }),
+  });
+  assert.equal(createResponse.status, 202);
+  const created = await asJson<{
+    ok: boolean;
+    data: { id: string; status: string; idempotentReplay: boolean };
+  }>(createResponse);
+  assert.equal(created.ok, true);
+  assert.equal(created.data.status, "pending");
+  assert.equal(created.data.idempotentReplay, false);
+  assert.ok(created.data.id);
+
+  const replayResponse = await fetch(`${baseUrl}/plugin/rag/index`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${adminToken}`,
+    },
+    body: JSON.stringify({
+      sourceType: "document",
+      sourceRef: "docs/plugin-checklist.md",
+      idempotencyKey,
+    }),
+  });
+  assert.equal(replayResponse.status, 200);
+  const replay = await asJson<{
+    ok: boolean;
+    data: { id: string; status: string; idempotentReplay: boolean };
+  }>(replayResponse);
+  assert.equal(replay.ok, true);
+  assert.equal(replay.data.id, created.data.id);
+  assert.equal(replay.data.idempotentReplay, true);
+
+  const getResponse = await fetch(`${baseUrl}/plugin/rag/jobs/${encodeURIComponent(created.data.id)}`, {
+    headers: { Authorization: `Bearer ${adminToken}` },
+  });
+  assert.equal(getResponse.status, 200);
+  const fetched = await asJson<{
+    ok: boolean;
+    data: { id: string; status: string; attempts: number; maxAttempts: number };
+  }>(getResponse);
+  assert.equal(fetched.ok, true);
+  assert.equal(fetched.data.id, created.data.id);
+  assert.equal(fetched.data.status, "pending");
+  assert.equal(typeof fetched.data.attempts, "number");
+  assert.equal(typeof fetched.data.maxAttempts, "number");
+
+  withSqlite((db) => {
+    const queueRows = db
+      .prepare(
+        `
+          SELECT id
+          FROM workflow_queue_jobs
+          WHERE workflow_id = ?
+        `,
+      )
+      .all(created.data.id) as Array<{ id: string }>;
+    assert.equal(queueRows.length >= 1, true);
+  });
+});
+
+test("rag index forced failure emits notification delivery event", async () => {
+  const adminToken = await loginDirect("admin@test.local", "test-pass-123");
+  const response = await fetch(`${baseUrl}/plugin/rag/index`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${adminToken}`,
+    },
+    body: JSON.stringify({
+      sourceType: "image",
+      sourceRef: "assets/banner.png",
+      forceFailureCode: "RAG_INDEX_EMBEDDING_FAILED",
+      forceFailurePhase: "embedding",
+      idempotencyKey: `rag-fail-${Date.now()}`,
+    }),
+  });
+  assert.equal(response.status, 202);
+  const json = await asJson<{
+    ok: boolean;
+    data: { id: string; status: string; errorCode: string | null };
+  }>(response);
+  assert.equal(json.ok, true);
+  assert.equal(json.data.status, "failed");
+  assert.equal(json.data.errorCode, "RAG_INDEX_EMBEDDING_FAILED");
+
+  withSqlite((db) => {
+    const delivery = db
+      .prepare(
+        `
+          SELECT event_type AS eventType, severity, status
+          FROM notification_deliveries
+          WHERE event_type = 'rag.embedding.failed'
+          ORDER BY created_at DESC
+          LIMIT 1
+        `,
+      )
+      .get() as { eventType: string; severity: string; status: string } | undefined;
+    assert.ok(delivery);
+    assert.equal(delivery?.eventType, "rag.embedding.failed");
+    assert.equal(delivery?.severity, "error");
+    assert.equal(delivery?.status, "failed");
+  });
+});
+
+test("rag retry endpoint denies operator without rag:update permission", async () => {
+  const adminToken = await loginDirect("admin@test.local", "test-pass-123");
+  const createResponse = await fetch(`${baseUrl}/plugin/rag/index`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${adminToken}`,
+    },
+    body: JSON.stringify({
+      sourceType: "document",
+      sourceRef: "docs/retry-case.md",
+      forceFailureCode: "RAG_INDEX_RETRY_DENY",
+      forceFailurePhase: "index",
+      forceFailureAttempts: 1,
+      idempotencyKey: `rag-retry-deny-${Date.now()}`,
+    }),
+  });
+  assert.equal(createResponse.status, 202);
+  const created = await asJson<{ data: { id: string } }>(createResponse);
+
+  const operatorToken = await loginDirect("operator@test.local", "operator-pass-123");
+  const retryResponse = await fetch(`${baseUrl}/plugin/rag/jobs/${encodeURIComponent(created.data.id)}/retry`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${operatorToken}` },
+  });
+  assert.equal(retryResponse.status, 403);
+  const json = await asJson<{ error: string }>(retryResponse);
+  assert.match(json.error, /Missing permission: rag:update/i);
+});
+
+test("rag retry endpoint requeues failed jobs and promotes dead-letter at retry limit", async () => {
+  const adminToken = await loginDirect("admin@test.local", "test-pass-123");
+
+  const failedResponse = await fetch(`${baseUrl}/plugin/rag/index`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${adminToken}`,
+    },
+    body: JSON.stringify({
+      sourceType: "document",
+      sourceRef: "docs/retry-success.md",
+      forceFailureCode: "RAG_INDEX_TEMP_FAIL",
+      forceFailurePhase: "index",
+      forceFailureAttempts: 1,
+      idempotencyKey: `rag-retry-ok-${Date.now()}`,
+    }),
+  });
+  assert.equal(failedResponse.status, 202);
+  const failedJob = await asJson<{ data: { id: string; status: string; attempts: number } }>(failedResponse);
+  assert.equal(failedJob.data.status, "failed");
+  assert.equal(failedJob.data.attempts, 1);
+
+  const retryResponse = await fetch(`${baseUrl}/plugin/rag/jobs/${encodeURIComponent(failedJob.data.id)}/retry`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${adminToken}` },
+  });
+  assert.equal(retryResponse.status, 200);
+  const retried = await asJson<{ ok: boolean; data: { status: string; attempts: number } }>(retryResponse);
+  assert.equal(retried.ok, true);
+  assert.equal(retried.data.status, "pending");
+  assert.equal(retried.data.attempts, 2);
+
+  const nearLimitResponse = await fetch(`${baseUrl}/plugin/rag/index`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${adminToken}`,
+    },
+    body: JSON.stringify({
+      sourceType: "document",
+      sourceRef: "docs/retry-dead-letter.md",
+      forceFailureCode: "RAG_INDEX_NEAR_LIMIT",
+      forceFailurePhase: "index",
+      forceFailureAttempts: 2,
+      idempotencyKey: `rag-retry-deadletter-${Date.now()}`,
+    }),
+  });
+  assert.equal(nearLimitResponse.status, 202);
+  const nearLimitJob = await asJson<{ data: { id: string; status: string; attempts: number } }>(nearLimitResponse);
+  assert.equal(nearLimitJob.data.status, "failed");
+  assert.equal(nearLimitJob.data.attempts, 2);
+
+  const deadLetterResponse = await fetch(
+    `${baseUrl}/plugin/rag/jobs/${encodeURIComponent(nearLimitJob.data.id)}/retry`,
+    {
+      method: "POST",
+      headers: { Authorization: `Bearer ${adminToken}` },
+    },
+  );
+  assert.equal(deadLetterResponse.status, 200);
+  const deadLetter = await asJson<{ ok: boolean; data: { status: string; attempts: number; errorCode: string } }>(
+    deadLetterResponse,
+  );
+  assert.equal(deadLetter.ok, true);
+  assert.equal(deadLetter.data.status, "dead_letter");
+  assert.equal(deadLetter.data.attempts, 3);
+  assert.equal(deadLetter.data.errorCode, "RAG_INDEX_DEAD_LETTER");
+});
+
+test("rag query endpoint denies operator without rag:query permission", async () => {
+  const operatorToken = await loginDirect("operator@test.local", "operator-pass-123");
+  const response = await fetch(`${baseUrl}/plugin/rag/query`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${operatorToken}`,
+    },
+    body: JSON.stringify({
+      query: "deployment policy",
+      topK: 3,
+    }),
+  });
+  assert.equal(response.status, 403);
+  const json = await asJson<{ error: string }>(response);
+  assert.match(json.error, /Missing permission: rag:query/i);
+});
+
+test("rag query endpoint returns contract shape and persists query log", async () => {
+  const adminToken = await loginDirect("admin@test.local", "test-pass-123");
+  const fixtureSuffix = `${Date.now()}`;
+
+  withSqlite((db) => {
+    const now = new Date().toISOString();
+    const collectionId = `rag_collection_${fixtureSuffix}`;
+    const recordId = `rag_record_${fixtureSuffix}`;
+    const chunkId = `rag_chunk_${fixtureSuffix}`;
+    db.prepare(
+      `
+        INSERT INTO rag_collections (id, name, description, owner, created_at, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?)
+      `,
+    ).run(collectionId, "Operations", "Ops data", "qa@test.local", now, now);
+    db.prepare(
+      `
+        INSERT INTO rag_records (
+          id, collection_id, source_ref, source_type, status, metadata_json, error_code, error_detail, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, 'indexed', '{}', NULL, NULL, ?, ?)
+      `,
+    ).run(recordId, collectionId, "docs/ops-runbook.md", "document", now, now);
+    db.prepare(
+      `
+        INSERT INTO rag_chunks (
+          id, record_id, chunk_index, content, metadata_json, start_offset, end_offset, created_at
+        ) VALUES (?, ?, 0, ?, '{}', 0, 120, ?)
+      `,
+    ).run(chunkId, recordId, "Deployment policy requires approval and rollback preparation.", now);
+  });
+
+  const response = await fetch(`${baseUrl}/plugin/rag/query`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${adminToken}`,
+    },
+    body: JSON.stringify({
+      query: "deployment policy",
+      topK: 3,
+    }),
+  });
+  assert.equal(response.status, 200);
+  const json = await asJson<{
+    ok: boolean;
+    data: {
+      query: string;
+      topK: number;
+      answer: string;
+      citations: Array<{
+        chunkId: string;
+        recordId: string;
+        collectionId: string;
+        sourceRef: string;
+        score: number;
+        excerpt: string;
+      }>;
+      trace: {
+        retrievalStrategy: string;
+        filters: { collectionId: string | null };
+        totalCandidates: number;
+      };
+      latencyMs: number;
+      logId: string;
+    };
+  }>(response);
+  assert.equal(json.ok, true);
+  assert.equal(json.data.query, "deployment policy");
+  assert.equal(json.data.topK, 3);
+  assert.equal(typeof json.data.answer, "string");
+  assert.equal(Array.isArray(json.data.citations), true);
+  assert.equal(json.data.citations.length >= 1, true);
+  assert.equal(typeof json.data.citations[0]?.chunkId, "string");
+  assert.equal(typeof json.data.citations[0]?.sourceRef, "string");
+  assert.equal(typeof json.data.citations[0]?.score, "number");
+  assert.equal(typeof json.data.trace.retrievalStrategy, "string");
+  assert.equal(typeof json.data.trace.totalCandidates, "number");
+  assert.equal(typeof json.data.latencyMs, "number");
+  assert.equal(typeof json.data.logId, "string");
+
+  withSqlite((db) => {
+    const row = db
+      .prepare(
+        `
+          SELECT id
+          FROM rag_query_logs
+          WHERE id = ?
+        `,
+      )
+      .get(json.data.logId) as { id: string } | undefined;
+    assert.ok(row);
+  });
+});
+
+test("rag query trace export returns persisted query log payload", async () => {
+  const adminToken = await loginDirect("admin@test.local", "test-pass-123");
+  const suffix = `${Date.now()}`;
+  const now = new Date().toISOString();
+  const collectionId = `rag_export_collection_${suffix}`;
+  const recordId = `rag_export_record_${suffix}`;
+  const chunkId = `rag_export_chunk_${suffix}`;
+
+  withSqlite((db) => {
+    db.prepare(
+      `INSERT INTO rag_collections (id, name, description, owner, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)`,
+    ).run(collectionId, "Export", "trace export validation", "qa@test.local", now, now);
+    db.prepare(
+      `
+        INSERT INTO rag_records (id, collection_id, source_ref, source_type, status, metadata_json, error_code, error_detail, created_at, updated_at)
+        VALUES (?, ?, ?, 'document', 'indexed', '{}', NULL, NULL, ?, ?)
+      `,
+    ).run(recordId, collectionId, "docs/export-trace.md", now, now);
+    db.prepare(
+      `
+        INSERT INTO rag_chunks (id, record_id, chunk_index, content, metadata_json, start_offset, end_offset, created_at)
+        VALUES (?, ?, 0, ?, '{}', 0, 128, ?)
+      `,
+    ).run(chunkId, recordId, "trace export retrieval token for query log validation", now);
+  });
+
+  const queryResponse = await fetch(`${baseUrl}/plugin/rag/query`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${adminToken}`,
+    },
+    body: JSON.stringify({
+      query: "trace export retrieval token",
+      collectionId,
+      topK: 2,
+    }),
+  });
+  assert.equal(queryResponse.status, 200);
+  const queryJson = await asJson<{ ok: boolean; data: { logId: string } }>(queryResponse);
+  assert.equal(queryJson.ok, true);
+  assert.equal(typeof queryJson.data.logId, "string");
+
+  const exportResponse = await fetch(
+    `${baseUrl}/plugin/rag/query-logs/${encodeURIComponent(queryJson.data.logId)}/export`,
+    {
+      headers: { Authorization: `Bearer ${adminToken}` },
+    },
+  );
+  assert.equal(exportResponse.status, 200);
+  const exportJson = await asJson<{
+    ok: boolean;
+    data: {
+      id: string;
+      query: string;
+      topK: number;
+      latencyMs: number | null;
+      retrievedRefs: string[];
+      trace: { retrievalStrategy: string; totalCandidates: number };
+      createdAt: string;
+      correlationId: string | null;
+    };
+  }>(exportResponse);
+  assert.equal(exportJson.ok, true);
+  assert.equal(exportJson.data.id, queryJson.data.logId);
+  assert.equal(exportJson.data.query, "trace export retrieval token");
+  assert.equal(exportJson.data.topK, 2);
+  assert.equal(Array.isArray(exportJson.data.retrievedRefs), true);
+  assert.equal(exportJson.data.retrievedRefs.length >= 1, true);
+  assert.equal(typeof exportJson.data.trace.retrievalStrategy, "string");
+  assert.equal(typeof exportJson.data.trace.totalCandidates, "number");
+  assert.equal(typeof exportJson.data.createdAt, "string");
+});
+
+test("rag e2e happy path supports index query inspect and export trace", async () => {
+  const adminToken = await loginDirect("admin@test.local", "test-pass-123");
+  const suffix = `${Date.now()}`;
+
+  const indexResponse = await fetch(`${baseUrl}/plugin/rag/index`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${adminToken}`,
+    },
+    body: JSON.stringify({
+      sourceType: "document",
+      sourceRef: `docs/final-happy-${suffix}.md`,
+      idempotencyKey: `rag-final-happy-${suffix}`,
+      policyOutcome: "allow",
+      sensitive: false,
+    }),
+  });
+  assert.equal(indexResponse.status, 202);
+  const indexJson = await asJson<{ ok: boolean; data: { id: string } }>(indexResponse);
+  assert.equal(indexJson.ok, true);
+  assert.equal(typeof indexJson.data.id, "string");
+
+  const ingestResponse = await fetch(`${baseUrl}/plugin/rag/ingest`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${adminToken}`,
+    },
+    body: JSON.stringify({
+      sourceRef: `fixtures/final-happy-${suffix}.png`,
+      sourceType: "multimodal_fixture",
+      mimeType: "image/png",
+      assetClass: "image",
+      title: `Final happy ${suffix}`,
+      contentHint: "Release readiness requires deployment policy approval and audit trace export.",
+      policyOutcome: "allow",
+      sensitive: false,
+    }),
+  });
+  assert.equal(ingestResponse.status, 202);
+  const ingestJson = await asJson<{
+    ok: boolean;
+    data: { recordId: string; chunkId: string; assetClass: string };
+  }>(ingestResponse);
+  assert.equal(ingestJson.ok, true);
+  assert.equal(typeof ingestJson.data.recordId, "string");
+  assert.equal(typeof ingestJson.data.chunkId, "string");
+
+  const queryResponse = await fetch(`${baseUrl}/plugin/rag/query`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${adminToken}`,
+    },
+    body: JSON.stringify({
+      query: "deployment policy approval",
+      topK: 3,
+      policyOutcome: "allow",
+      sensitive: false,
+    }),
+  });
+  assert.equal(queryResponse.status, 200);
+  const queryJson = await asJson<{
+    ok: boolean;
+    data: { logId: string; citations: Array<{ chunkId: string }>; trace: { totalCandidates: number } };
+  }>(queryResponse);
+  assert.equal(queryJson.ok, true);
+  assert.equal(typeof queryJson.data.logId, "string");
+  assert.equal(queryJson.data.citations.length >= 1, true);
+  assert.equal(typeof queryJson.data.trace.totalCandidates, "number");
+
+  const recordResponse = await fetch(`${baseUrl}/plugin/rag/records/${encodeURIComponent(ingestJson.data.recordId)}`, {
+    headers: { Authorization: `Bearer ${adminToken}` },
+  });
+  assert.equal(recordResponse.status, 200);
+  const recordJson = await asJson<{ ok: boolean; data: { id: string; sourceRef: string; metadata: { assetClass?: string } } }>(
+    recordResponse,
+  );
+  assert.equal(recordJson.ok, true);
+  assert.equal(recordJson.data.id, ingestJson.data.recordId);
+  assert.equal(recordJson.data.sourceRef, `fixtures/final-happy-${suffix}.png`);
+  assert.equal(recordJson.data.metadata.assetClass, "image");
+
+  const exportResponse = await fetch(
+    `${baseUrl}/plugin/rag/query-logs/${encodeURIComponent(queryJson.data.logId)}/export`,
+    {
+      headers: { Authorization: `Bearer ${adminToken}` },
+    },
+  );
+  assert.equal(exportResponse.status, 200);
+  const exportJson = await asJson<{
+    ok: boolean;
+    data: { id: string; query: string; retrievedRefs: string[]; trace: { totalCandidates: number } };
+  }>(exportResponse);
+  assert.equal(exportJson.ok, true);
+  assert.equal(exportJson.data.id, queryJson.data.logId);
+  assert.equal(exportJson.data.query, "deployment policy approval");
+  assert.equal(Array.isArray(exportJson.data.retrievedRefs), true);
+  assert.equal(exportJson.data.retrievedRefs.length >= 1, true);
+  assert.equal(typeof exportJson.data.trace.totalCandidates, "number");
+});
+
+test("rag e2e failure path reaches dead-letter and emits notification delivery", async () => {
+  const adminToken = await loginDirect("admin@test.local", "test-pass-123");
+  const suffix = `${Date.now()}`;
+
+  const failedResponse = await fetch(`${baseUrl}/plugin/rag/index`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${adminToken}`,
+    },
+    body: JSON.stringify({
+      sourceType: "document",
+      sourceRef: `docs/final-failure-${suffix}.md`,
+      forceFailureCode: "RAG_FINAL_EMBED_FAIL",
+      forceFailurePhase: "embedding",
+      forceFailureAttempts: 2,
+      idempotencyKey: `rag-final-failure-${suffix}`,
+      policyOutcome: "allow",
+      sensitive: false,
+    }),
+  });
+  assert.equal(failedResponse.status, 202);
+  const failedJson = await asJson<{ ok: boolean; data: { id: string; status: string; attempts: number } }>(failedResponse);
+  assert.equal(failedJson.ok, true);
+  assert.equal(failedJson.data.status, "failed");
+  assert.equal(failedJson.data.attempts, 2);
+
+  const deadLetterResponse = await fetch(
+    `${baseUrl}/plugin/rag/jobs/${encodeURIComponent(failedJson.data.id)}/retry`,
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${adminToken}`,
+      },
+      body: JSON.stringify({
+        policyOutcome: "allow",
+        sensitive: false,
+      }),
+    },
+  );
+  assert.equal(deadLetterResponse.status, 200);
+  const deadLetterJson = await asJson<{ ok: boolean; data: { status: string; errorCode: string } }>(deadLetterResponse);
+  assert.equal(deadLetterJson.ok, true);
+  assert.equal(deadLetterJson.data.status, "dead_letter");
+  assert.equal(deadLetterJson.data.errorCode, "RAG_INDEX_DEAD_LETTER");
+
+  withSqlite((db) => {
+    const delivery = db
+      .prepare(
+        `
+          SELECT event_type AS eventType, status, detail
+          FROM notification_deliveries
+          WHERE event_type = 'rag.index.failed'
+          ORDER BY created_at DESC
+          LIMIT 1
+        `,
+      )
+      .get() as { eventType: string; status: string; detail: string } | undefined;
+    assert.ok(delivery);
+    assert.equal(delivery?.eventType, "rag.index.failed");
+    assert.equal(delivery?.status, "failed");
+    const detail = JSON.parse(delivery?.detail ?? "{}") as { jobId?: string; errorCode?: string; detail?: string };
+    assert.equal(detail.jobId, failedJson.data.id);
+    assert.equal(detail.errorCode, "RAG_INDEX_DEAD_LETTER");
+    assert.match(detail.detail ?? "", /dead-letter/i);
+  });
+});
+
+test("rag query honors collection filter and topK limits", async () => {
+  const adminToken = await loginDirect("admin@test.local", "test-pass-123");
+  const suffix = `${Date.now()}`;
+  const now = new Date().toISOString();
+  const c1 = `rag_collection_one_${suffix}`;
+  const c2 = `rag_collection_two_${suffix}`;
+  const r1 = `rag_record_one_${suffix}`;
+  const r2 = `rag_record_two_${suffix}`;
+
+  withSqlite((db) => {
+    db.prepare(
+      `INSERT INTO rag_collections (id, name, description, owner, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)`,
+    ).run(c1, "Collection One", "", "qa@test.local", now, now);
+    db.prepare(
+      `INSERT INTO rag_collections (id, name, description, owner, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)`,
+    ).run(c2, "Collection Two", "", "qa@test.local", now, now);
+
+    db.prepare(
+      `
+        INSERT INTO rag_records (id, collection_id, source_ref, source_type, status, metadata_json, error_code, error_detail, created_at, updated_at)
+        VALUES (?, ?, ?, 'document', 'indexed', '{}', NULL, NULL, ?, ?)
+      `,
+    ).run(r1, c1, "docs/alpha.md", now, now);
+    db.prepare(
+      `
+        INSERT INTO rag_records (id, collection_id, source_ref, source_type, status, metadata_json, error_code, error_detail, created_at, updated_at)
+        VALUES (?, ?, ?, 'document', 'indexed', '{}', NULL, NULL, ?, ?)
+      `,
+    ).run(r2, c2, "docs/beta.md", now, now);
+
+    db.prepare(
+      `
+        INSERT INTO rag_chunks (id, record_id, chunk_index, content, metadata_json, start_offset, end_offset, created_at)
+        VALUES (?, ?, 0, ?, '{}', 0, 64, ?)
+      `,
+    ).run(`chunk_one_${suffix}`, r1, "shared retrieval token alpha", now);
+    db.prepare(
+      `
+        INSERT INTO rag_chunks (id, record_id, chunk_index, content, metadata_json, start_offset, end_offset, created_at)
+        VALUES (?, ?, 0, ?, '{}', 0, 64, ?)
+      `,
+    ).run(`chunk_two_${suffix}`, r2, "shared retrieval token beta", now);
+  });
+
+  const response = await fetch(`${baseUrl}/plugin/rag/query`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${adminToken}`,
+    },
+    body: JSON.stringify({
+      query: "shared retrieval token",
+      collectionId: c1,
+      topK: 1,
+    }),
+  });
+  assert.equal(response.status, 200);
+  const json = await asJson<{
+    ok: boolean;
+    data: {
+      topK: number;
+      citations: Array<{ collectionId: string }>;
+      trace: { filters: { collectionId: string | null } };
+    };
+  }>(response);
+  assert.equal(json.ok, true);
+  assert.equal(json.data.topK, 1);
+  assert.equal(json.data.citations.length, 1);
+  assert.equal(json.data.citations[0]?.collectionId, c1);
+  assert.equal(json.data.trace.filters.collectionId, c1);
+});
+
+test("rag inspection endpoints deny operator without rag:list permission", async () => {
+  const operatorToken = await loginDirect("operator@test.local", "operator-pass-123");
+  const response = await fetch(`${baseUrl}/plugin/rag/records`, {
+    headers: { Authorization: `Bearer ${operatorToken}` },
+  });
+  assert.equal(response.status, 403);
+  const json = await asJson<{ error: string }>(response);
+  assert.match(json.error, /Missing permission: rag:list/i);
+});
+
+test("rag inspection list endpoints support filter, sort, and pagination contracts", async () => {
+  const adminToken = await loginDirect("admin@test.local", "test-pass-123");
+  const suffix = `${Date.now()}`;
+  const now = new Date().toISOString();
+  const c1 = `rag_inspect_collection_one_${suffix}`;
+  const c2 = `rag_inspect_collection_two_${suffix}`;
+  const r1 = `rag_inspect_record_one_${suffix}`;
+  const r2 = `rag_inspect_record_two_${suffix}`;
+  const ch1 = `rag_inspect_chunk_one_${suffix}`;
+  const ch2 = `rag_inspect_chunk_two_${suffix}`;
+
+  withSqlite((db) => {
+    db.prepare(
+      `INSERT INTO rag_collections (id, name, description, owner, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)`,
+    ).run(c1, `Alpha ${suffix}`, "Alpha collection", "qa@test.local", now, now);
+    db.prepare(
+      `INSERT INTO rag_collections (id, name, description, owner, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)`,
+    ).run(c2, `Beta ${suffix}`, "Beta collection", "qa@test.local", now, now);
+
+    db.prepare(
+      `
+        INSERT INTO rag_records (id, collection_id, source_ref, source_type, status, metadata_json, error_code, error_detail, created_at, updated_at)
+        VALUES (?, ?, ?, 'document', 'indexed', ?, NULL, NULL, ?, ?)
+      `,
+    ).run(r1, c1, "docs/rag-alpha.md", JSON.stringify({ versionHash: "alpha-v1" }), now, now);
+    db.prepare(
+      `
+        INSERT INTO rag_records (id, collection_id, source_ref, source_type, status, metadata_json, error_code, error_detail, created_at, updated_at)
+        VALUES (?, ?, ?, 'document', 'failed', ?, 'RAG_PARSE_FAILED', 'broken', ?, ?)
+      `,
+    ).run(r2, c2, "docs/rag-beta.md", JSON.stringify({ versionHash: "beta-v1" }), now, now);
+
+    db.prepare(
+      `
+        INSERT INTO rag_chunks (id, record_id, chunk_index, content, metadata_json, start_offset, end_offset, created_at)
+        VALUES (?, ?, 0, ?, ?, 0, 64, ?)
+      `,
+    ).run(ch1, r1, "alpha preview content", JSON.stringify({ parser: "text" }), now);
+    db.prepare(
+      `
+        INSERT INTO rag_chunks (id, record_id, chunk_index, content, metadata_json, start_offset, end_offset, created_at)
+        VALUES (?, ?, 1, ?, ?, 65, 120, ?)
+      `,
+    ).run(ch2, r2, "beta preview content", JSON.stringify({ parser: "text" }), now);
+  });
+
+  const collectionsResponse = await fetch(
+    `${baseUrl}/plugin/rag/collections?query=${encodeURIComponent(`Alpha ${suffix}`)}&limit=1&page=1&sortBy=name&sortDir=asc`,
+    {
+      headers: { Authorization: `Bearer ${adminToken}` },
+    },
+  );
+  assert.equal(collectionsResponse.status, 200);
+  const collectionsJson = await asJson<{
+    ok: boolean;
+    data: { items: Array<{ id: string; name: string }>; pagination: { page: number; limit: number; total: number; pages: number } };
+  }>(collectionsResponse);
+  assert.equal(collectionsJson.ok, true);
+  assert.equal(collectionsJson.data.items.length, 1);
+  assert.equal(collectionsJson.data.items[0]?.id, c1);
+  assert.equal(collectionsJson.data.pagination.page, 1);
+  assert.equal(collectionsJson.data.pagination.limit, 1);
+  assert.equal(collectionsJson.data.pagination.total >= 1, true);
+
+  const recordsResponse = await fetch(
+    `${baseUrl}/plugin/rag/records?collectionId=${encodeURIComponent(c1)}&status=indexed&limit=1&page=1&sortBy=updatedAt&sortDir=desc`,
+    {
+      headers: { Authorization: `Bearer ${adminToken}` },
+    },
+  );
+  assert.equal(recordsResponse.status, 200);
+  const recordsJson = await asJson<{
+    ok: boolean;
+    data: {
+      items: Array<{ id: string; collectionId: string; status: string; extractedPreview: string }>;
+      pagination: { page: number; limit: number; total: number; pages: number };
+    };
+  }>(recordsResponse);
+  assert.equal(recordsJson.ok, true);
+  assert.equal(recordsJson.data.items.length, 1);
+  assert.equal(recordsJson.data.items[0]?.id, r1);
+  assert.equal(recordsJson.data.items[0]?.collectionId, c1);
+  assert.equal(recordsJson.data.items[0]?.status, "indexed");
+  assert.match(recordsJson.data.items[0]?.extractedPreview ?? "", /alpha preview content/i);
+  assert.equal(recordsJson.data.pagination.limit, 1);
+  assert.equal(recordsJson.data.pagination.page, 1);
+
+  const chunksResponse = await fetch(
+    `${baseUrl}/plugin/rag/chunks?recordId=${encodeURIComponent(r1)}&limit=1&page=1&sortBy=chunkIndex&sortDir=asc`,
+    {
+      headers: { Authorization: `Bearer ${adminToken}` },
+    },
+  );
+  assert.equal(chunksResponse.status, 200);
+  const chunksJson = await asJson<{
+    ok: boolean;
+    data: {
+      items: Array<{ id: string; recordId: string; chunkIndex: number; contentPreview: string }>;
+      pagination: { page: number; limit: number; total: number; pages: number };
+    };
+  }>(chunksResponse);
+  assert.equal(chunksJson.ok, true);
+  assert.equal(chunksJson.data.items.length, 1);
+  assert.equal(chunksJson.data.items[0]?.id, ch1);
+  assert.equal(chunksJson.data.items[0]?.recordId, r1);
+  assert.equal(chunksJson.data.items[0]?.chunkIndex, 0);
+  assert.match(chunksJson.data.items[0]?.contentPreview ?? "", /alpha preview content/i);
+  assert.equal(chunksJson.data.pagination.limit, 1);
+  assert.equal(chunksJson.data.pagination.page, 1);
+});
+
+test("rag record and chunk details include provenance and extraction fields", async () => {
+  const adminToken = await loginDirect("admin@test.local", "test-pass-123");
+  const suffix = `${Date.now()}`;
+  const now = new Date().toISOString();
+  const collectionId = `rag_detail_collection_${suffix}`;
+  const recordId = `rag_detail_record_${suffix}`;
+  const chunkId = `rag_detail_chunk_${suffix}`;
+
+  withSqlite((db) => {
+    db.prepare(
+      `INSERT INTO rag_collections (id, name, description, owner, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)`,
+    ).run(collectionId, `Detail ${suffix}`, "detail collection", "qa@test.local", now, now);
+
+    db.prepare(
+      `
+        INSERT INTO rag_records (id, collection_id, source_ref, source_type, status, metadata_json, error_code, error_detail, created_at, updated_at)
+        VALUES (?, ?, ?, 'document', 'indexed', ?, NULL, NULL, ?, ?)
+      `,
+    ).run(
+      recordId,
+      collectionId,
+      "docs/rag-detail.md",
+      JSON.stringify({
+        versionHash: "ver-123",
+        sourceUpdatedAt: "2026-03-28T12:00:00.000Z",
+        author: "qa",
+      }),
+      now,
+      now,
+    );
+
+    db.prepare(
+      `
+        INSERT INTO rag_chunks (id, record_id, chunk_index, content, metadata_json, start_offset, end_offset, created_at)
+        VALUES (?, ?, 2, ?, ?, 120, 240, ?)
+      `,
+    ).run(
+      chunkId,
+      recordId,
+      "Detailed extracted content for provenance verification in manual and automated QA.",
+      JSON.stringify({ parser: "pdf", page: 3 }),
+      now,
+    );
+
+    db.prepare(
+      `
+        INSERT INTO rag_embeddings (id, chunk_id, provider, model, vector_ref, dimensions, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?)
+      `,
+    ).run(`rag_embedding_${suffix}`, chunkId, "mock", "mock-embed-v1", "vec://mock/1", 1536, now);
+  });
+
+  const recordResponse = await fetch(`${baseUrl}/plugin/rag/records/${encodeURIComponent(recordId)}`, {
+    headers: { Authorization: `Bearer ${adminToken}` },
+  });
+  assert.equal(recordResponse.status, 200);
+  const recordJson = await asJson<{
+    ok: boolean;
+    data: {
+      id: string;
+      extractedPreview: string;
+      provenance: { sourceRef: string; sourceType: string; versionHash: string | null; sourceUpdatedAt: string | null };
+      chunks: { total: number; firstChunkIndex: number | null; lastChunkIndex: number | null };
+      metadata: { author?: string };
+    };
+  }>(recordResponse);
+  assert.equal(recordJson.ok, true);
+  assert.equal(recordJson.data.id, recordId);
+  assert.match(recordJson.data.extractedPreview, /Detailed extracted content/i);
+  assert.equal(recordJson.data.provenance.sourceRef, "docs/rag-detail.md");
+  assert.equal(recordJson.data.provenance.sourceType, "document");
+  assert.equal(recordJson.data.provenance.versionHash, "ver-123");
+  assert.equal(recordJson.data.provenance.sourceUpdatedAt, "2026-03-28T12:00:00.000Z");
+  assert.equal(recordJson.data.chunks.total, 1);
+  assert.equal(recordJson.data.chunks.firstChunkIndex, 2);
+  assert.equal(recordJson.data.chunks.lastChunkIndex, 2);
+  assert.equal(recordJson.data.metadata.author, "qa");
+
+  const chunkResponse = await fetch(`${baseUrl}/plugin/rag/chunks/${encodeURIComponent(chunkId)}`, {
+    headers: { Authorization: `Bearer ${adminToken}` },
+  });
+  assert.equal(chunkResponse.status, 200);
+  const chunkJson = await asJson<{
+    ok: boolean;
+    data: {
+      id: string;
+      chunkIndex: number;
+      startOffset: number | null;
+      endOffset: number | null;
+      contentPreview: string;
+      content: string;
+      provenance: { sourceRef: string; sourceType: string; versionHash: string | null };
+      metadata: { parser?: string; page?: number };
+      embeddings: { count: number; providers: string[]; models: string[] };
+    };
+  }>(chunkResponse);
+  assert.equal(chunkJson.ok, true);
+  assert.equal(chunkJson.data.id, chunkId);
+  assert.equal(chunkJson.data.chunkIndex, 2);
+  assert.equal(chunkJson.data.startOffset, 120);
+  assert.equal(chunkJson.data.endOffset, 240);
+  assert.match(chunkJson.data.contentPreview, /Detailed extracted content/i);
+  assert.match(chunkJson.data.content, /provenance verification/i);
+  assert.equal(chunkJson.data.provenance.sourceRef, "docs/rag-detail.md");
+  assert.equal(chunkJson.data.provenance.sourceType, "document");
+  assert.equal(chunkJson.data.provenance.versionHash, "ver-123");
+  assert.equal(chunkJson.data.metadata.parser, "pdf");
+  assert.equal(chunkJson.data.metadata.page, 3);
+  assert.equal(chunkJson.data.embeddings.count, 1);
+  assert.ok(chunkJson.data.embeddings.providers.includes("mock"));
+  assert.ok(chunkJson.data.embeddings.models.includes("mock-embed-v1"));
+});
+
+test("rag connector contract endpoint exposes required capabilities", async () => {
+  const adminToken = await loginDirect("admin@test.local", "test-pass-123");
+  withSqlite((db) => {
+    const now = new Date().toISOString();
+    db.prepare(
+      `
+        INSERT INTO integration_connectors (
+          id, name, provider, status, base_url, config_json, last_tested_at, test_error, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, NULL, NULL, ?, ?)
+        ON CONFLICT(id) DO UPDATE SET status = excluded.status, updated_at = excluded.updated_at
+      `,
+    ).run(
+      "connector_canto",
+      "Canto Storage",
+      "canto",
+      "connected",
+      "https://canto.example.test",
+      "{}",
+      now,
+      now,
+    );
+    db.prepare(
+      `
+        INSERT INTO integration_connectors (
+          id, name, provider, status, base_url, config_json, last_tested_at, test_error, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, NULL, NULL, ?, ?)
+        ON CONFLICT(id) DO UPDATE SET status = excluded.status, updated_at = excluded.updated_at
+      `,
+    ).run(
+      "connector_indesign",
+      "InDesign Server",
+      "indesign",
+      "connected",
+      "https://indesign.example.test",
+      "{}",
+      now,
+      now,
+    );
+  });
+
+  const response = await fetch(`${baseUrl}/plugin/rag/connectors`, {
+    headers: { Authorization: `Bearer ${adminToken}` },
+  });
+  assert.equal(response.status, 200);
+  const json = await asJson<{
+    ok: boolean;
+    data: Array<{
+      id: string;
+      provider: string;
+      category: string;
+      capabilities: {
+        listAssets: boolean;
+        fetchMetadata: boolean;
+        fetchContent: boolean;
+        emitSyncEvents: boolean;
+      };
+    }>;
+  }>(response);
+  assert.equal(json.ok, true);
+  assert.equal(json.data.length >= 2, true);
+  const canto = json.data.find((item) => item.provider === "canto");
+  const indesign = json.data.find((item) => item.provider === "indesign");
+  assert.ok(canto);
+  assert.ok(indesign);
+  assert.equal(canto?.category, "cloud_drive");
+  assert.equal(indesign?.category, "dam");
+  assert.equal(canto?.capabilities.listAssets, true);
+  assert.equal(canto?.capabilities.fetchMetadata, true);
+  assert.equal(canto?.capabilities.fetchContent, true);
+  assert.equal(canto?.capabilities.emitSyncEvents, true);
+});
+
+test("rag connector sync emits create/update/delete events and triggers reindex jobs", async () => {
+  const adminToken = await loginDirect("admin@test.local", "test-pass-123");
+  withSqlite((db) => {
+    const now = new Date().toISOString();
+    db.prepare(
+      `
+        INSERT INTO integration_connectors (
+          id, name, provider, status, base_url, config_json, last_tested_at, test_error, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, NULL, NULL, ?, ?)
+        ON CONFLICT(id) DO UPDATE SET status = excluded.status, updated_at = excluded.updated_at
+      `,
+    ).run(
+      "connector_canto",
+      "Canto Storage",
+      "canto",
+      "connected",
+      "https://canto.example.test",
+      "{}",
+      now,
+      now,
+    );
+  });
+
+  for (const eventType of ["create", "update", "delete"] as const) {
+    const response = await fetch(`${baseUrl}/plugin/rag/connectors/connector_canto/sync`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${adminToken}`,
+      },
+      body: JSON.stringify({
+        eventType,
+        limit: 1,
+        assetId: `asset_${eventType}_${Date.now()}`,
+        policyOutcome: "allow",
+        sensitive: false,
+      }),
+    });
+    assert.equal(response.status, 202);
+    const json = await asJson<{
+      ok: boolean;
+      data: {
+        jobsTriggered: number;
+        assetsProcessed: number;
+        events: Array<{ eventType: string; connectorId: string; assetId: string }>;
+      };
+    }>(response);
+    assert.equal(json.ok, true);
+    assert.equal(json.data.assetsProcessed, 1);
+    assert.equal(json.data.jobsTriggered >= 1, true);
+    assert.equal(json.data.events.length, 1);
+    assert.equal(json.data.events[0]?.eventType, eventType);
+    assert.equal(json.data.events[0]?.connectorId, "connector_canto");
+  }
+
+  withSqlite((db) => {
+    const eventCounts = db
+      .prepare(
+        `
+          SELECT event_type AS eventType, COUNT(1) AS total
+          FROM integration_sync_events
+          WHERE connector_id = 'connector_canto'
+          GROUP BY event_type
+        `,
+      )
+      .all() as Array<{ eventType: string; total: number }>;
+    assert.ok(eventCounts.some((row) => row.eventType === "create" && Number(row.total) >= 1));
+    assert.ok(eventCounts.some((row) => row.eventType === "update" && Number(row.total) >= 1));
+    assert.ok(eventCounts.some((row) => row.eventType === "delete" && Number(row.total) >= 1));
+
+    const jobCount = db
+      .prepare(
+        `
+          SELECT COUNT(1) AS total
+          FROM rag_index_jobs
+          WHERE idempotency_key LIKE 'connector-sync:connector_canto:%'
+        `,
+      )
+      .get() as { total: number } | undefined;
+    assert.equal(Number(jobCount?.total ?? 0) >= 3, true);
+  });
+});
+
+test("rag multimodal ingestion stores image/video/layout-package artifacts with source linkage", async () => {
+  const adminToken = await loginDirect("admin@test.local", "test-pass-123");
+  const fixtureSuffix = `${Date.now()}`;
+  const fixtures = [
+    {
+      sourceRef: `fixtures/text-${fixtureSuffix}.txt`,
+      mimeType: "text/plain",
+      assetClass: "text",
+      expectedField: null,
+    },
+    {
+      sourceRef: `fixtures/pdf-${fixtureSuffix}.pdf`,
+      mimeType: "application/pdf",
+      assetClass: "pdf",
+      expectedField: null,
+    },
+    {
+      sourceRef: `fixtures/image-${fixtureSuffix}.png`,
+      mimeType: "image/png",
+      assetClass: "image",
+      expectedField: "ocrText",
+    },
+    {
+      sourceRef: `fixtures/video-${fixtureSuffix}.mp4`,
+      mimeType: "video/mp4",
+      assetClass: "video",
+      expectedField: "transcript",
+    },
+    {
+      sourceRef: `fixtures/layout-${fixtureSuffix}.idml`,
+      mimeType: "application/vnd.adobe.indesign-idml-package",
+      assetClass: "layout_package",
+      expectedField: "textFrames",
+    },
+  ] as const;
+
+  const ingested: Array<{ sourceRef: string; recordId: string; chunkId: string; assetClass: string }> = [];
+  for (const fixture of fixtures) {
+    const response = await fetch(`${baseUrl}/plugin/rag/ingest`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${adminToken}`,
+      },
+      body: JSON.stringify({
+        sourceRef: fixture.sourceRef,
+        sourceType: "multimodal_fixture",
+        mimeType: fixture.mimeType,
+        assetClass: fixture.assetClass,
+        title: `Fixture ${fixture.assetClass}`,
+      }),
+    });
+    assert.equal(response.status, 202);
+    const json = await asJson<{
+      ok: boolean;
+      data: {
+        recordId: string;
+        chunkId: string;
+        assetClass: string;
+        artifacts: Record<string, unknown>;
+      };
+    }>(response);
+    assert.equal(json.ok, true);
+    assert.equal(json.data.assetClass, fixture.assetClass);
+    if (fixture.expectedField) {
+      assert.ok(json.data.artifacts[fixture.expectedField] !== undefined);
+    }
+    ingested.push({
+      sourceRef: fixture.sourceRef,
+      recordId: json.data.recordId,
+      chunkId: json.data.chunkId,
+      assetClass: json.data.assetClass,
+    });
+  }
+
+  withSqlite((db) => {
+    for (const item of ingested) {
+      const recordRow = db
+        .prepare(
+          `
+            SELECT source_ref AS sourceRef, metadata_json AS metadataJson
+            FROM rag_records
+            WHERE id = ?
+          `,
+        )
+        .get(item.recordId) as { sourceRef: string; metadataJson: string } | undefined;
+      assert.ok(recordRow);
+      assert.equal(recordRow?.sourceRef, item.sourceRef);
+      const recordMetadata = JSON.parse(recordRow?.metadataJson ?? "{}") as {
+        assetClass?: string;
+        artifacts?: Record<string, unknown>;
+      };
+      assert.equal(recordMetadata.assetClass, item.assetClass);
+      assert.ok(recordMetadata.artifacts && typeof recordMetadata.artifacts === "object");
+
+      const chunkRow = db
+        .prepare(
+          `
+            SELECT record_id AS recordId, metadata_json AS metadataJson, content
+            FROM rag_chunks
+            WHERE id = ?
+          `,
+        )
+        .get(item.chunkId) as { recordId: string; metadataJson: string; content: string } | undefined;
+      assert.ok(chunkRow);
+      assert.equal(chunkRow?.recordId, item.recordId);
+      assert.equal(typeof chunkRow?.content, "string");
+      assert.equal((chunkRow?.content?.length ?? 0) > 0, true);
+      const chunkMetadata = JSON.parse(chunkRow?.metadataJson ?? "{}") as {
+        assetClass?: string;
+        artifacts?: Record<string, unknown>;
+      };
+      assert.equal(chunkMetadata.assetClass, item.assetClass);
+      assert.ok(chunkMetadata.artifacts && typeof chunkMetadata.artifacts === "object");
+
+      const embeddingRow = db
+        .prepare(
+          `
+            SELECT provider, model, vector_ref AS vectorRef
+            FROM rag_embeddings
+            WHERE chunk_id = ?
+            LIMIT 1
+          `,
+        )
+        .get(item.chunkId) as { provider: string; model: string; vectorRef: string | null } | undefined;
+      assert.ok(embeddingRow);
+      assert.equal(typeof embeddingRow?.provider, "string");
+      assert.equal(typeof embeddingRow?.model, "string");
+      assert.equal((embeddingRow?.vectorRef?.length ?? 0) > 0, true);
+    }
+  });
+});
+
+test("rag connector capability mapping derives shared asset classes for indesign canva and other providers", async () => {
+  const adminToken = await loginDirect("admin@test.local", "test-pass-123");
+  const suffix = `${Date.now()}`;
+  const fixtures = [
+    {
+      provider: "indesign",
+      sourceRef: `indesign:campaign-layout-${suffix}.idml`,
+      mimeType: "application/vnd.adobe.indesign-idml-package",
+      expectedAssetClass: "layout_package",
+    },
+    {
+      provider: "canva",
+      sourceRef: `canva:hero-banner-${suffix}.png`,
+      mimeType: "image/png",
+      expectedAssetClass: "image",
+    },
+    {
+      provider: "generic",
+      sourceRef: `generic:playbook-${suffix}.pdf`,
+      mimeType: "application/pdf",
+      expectedAssetClass: "pdf",
+    },
+  ] as const;
+
+  for (const fixture of fixtures) {
+    const response = await fetch(`${baseUrl}/plugin/rag/ingest`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${adminToken}`,
+      },
+      body: JSON.stringify({
+        sourceType: `connector:${fixture.provider}`,
+        sourceRef: fixture.sourceRef,
+        mimeType: fixture.mimeType,
+        title: `${fixture.provider} fixture`,
+      }),
+    });
+    assert.equal(response.status, 202);
+    const json = await asJson<{ ok: boolean; data: { assetClass: string } }>(response);
+    assert.equal(json.ok, true);
+    assert.equal(json.data.assetClass, fixture.expectedAssetClass);
+  }
+
+  withSqlite((db) => {
+    for (const fixture of fixtures) {
+      const row = db
+        .prepare(
+          `
+            SELECT source_type AS sourceType, metadata_json AS metadataJson
+            FROM rag_records
+            WHERE source_ref = ?
+            ORDER BY created_at DESC
+            LIMIT 1
+          `,
+        )
+        .get(fixture.sourceRef) as { sourceType: string; metadataJson: string } | undefined;
+      assert.ok(row);
+      assert.equal(row?.sourceType, `connector:${fixture.provider}`);
+      const metadata = JSON.parse(row?.metadataJson ?? "{}") as { assetClass?: string };
+      assert.equal(metadata.assetClass, fixture.expectedAssetClass);
+    }
+  });
+});
+
+test("rag policy outcomes enforce allow warn deny and require_approval", async () => {
+  const adminToken = await loginDirect("admin@test.local", "test-pass-123");
+
+  const denied = await fetch(`${baseUrl}/plugin/rag/index`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${adminToken}`,
+    },
+    body: JSON.stringify({
+      sourceType: "document",
+      sourceRef: "docs/policy-deny.md",
+      sensitive: true,
+      policyOutcome: "deny",
+    }),
+  });
+  assert.equal(denied.status, 403);
+  const deniedJson = await asJson<{ error: string; policy: { outcome: string } }>(denied);
+  assert.equal(deniedJson.error, "policy_denied");
+  assert.equal(deniedJson.policy.outcome, "deny");
+
+  const approvalRequired = await fetch(`${baseUrl}/plugin/rag/index`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${adminToken}`,
+    },
+    body: JSON.stringify({
+      sourceType: "document",
+      sourceRef: "docs/policy-approval.md",
+      sensitive: true,
+      policyOutcome: "require_approval",
+    }),
+  });
+  assert.equal(approvalRequired.status, 202);
+  const approvalJson = await asJson<{
+    ok: boolean;
+    approvalRequired: boolean;
+    approvalRequestId: string;
+    policy: { outcome: string };
+  }>(approvalRequired);
+  assert.equal(approvalJson.ok, false);
+  assert.equal(approvalJson.approvalRequired, true);
+  assert.equal(typeof approvalJson.approvalRequestId, "string");
+  assert.equal(approvalJson.policy.outcome, "require_approval");
+
+  const warned = await fetch(`${baseUrl}/plugin/rag/index`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${adminToken}`,
+    },
+    body: JSON.stringify({
+      sourceType: "document",
+      sourceRef: "docs/policy-warn.md",
+      sensitive: true,
+      policyOutcome: "warn",
+      idempotencyKey: `rag-policy-warn-${Date.now()}`,
+    }),
+  });
+  assert.equal(warned.status, 202);
+  const warnedJson = await asJson<{ ok: boolean; data: { policy: { outcome: string } } }>(warned);
+  assert.equal(warnedJson.ok, true);
+  assert.equal(warnedJson.data.policy.outcome, "warn");
+});
+
+test("rag connector sync approval gate blocks sensitive sync until approval token is provided", async () => {
+  const adminToken = await loginDirect("admin@test.local", "test-pass-123");
+  withSqlite((db) => {
+    const now = new Date().toISOString();
+    db.prepare(
+      `
+        INSERT INTO integration_connectors (
+          id, name, provider, status, base_url, config_json, last_tested_at, test_error, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, NULL, NULL, ?, ?)
+        ON CONFLICT(id) DO UPDATE SET status = excluded.status, updated_at = excluded.updated_at
+      `,
+    ).run("connector_canto", "Canto Storage", "canto", "connected", "https://canto.example.test", "{}", now, now);
+  });
+
+  const blocked = await fetch(`${baseUrl}/plugin/rag/connectors/connector_canto/sync`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${adminToken}`,
+    },
+    body: JSON.stringify({
+      eventType: "update",
+      limit: 1,
+      sensitive: true,
+      policyOutcome: "require_approval",
+    }),
+  });
+  assert.equal(blocked.status, 202);
+  const blockedJson = await asJson<{
+    approvalRequired: boolean;
+    approvalRequestId: string;
+    policy: { outcome: string };
+  }>(blocked);
+  assert.equal(blockedJson.approvalRequired, true);
+  assert.equal(blockedJson.policy.outcome, "require_approval");
+
+  const allowed = await fetch(`${baseUrl}/plugin/rag/connectors/connector_canto/sync`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${adminToken}`,
+    },
+    body: JSON.stringify({
+      eventType: "update",
+      limit: 1,
+      sensitive: true,
+      policyOutcome: "require_approval",
+      approvalRequestId: blockedJson.approvalRequestId,
+      assetId: `asset-approval-${Date.now()}`,
+    }),
+  });
+  assert.equal(allowed.status, 202);
+  const allowedJson = await asJson<{ ok: boolean; data: { policy: { outcome: string }; jobsTriggered: number } }>(allowed);
+  assert.equal(allowedJson.ok, true);
+  assert.equal(allowedJson.data.policy.outcome, "require_approval");
+  assert.equal(allowedJson.data.jobsTriggered >= 1, true);
+});
+
+test("rag correlation id propagates across request to job and failure notification", async () => {
+  const adminToken = await loginDirect("admin@test.local", "test-pass-123");
+  const correlationId = `corr-rag-${Date.now()}`;
+  const response = await fetch(`${baseUrl}/plugin/rag/index`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${adminToken}`,
+      "x-correlation-id": correlationId,
+    },
+    body: JSON.stringify({
+      sourceType: "image",
+      sourceRef: "assets/correlation.png",
+      forceFailureCode: "RAG_CORR_FAIL",
+      forceFailurePhase: "embedding",
+      idempotencyKey: `rag-corr-${Date.now()}`,
+      policyOutcome: "allow",
+    }),
+  });
+  assert.equal(response.status, 202);
+  const json = await asJson<{ ok: boolean; data: { id: string; correlationId: string } }>(response);
+  assert.equal(json.ok, true);
+  assert.equal(json.data.correlationId, correlationId);
+
+  withSqlite((db) => {
+    const job = db
+      .prepare(`SELECT correlation_id AS correlationId FROM rag_index_jobs WHERE id = ?`)
+      .get(json.data.id) as { correlationId: string | null } | undefined;
+    assert.equal(job?.correlationId, correlationId);
+
+    const delivery = db
+      .prepare(
+        `
+          SELECT correlation_id AS correlationId
+          FROM notification_deliveries
+          WHERE event_type = 'rag.embedding.failed'
+          ORDER BY created_at DESC
+          LIMIT 1
+        `,
+      )
+      .get() as { correlationId: string | null } | undefined;
+    assert.equal(delivery?.correlationId, correlationId);
+  });
+});
+
+test("rag settings validation and kill switch behavior", async () => {
+  const adminToken = await loginDirect("admin@test.local", "test-pass-123");
+
+  const invalid = await fetch(`${baseUrl}/plugin/rag/settings`, {
+    method: "PUT",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${adminToken}`,
+    },
+    body: JSON.stringify({
+      vectorDbProvider: "",
+      topK: 999,
+      embeddingMode: "hybrid",
+      embeddingProvider: "",
+    }),
+  });
+  assert.equal(invalid.status, 400);
+  const invalidJson = await asJson<{ error: string; errors: string[] }>(invalid);
+  assert.equal(invalidJson.error, "settings_validation_failed");
+  assert.equal(invalidJson.errors.length > 0, true);
+  assert.ok(invalidJson.errors.some((item) => /embeddingMode/i.test(item)));
+  assert.ok(invalidJson.errors.some((item) => /embeddingProvider/i.test(item)));
+
+  const update = await fetch(`${baseUrl}/plugin/rag/settings`, {
+    method: "PUT",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${adminToken}`,
+    },
+    body: JSON.stringify({
+      vectorDbProvider: "sqlite_local",
+      embeddingMode: "external",
+      embeddingProvider: "openai",
+      embeddingModel: "embed-v2",
+      retrievalModel: "retrieval-v2",
+      topK: 6,
+      chunkSize: 900,
+      chunkOverlap: 100,
+      timeoutMs: 12000,
+      retryLimit: 4,
+      agenticModeEnabled: true,
+      deterministicFallbackEnabled: false,
+    }),
+  });
+  assert.equal(update.status, 200);
+  const updateJson = await asJson<{
+    ok: boolean;
+    data: { settings: { topK: number; agenticModeEnabled: boolean; embeddingMode: string; embeddingProvider: string }; warnings: string[] };
+  }>(
+    update,
+  );
+  assert.equal(updateJson.ok, true);
+  assert.equal(updateJson.data.settings.topK, 6);
+  assert.equal(updateJson.data.settings.agenticModeEnabled, false);
+  assert.equal(updateJson.data.settings.embeddingMode, "external");
+  assert.equal(updateJson.data.settings.embeddingProvider, "openai");
+  assert.ok(updateJson.data.warnings.includes("agentic_mode_blocked_by_kill_switch"));
+
+  const read = await fetch(`${baseUrl}/plugin/rag/settings`, {
+    headers: { Authorization: `Bearer ${adminToken}` },
+  });
+  assert.equal(read.status, 200);
+  const readJson = await asJson<{ ok: boolean; data: { runtime: { effectiveAgenticEnabled: boolean } } }>(read);
+  assert.equal(readJson.ok, true);
+  assert.equal(readJson.data.runtime.effectiveAgenticEnabled, false);
+});
+
+test("rag provider adapter returns normalized errors for disabled vector and missing embedding credentials", async () => {
+  const adminToken = await loginDirect("admin@test.local", "test-pass-123");
+
+  const disableVector = await fetch(`${baseUrl}/plugin/rag/settings`, {
+    method: "PUT",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${adminToken}`,
+    },
+    body: JSON.stringify({
+      vectorDbProvider: "disabled",
+      embeddingMode: "external",
+      embeddingProvider: "openai",
+      embeddingModel: "mock-embedding-v1",
+      retrievalModel: "mock-retrieval-v1",
+    }),
+  });
+  assert.equal(disableVector.status, 200);
+
+  const disabledQuery = await fetch(`${baseUrl}/plugin/rag/query`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${adminToken}`,
+    },
+    body: JSON.stringify({ query: "policy", topK: 3 }),
+  });
+  assert.equal(disabledQuery.status, 503);
+  const disabledJson = await asJson<{ ok: boolean; error: string }>(disabledQuery);
+  assert.equal(disabledJson.ok, false);
+  assert.equal(disabledJson.error, "vector_store_disabled");
+
+  const previousOpenAiKey = process.env.OPENAI_API_KEY;
+  const previousEmbeddingKey = process.env.RAG_EMBEDDING_API_KEY;
+  delete process.env.OPENAI_API_KEY;
+  delete process.env.RAG_EMBEDDING_API_KEY;
+
+  try {
+    const externalProviderNoKey = await fetch(`${baseUrl}/plugin/rag/settings`, {
+      method: "PUT",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${adminToken}`,
+      },
+      body: JSON.stringify({
+        vectorDbProvider: "sqlite_local",
+        embeddingMode: "external",
+        embeddingProvider: "cohere",
+        embeddingModel: "cohere-embed-v3",
+        retrievalModel: "mock-retrieval-v1",
+      }),
+    });
+    assert.equal(externalProviderNoKey.status, 200);
+
+    const ingestWithoutKey = await fetch(`${baseUrl}/plugin/rag/ingest`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${adminToken}`,
+      },
+      body: JSON.stringify({
+        sourceRef: `fixtures/provider-failure-${Date.now()}.txt`,
+        sourceType: "multimodal_fixture",
+        mimeType: "text/plain",
+        assetClass: "text",
+      }),
+    });
+    assert.equal(ingestWithoutKey.status, 503);
+    const ingestWithoutKeyJson = await asJson<{ ok: boolean; error: string }>(ingestWithoutKey);
+    assert.equal(ingestWithoutKeyJson.ok, false);
+    assert.equal(ingestWithoutKeyJson.error, "embedding_provider_unconfigured");
+  } finally {
+    if (previousOpenAiKey === undefined) {
+      delete process.env.OPENAI_API_KEY;
+    } else {
+      process.env.OPENAI_API_KEY = previousOpenAiKey;
+    }
+    if (previousEmbeddingKey === undefined) {
+      delete process.env.RAG_EMBEDDING_API_KEY;
+    } else {
+      process.env.RAG_EMBEDDING_API_KEY = previousEmbeddingKey;
+    }
+    await fetch(`${baseUrl}/plugin/rag/settings`, {
+      method: "PUT",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${adminToken}`,
+      },
+      body: JSON.stringify({
+        vectorDbProvider: "sqlite_local",
+        embeddingMode: "external",
+        embeddingProvider: "openai",
+        embeddingModel: "mock-embedding-v1",
+        retrievalModel: "mock-retrieval-v1",
+      }),
+    });
+  }
+});
+
+test("rag embedding test endpoint validates embedding coverage for all default input classes", async () => {
+  const adminToken = await loginDirect("admin@test.local", "test-pass-123");
+  const response = await fetch(`${baseUrl}/plugin/rag/embedding/test`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${adminToken}`,
+      "x-correlation-id": `corr-embed-matrix-${Date.now()}`,
+    },
+    body: JSON.stringify({
+      cleanupAfter: true,
+    }),
+  });
+  assert.equal(response.status, 200);
+  const json = await asJson<{
+    ok: boolean;
+    data: {
+      usedDefaultFixtures: boolean;
+      results: Array<{
+        id: string;
+        sourceType: string;
+        derivedAssetClass: string;
+        embeddingCount: number;
+        embeddingProviders: string[];
+        embeddingModels: string[];
+        status: "ok" | "error";
+        errorCode: string | null;
+      }>;
+    };
+  }>(response);
+  assert.equal(json.ok, true);
+  assert.equal(json.data.usedDefaultFixtures, true);
+  assert.equal(json.data.results.length >= 7, true);
+  const assetClasses = new Set(json.data.results.map((item) => item.derivedAssetClass));
+  for (const assetClass of ["text", "pdf", "image", "video", "layout_package", "audio", "unknown"] as const) {
+    assert.equal(assetClasses.has(assetClass), true, `missing assetClass=${assetClass}`);
+  }
+  for (const item of json.data.results) {
+    assert.equal(item.status, "ok");
+    assert.equal(item.errorCode, null);
+    assert.equal(item.embeddingCount > 0, true);
+    assert.equal(item.embeddingProviders.length > 0, true);
+    assert.equal(item.embeddingModels.length > 0, true);
+  }
+  assert.equal(json.data.results.some((item) => item.sourceType === "connector:indesign"), true);
+  assert.equal(json.data.results.some((item) => item.sourceType === "connector:canva"), true);
+});
+
 test("webhooks endpoints deny operator without webhooks:list permission", async () => {
   const operatorToken = await loginDirect("operator@test.local", "operator-pass-123");
   const response = await fetch(`${baseUrl}/plugin/webhooks/endpoints`, {
