@@ -1313,7 +1313,7 @@ class QaRunnerService {
   }> {
     this.syncMarkdownSuitesToDatabase();
     const files = this.listMarkdownCaseFiles(this.casesRoot);
-    return files.map((absolutePath) => {
+    const mapped = files.map((absolutePath) => {
       const parsed = this.parseMarkdownCaseSuite(absolutePath);
       const fileName = path.basename(absolutePath);
       const relativePath = path.relative(this.workspaceRoot, absolutePath);
@@ -1326,6 +1326,20 @@ class QaRunnerService {
         feature: parsed?.feature || "",
         date: parsed?.date || "",
       };
+    });
+    return mapped.sort((a, b) => {
+      const leftDate = a.date.trim();
+      const rightDate = b.date.trim();
+      if (leftDate && rightDate && leftDate !== rightDate) {
+        return rightDate.localeCompare(leftDate);
+      }
+      if (leftDate && !rightDate) {
+        return -1;
+      }
+      if (!leftDate && rightDate) {
+        return 1;
+      }
+      return a.fileName.localeCompare(b.fileName);
     });
   }
 
@@ -2378,7 +2392,47 @@ class QaRunnerService {
          ORDER BY name ASC`,
       )
       .all() as Array<Record<string, unknown>>;
-    return rows.map(mapSuiteRow);
+    const suites = rows.map(mapSuiteRow);
+
+    const metadataBySuiteId = new Map<string, { isMarkdown: boolean; sourceDate: string }>();
+    const metadataRows = this.db
+      .prepare(
+        `SELECT suite_id, playwright_map_json
+         FROM qa_cases
+         ORDER BY suite_id ASC, order_index ASC`,
+      )
+      .all() as Array<{ suite_id?: unknown; playwright_map_json?: unknown }>;
+    for (const row of metadataRows) {
+      const suiteId = asString(row.suite_id).trim();
+      if (!suiteId || metadataBySuiteId.has(suiteId)) {
+        continue;
+      }
+      const mapJson = typeof row.playwright_map_json === "string" ? row.playwright_map_json : "{}";
+      const parsed = parseJsonRecord(mapJson);
+      const isMarkdown = asString(parsed.source).trim() === "markdown";
+      const sourceDate = asString(parsed.sourceDate).trim();
+      metadataBySuiteId.set(suiteId, { isMarkdown, sourceDate });
+    }
+
+    return suites.sort((left, right) => {
+      const leftMeta = metadataBySuiteId.get(left.id) ?? { isMarkdown: false, sourceDate: "" };
+      const rightMeta = metadataBySuiteId.get(right.id) ?? { isMarkdown: false, sourceDate: "" };
+      if (leftMeta.isMarkdown !== rightMeta.isMarkdown) {
+        return leftMeta.isMarkdown ? -1 : 1;
+      }
+      if (leftMeta.isMarkdown && rightMeta.isMarkdown) {
+        if (leftMeta.sourceDate && rightMeta.sourceDate && leftMeta.sourceDate !== rightMeta.sourceDate) {
+          return rightMeta.sourceDate.localeCompare(leftMeta.sourceDate);
+        }
+        if (leftMeta.sourceDate && !rightMeta.sourceDate) {
+          return -1;
+        }
+        if (!leftMeta.sourceDate && rightMeta.sourceDate) {
+          return 1;
+        }
+      }
+      return left.name.localeCompare(right.name);
+    });
   }
 
   listCasesForSuite(suiteId: string): Array<QaCase & { steps: QaCaseStep[] }> {

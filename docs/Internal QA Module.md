@@ -249,3 +249,31 @@ Base path: `/plugin/qa`
 - [x] Add tester attribution and mark-done.
 - [x] Add manual route E2E with console/network assertions.
 - [x] Add scheduled alert-only execution path.
+
+## 18. Self-Healing and Suite Management (New Feature)
+### 18.1 Self-healing tests
+- [ ] Add failing-test ingestion from Playwright report/trace artifacts.
+- [ ] Add root-cause classifier (selector drift, timing, auth/session, environment, assertion mismatch).
+- [ ] Add deterministic self-heal proposal generator per failure category.
+- [ ] Add safe auto-apply scope (`test_only` by default, app-code changes require approval).
+- [ ] Add retry/retest loop with iteration cap and stop conditions.
+- [ ] Add rollback for failed auto-applied proposals.
+- [ ] Add audit log events for each heal attempt/result (`proposed`, `applied`, `retested`, `rolled_back`).
+
+### 18.2 Test-id suggestion assistant
+- [ ] Add analyzer for unstable selectors and missing stable hooks.
+- [ ] Add `data-testid` naming rule engine (`<area>-<feature>-<element>` kebab-case).
+- [ ] Add code-mod suggestion payloads for frontend files (diff previews).
+- [ ] Add one-click patch generation for `data-testid` additions with manual approval gate.
+- [ ] Add validation to prevent duplicate/conflicting `data-testid` values.
+- [ ] Add rule coverage in intelligent review output and fix proposals.
+
+### 18.3 Complete test suite management
+- [ ] Add suite registry view (manual markdown suites + Playwright suites + generated suites).
+- [ ] Add suite health dashboard (pass rate, flake rate, last run, owner, risk level).
+- [ ] Add suite ownership and review workflow (owner, approver, status transitions).
+- [ ] Add tag-based execution plans (`smoke`, `regression`, `security`, `release`).
+- [ ] Add dependency graph view between suites/features/plugins.
+- [ ] Add lifecycle actions: archive, restore, deprecate, and replacement mapping.
+- [ ] Add scheduled execution policies (on commit, nightly, pre-release) with alert routing.
+- [ ] Add exportable reports (JSON/Markdown) and webhook notifications for run outcomes.

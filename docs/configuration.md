@@ -32,10 +32,11 @@ Result is exposed by:
 
 ## Notes
 
-- Local development defaults:
+  - Local development defaults:
   - Frontend (Vite): `http://localhost:4173`
   - API (Express): `http://localhost:3001`
-  - `apps/web` now uses `--strictPort`, so if `4173` is already occupied `npm run dev:all` will fail fast instead of moving to another port.
+  - `apps/web` dev server binds `0.0.0.0` on port `4173` with `--strictPort` for remote/container compatibility.
+  - If `4173` is already occupied, `npm run dev:all` fails fast instead of silently moving to another port.
   - Optional in-app QA docs page: set `VITE_ENABLE_MANUAL_TEST_DOCS=true` to show `Manual Testing` under Documentation.
   - Optional QA AI mode UI: set `VITE_QA_RUNNER_AI_ENABLED=true` to show the AI Mode panel in QA Runner.
   - Backend QA runner API plugin toggle: `QA_RUNNER_ENABLED=true`.
