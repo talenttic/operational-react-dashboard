@@ -83,6 +83,8 @@ type WorkflowDecisionPayload = {
 
 type DispatchPolicyOutcome = "allow" | "warn" | "deny" | "require_approval";
 type AgenticMode = "disabled" | "bounded";
+type AiAnalysisMode = "deterministic" | "llm_assisted";
+type AiLlmProvider = "none" | "openai" | "azure_openai" | "anthropic" | "custom";
 
 type DispatchGuardrailContext = {
   decisionSource: "deterministic" | "agent";
@@ -96,6 +98,49 @@ type DispatchGuardrailContext = {
   approvalRequestId: string | null;
 };
 
+type AiWorkflowSettings = {
+  enabled: boolean;
+  analysisMode: AiAnalysisMode;
+  llmProvider: AiLlmProvider;
+  llmModel: string;
+  llmBaseUrl: string | null;
+  llmApiKeyRef: string | null;
+  temperature: number;
+  topP: number;
+  maxTokens: number;
+  briefValidationPrompt: string;
+  updatedAt: string;
+};
+
+type BriefAnalysisResult = {
+  summary: string;
+  completenessScore: number;
+  missingFields: string[];
+  warnings: string[];
+  recommendedMode: "automated" | "manual";
+  nextStage: "stage_a_rework" | "stage_b_ready";
+  parsed: {
+    campaignName: string | null;
+    campaignObjective: string | null;
+    dates: string | null;
+    targetAudience: string | null;
+    locations: string[];
+    keyMessaging: string | null;
+    ctas: string[];
+    assetTier: string | null;
+    requiredFormats: string[];
+    deadlines: string | null;
+    mainSponsor: string | null;
+  };
+  llm: {
+    mode: AiAnalysisMode;
+    enabled: boolean;
+    provider: AiLlmProvider;
+    model: string;
+    fallbackReason: string | null;
+  };
+};
+
 const asBoolean = (value: string | undefined, fallback: boolean): boolean => {
   if (value === undefined) {
     return fallback;
@@ -106,6 +151,217 @@ const asBoolean = (value: string | undefined, fallback: boolean): boolean => {
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
+
+const asString = (value: unknown): string | null => {
+  if (typeof value !== "string") {
+    return null;
+  }
+  const normalized = value.trim();
+  return normalized.length > 0 ? normalized : null;
+};
+
+const asNumber = (value: unknown): number | null => {
+  if (typeof value === "number" && Number.isFinite(value)) {
+    return value;
+  }
+  if (typeof value === "string") {
+    const parsed = Number(value);
+    if (Number.isFinite(parsed)) {
+      return parsed;
+    }
+  }
+  return null;
+};
+
+const clamp = (value: number, min: number, max: number): number => Math.min(max, Math.max(min, value));
+
+const asAiAnalysisMode = (value: unknown): AiAnalysisMode =>
+  String(value ?? "")
+    .trim()
+    .toLowerCase() === "llm_assisted"
+    ? "llm_assisted"
+    : "deterministic";
+
+const asAiLlmProvider = (value: unknown): AiLlmProvider => {
+  const normalized = String(value ?? "")
+    .trim()
+    .toLowerCase();
+  if (normalized === "openai") {
+    return "openai";
+  }
+  if (normalized === "azure_openai" || normalized === "azure-openai") {
+    return "azure_openai";
+  }
+  if (normalized === "anthropic") {
+    return "anthropic";
+  }
+  if (normalized === "custom") {
+    return "custom";
+  }
+  return "none";
+};
+
+const defaultBriefValidationPrompt =
+  "Validate campaign brief completeness and identify missing mandatory fields before concept generation.";
+
+const readSettingsFromEnv = (): AiWorkflowSettings => {
+  const now = new Date().toISOString();
+  const model = asString(process.env.AI_WORKFLOWS_LLM_MODEL) ?? "gpt-4.1-mini";
+  const maxTokens = asNumber(process.env.AI_WORKFLOWS_LLM_MAX_TOKENS) ?? 1200;
+  const temperature = asNumber(process.env.AI_WORKFLOWS_LLM_TEMPERATURE) ?? 0.1;
+  const topP = asNumber(process.env.AI_WORKFLOWS_LLM_TOP_P) ?? 1;
+
+  return {
+    enabled: asBoolean(process.env.AI_WORKFLOWS_LLM_ENABLED, false),
+    analysisMode: asAiAnalysisMode(process.env.AI_WORKFLOWS_ANALYSIS_MODE),
+    llmProvider: asAiLlmProvider(process.env.AI_WORKFLOWS_LLM_PROVIDER),
+    llmModel: model,
+    llmBaseUrl: asString(process.env.AI_WORKFLOWS_LLM_BASE_URL),
+    llmApiKeyRef: asString(process.env.AI_WORKFLOWS_LLM_API_KEY_REF),
+    temperature: clamp(temperature, 0, 2),
+    topP: clamp(topP, 0, 1),
+    maxTokens: clamp(Math.floor(maxTokens), 128, 8192),
+    briefValidationPrompt: asString(process.env.AI_WORKFLOWS_BRIEF_PROMPT) ?? defaultBriefValidationPrompt,
+    updatedAt: now,
+  };
+};
+
+const mergeSettings = (base: AiWorkflowSettings, candidate: unknown): AiWorkflowSettings => {
+  if (!isRecord(candidate)) {
+    return base;
+  }
+
+  const hasOwn = (key: string): boolean => Object.prototype.hasOwnProperty.call(candidate, key);
+  const temperature = asNumber(candidate.temperature);
+  const topP = asNumber(candidate.topP);
+  const maxTokens = asNumber(candidate.maxTokens);
+
+  return {
+    enabled: typeof candidate.enabled === "boolean" ? candidate.enabled : base.enabled,
+    analysisMode: candidate.analysisMode ? asAiAnalysisMode(candidate.analysisMode) : base.analysisMode,
+    llmProvider: candidate.llmProvider ? asAiLlmProvider(candidate.llmProvider) : base.llmProvider,
+    llmModel: asString(candidate.llmModel) ?? base.llmModel,
+    llmBaseUrl: hasOwn("llmBaseUrl") ? asString(candidate.llmBaseUrl) : base.llmBaseUrl,
+    llmApiKeyRef: hasOwn("llmApiKeyRef") ? asString(candidate.llmApiKeyRef) : base.llmApiKeyRef,
+    temperature: temperature === null ? base.temperature : clamp(temperature, 0, 2),
+    topP: topP === null ? base.topP : clamp(topP, 0, 1),
+    maxTokens: maxTokens === null ? base.maxTokens : clamp(Math.floor(maxTokens), 128, 8192),
+    briefValidationPrompt: asString(candidate.briefValidationPrompt) ?? base.briefValidationPrompt,
+    updatedAt: new Date().toISOString(),
+  };
+};
+
+const stringValueFromAliases = (source: Record<string, unknown>, aliases: string[]): string | null => {
+  for (const key of aliases) {
+    const raw = source[key];
+    if (typeof raw === "string") {
+      const trimmed = raw.trim();
+      if (trimmed.length > 0) {
+        return trimmed;
+      }
+    }
+  }
+  return null;
+};
+
+const arrayValueFromAliases = (source: Record<string, unknown>, aliases: string[]): string[] => {
+  for (const key of aliases) {
+    const raw = source[key];
+    if (Array.isArray(raw)) {
+      const normalized = raw
+        .map((value) => (typeof value === "string" ? value.trim() : ""))
+        .filter((value) => value.length > 0);
+      if (normalized.length > 0) {
+        return normalized;
+      }
+    }
+    if (typeof raw === "string" && raw.trim().length > 0) {
+      const normalized = raw
+        .split(",")
+        .map((value) => value.trim())
+        .filter((value) => value.length > 0);
+      if (normalized.length > 0) {
+        return normalized;
+      }
+    }
+  }
+  return [];
+};
+
+const analyzeBrief = (inputBrief: unknown, settings: AiWorkflowSettings): BriefAnalysisResult => {
+  const root = isRecord(inputBrief)
+    ? isRecord(inputBrief.brief)
+      ? (inputBrief.brief as Record<string, unknown>)
+      : inputBrief
+    : {};
+
+  const parsed = {
+    campaignName: stringValueFromAliases(root, ["campaignName", "campaign_name", "name", "title"]),
+    campaignObjective: stringValueFromAliases(root, ["campaignObjective", "campaign_objective", "objective"]),
+    dates: stringValueFromAliases(root, ["dates", "dateRange", "campaignDates"]),
+    targetAudience: stringValueFromAliases(root, ["targetAudience", "target_audience", "audience"]),
+    locations: arrayValueFromAliases(root, ["locations", "location"]),
+    keyMessaging: stringValueFromAliases(root, ["keyMessaging", "key_messages", "messaging"]),
+    ctas: arrayValueFromAliases(root, ["ctas", "cta", "callsToAction"]),
+    assetTier: stringValueFromAliases(root, ["assetTier", "asset_tier", "tier"]),
+    requiredFormats: arrayValueFromAliases(root, ["requiredFormats", "formats", "assetFormats"]),
+    deadlines: stringValueFromAliases(root, ["deadlines", "deadline"]),
+    mainSponsor: stringValueFromAliases(root, ["mainSponsor", "sponsor"]),
+  };
+
+  const missingFields: string[] = [];
+  if (!parsed.campaignName) missingFields.push("campaignName");
+  if (!parsed.campaignObjective) missingFields.push("campaignObjective");
+  if (!parsed.dates) missingFields.push("dates");
+  if (!parsed.targetAudience) missingFields.push("targetAudience");
+  if (parsed.locations.length < 1) missingFields.push("locations");
+  if (!parsed.keyMessaging) missingFields.push("keyMessaging");
+  if (parsed.ctas.length < 1) missingFields.push("ctas");
+  if (!parsed.assetTier) missingFields.push("assetTier");
+  if (parsed.requiredFormats.length < 1) missingFields.push("requiredFormats");
+  if (!parsed.deadlines) missingFields.push("deadlines");
+
+  const warnings: string[] = [];
+  if (!parsed.mainSponsor) {
+    warnings.push("mainSponsor not provided (optional).");
+  }
+  const tier = String(parsed.assetTier ?? "").trim().toLowerCase();
+  if (tier && !["bronze", "silver", "gold", "platinum", "diamond"].includes(tier)) {
+    warnings.push(`assetTier '${parsed.assetTier}' is not a known tier.`);
+  }
+  if (tier === "gold" || tier === "platinum" || tier === "diamond") {
+    warnings.push("High tier campaign detected: designer concept path is recommended.");
+  }
+
+  const requiredCount = 10;
+  const presentCount = requiredCount - missingFields.length;
+  const completenessScore = Math.round((presentCount / requiredCount) * 100);
+  const recommendedMode = tier === "bronze" || tier === "silver" ? "automated" : "manual";
+  const nextStage = missingFields.length > 0 ? "stage_a_rework" : "stage_b_ready";
+
+  const llmEnabled = settings.enabled && settings.analysisMode === "llm_assisted" && settings.llmProvider !== "none";
+  const llmFallbackReason = llmEnabled ? "llm_runtime_not_configured_using_deterministic_fallback" : null;
+
+  return {
+    summary:
+      missingFields.length > 0
+        ? `Brief incomplete: ${missingFields.length} mandatory field(s) missing.`
+        : "Brief complete and ready for Stage B.",
+    completenessScore,
+    missingFields,
+    warnings,
+    recommendedMode,
+    nextStage,
+    parsed,
+    llm: {
+      mode: settings.analysisMode,
+      enabled: llmEnabled,
+      provider: settings.llmProvider,
+      model: settings.llmModel,
+      fallbackReason: llmFallbackReason,
+    },
+  };
+};
 
 const asAgenticMode = (value: string | undefined): AgenticMode => {
   if (value?.trim().toLowerCase() === "bounded") {
@@ -303,6 +559,12 @@ class SqliteAiWorkflowsStore {
       );
 
       CREATE INDEX IF NOT EXISTS idx_workflow_sources_run_id ON workflow_sources(run_id);
+
+      CREATE TABLE IF NOT EXISTS ai_workflow_settings (
+        id TEXT PRIMARY KEY,
+        settings_json TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
     `);
     this.ensureDispatchColumns();
   }
@@ -1198,6 +1460,45 @@ class SqliteAiWorkflowsStore {
 
     return this.getRun(runId);
   }
+
+  getSettings(): AiWorkflowSettings {
+    const fromEnv = readSettingsFromEnv();
+    const row = this.db
+      .prepare(
+        `
+          SELECT settings_json AS settingsJson
+          FROM ai_workflow_settings
+          WHERE id = 'default'
+          LIMIT 1
+        `,
+      )
+      .get() as { settingsJson: string } | undefined;
+
+    if (!row) {
+      return fromEnv;
+    }
+
+    try {
+      const parsed = JSON.parse(row.settingsJson) as unknown;
+      return mergeSettings(fromEnv, parsed);
+    } catch {
+      return fromEnv;
+    }
+  }
+
+  updateSettings(candidate: unknown): AiWorkflowSettings {
+    const next = mergeSettings(this.getSettings(), candidate);
+    this.db
+      .prepare(
+        `
+          INSERT INTO ai_workflow_settings (id, settings_json, updated_at)
+          VALUES ('default', ?, ?)
+          ON CONFLICT(id) DO UPDATE SET settings_json = excluded.settings_json, updated_at = excluded.updated_at
+        `,
+      )
+      .run(JSON.stringify(next), next.updatedAt);
+    return next;
+  }
 }
 
 const storesByPath = new Map<string, SqliteAiWorkflowsStore>();
@@ -1217,10 +1518,33 @@ const buildRouter = (context: ApiPluginContext) => {
   const router = Router();
   const store = getStore(context.sqlitePath);
 
+  router.get("/settings", context.guards.permission("aiworkflows:list"), (_req, res) => {
+    const data = store.getSettings();
+    res.json({ ok: true, data });
+  });
+
+  router.put("/settings", context.guards.permission("aiworkflows:update"), (req, res) => {
+    const data = store.updateSettings(req.body ?? {});
+    res.json({ ok: true, data });
+  });
+
+  router.post("/briefs/analyze", context.guards.permission("aiworkflows:create"), (req, res) => {
+    const brief = req.body?.brief;
+    if (!isRecord(brief) && !isRecord(brief?.brief)) {
+      res.status(400).json({ ok: false, error: "brief object is required" });
+      return;
+    }
+    const settings = store.getSettings();
+    const data = analyzeBrief(brief, settings);
+    res.json({ ok: true, data });
+  });
+
   router.post("/triggers/trello", context.guards.permission("aiworkflows:create"), (req, res) => {
     const boardId = typeof req.body?.boardId === "string" ? req.body.boardId.trim() : "";
     const cardId = typeof req.body?.cardId === "string" ? req.body.cardId.trim() : "";
     const instruction = typeof req.body?.instruction === "string" ? req.body.instruction.trim() : "";
+    const brief = isRecord(req.body?.brief) ? req.body.brief : null;
+    const analyzeBeforeRun = req.body?.analyzeBrief !== false;
     const idempotencyKey =
       typeof req.body?.idempotencyKey === "string" && req.body.idempotencyKey.trim().length > 0
         ? req.body.idempotencyKey.trim()
@@ -1231,16 +1555,24 @@ const buildRouter = (context: ApiPluginContext) => {
       return;
     }
 
+    const analysis = brief && analyzeBeforeRun ? analyzeBrief(brief, store.getSettings()) : null;
     const run = store.createRun({
       triggerType: "trello",
       workflowKey: "trello_to_design_pipeline",
-      inputJson: JSON.stringify({ boardId, cardId, instruction, trigger: "trello" }),
+      inputJson: JSON.stringify({
+        boardId,
+        cardId,
+        instruction,
+        trigger: "trello",
+        brief,
+        briefAnalysis: analysis,
+      }),
       idempotencyKey,
       sourceType: "trello",
       sourceRef: cardId,
     });
 
-    res.status(201).json({ ok: true, data: run });
+    res.status(201).json({ ok: true, data: run, analysis });
   });
 
   router.post("/runs", context.guards.permission("aiworkflows:create"), (req, res) => {

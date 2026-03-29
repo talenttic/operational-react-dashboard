@@ -18,6 +18,7 @@ import { ChangeManagementPage } from "../pages/ChangeManagementPage";
 import { CronjobRunsPage, CronjobsPage } from "../pages/CronjobsPage";
 import { TenancyPage } from "../pages/TenancyPage";
 import { RagKnowledgePage } from "../pages/RagKnowledgePage";
+import { CampaignPipelinesPage } from "../pages/CampaignPipelinesPage";
 
 const asBoolean = (value: string | boolean | undefined, fallback: boolean): boolean => {
   if (value === undefined) {
@@ -175,7 +176,7 @@ export const customPlugins: AppPluginDefinition[] = [
     id: "ai-workflow-orchestrator",
     name: "AI Workflow Orchestrator",
     status: templateModeEnabled ? "inactive" : "active",
-    description: "Stateful orchestration for multi-system AI workflow pipeline runs.",
+    description: "AI workflow control plane with LLM settings, brief analysis, and run orchestration.",
     dependencies: pluginDependencyMap["ai-workflow-orchestrator"],
     resource: { name: "aiWorkflows", list: "/plugins/ai-workflows" },
     route: {
@@ -187,7 +188,7 @@ export const customPlugins: AppPluginDefinition[] = [
     id: "ai-workflow-run-detail",
     name: "AI Workflow Run Detail",
     status: templateModeEnabled ? "inactive" : "active",
-    description: "Route alias for run-level AI workflow detail views.",
+    description: "Direct run detail route for AI workflow executions.",
     dependencies: pluginDependencyMap["ai-workflow-run-detail"],
     route: {
       path: "/plugins/ai-workflows/:id",
@@ -270,6 +271,18 @@ export const customPlugins: AppPluginDefinition[] = [
     route: {
       path: "/plugins/rag/*",
       render: () => <RagKnowledgePage />,
+    },
+  },
+  {
+    id: "campaign-pipelines",
+    name: "Campaign Pipelines",
+    status: templateModeEnabled ? "inactive" : "active",
+    description: "Low-code campaign workflow control plane for validation, gating, and stage configuration.",
+    dependencies: pluginDependencyMap["campaign-pipelines"],
+    resource: { name: "campaign", list: "/plugins/campaign-pipelines" },
+    route: {
+      path: "/plugins/campaign-pipelines/*",
+      render: () => <CampaignPipelinesPage />,
     },
   },
 ];

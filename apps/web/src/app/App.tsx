@@ -277,6 +277,9 @@ type PluginNavSection = { title: string; items: ModuleNavItem[] };
 
 const getPluginNavMeta = (plugin: AppPluginDefinition): { section: string; icon: ReactNode } => {
   const id = plugin.id;
+  if (id.includes("rag")) return { section: "AI & Knowledge", icon: <SparkIcon /> };
+  if (id.includes("ai-workflow")) return { section: "AI & Knowledge", icon: <SparkIcon /> };
+  if (id.includes("campaign")) return { section: "Automation", icon: <WorkflowsIcon /> };
   if (id.includes("incident")) return { section: "Operations", icon: <DashboardIcon /> };
   if (id.includes("approval")) return { section: "Operations", icon: <RbacIcon /> };
   if (id.includes("policy")) return { section: "Operations", icon: <ShieldIcon /> };
@@ -291,7 +294,6 @@ const getPluginNavMeta = (plugin: AppPluginDefinition): { section: string; icon:
   if (id.includes("tenant")) return { section: "Governance", icon: <SystemIcon /> };
   if (id.includes("integration")) return { section: "Integrations", icon: <PlugIcon /> };
   if (id.includes("automations")) return { section: "Integrations", icon: <ServerIcon /> };
-  if (id.includes("ai-workflow")) return { section: "Automation", icon: <SparkIcon /> };
   return { section: "Automation", icon: <ServerIcon /> };
 };
 

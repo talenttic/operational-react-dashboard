@@ -1,276 +1,285 @@
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
+import { SectionHeader, SurfaceCard } from "../../components/Infographic";
 import { API_URL } from "../../config/runtime";
 import { apiFetch } from "../../auth/apiFetch";
-import { SectionHeader, SurfaceCard } from "../../components/Infographic";
 
-type WorkflowRunStatus = "queued" | "running" | "completed" | "failed" | "requires_review";
+type AiAnalysisMode = "deterministic" | "llm_assisted";
+type AiLlmProvider = "none" | "openai" | "azure_openai" | "anthropic" | "custom";
+
+type AiWorkflowSettings = {
+  enabled: boolean;
+  analysisMode: AiAnalysisMode;
+  llmProvider: AiLlmProvider;
+  llmModel: string;
+  llmBaseUrl: string | null;
+  llmApiKeyRef: string | null;
+  temperature: number;
+  topP: number;
+  maxTokens: number;
+  briefValidationPrompt: string;
+  updatedAt: string;
+};
+
+type BriefAnalysisResult = {
+  summary: string;
+  completenessScore: number;
+  missingFields: string[];
+  warnings: string[];
+  recommendedMode: "automated" | "manual";
+  nextStage: "stage_a_rework" | "stage_b_ready";
+  parsed: Record<string, unknown>;
+  llm: {
+    mode: AiAnalysisMode;
+    enabled: boolean;
+    provider: AiLlmProvider;
+    model: string;
+    fallbackReason: string | null;
+  };
+};
 
 type WorkflowRun = {
   id: string;
   triggerType: string;
   workflowKey: string;
-  status: WorkflowRunStatus;
+  status: string;
   correlationId: string;
+  createdAt: string;
   decisionJson: string | null;
-  createdAt: string;
-  updatedAt: string;
 };
 
-type WorkflowStep = {
-  id: string;
-  stepName: string;
-  status: string;
-  sequenceNo: number;
-  detailJson: string | null;
-  error: string | null;
+type WorkflowRunDetail = {
+  run: {
+    id: string;
+    status: string;
+    inputJson: string;
+    decisionJson: string | null;
+    correlationId: string;
+    updatedAt: string;
+  };
+  steps: Array<{ id: string; stepName: string; status: string; sequenceNo: number; detailJson: string | null }>;
+  decisions: Array<{ id: string; decisionType: string; result: string; outputJson: string }>;
+  dispatches: Array<{ id: string; targetSystem: string; status: string; createdAt: string }>;
+  sources: Array<{ id: string; sourceType: string; sourceRef: string; createdAt: string }>;
 };
 
-type WorkflowDecision = {
-  id: string;
-  decisionType: string;
-  result: string;
-  confidence: number | null;
-  outputJson: string;
+const defaultSettings: AiWorkflowSettings = {
+  enabled: false,
+  analysisMode: "deterministic",
+  llmProvider: "none",
+  llmModel: "gpt-4.1-mini",
+  llmBaseUrl: null,
+  llmApiKeyRef: null,
+  temperature: 0.1,
+  topP: 1,
+  maxTokens: 1200,
+  briefValidationPrompt:
+    "Validate campaign brief completeness and identify missing mandatory fields before concept generation.",
+  updatedAt: "",
 };
 
-type WorkflowDispatch = {
-  id: string;
-  targetSystem: string;
-  endpoint: string | null;
-  status: string;
-  attempts: number;
-  maxAttempts: number;
-  nextRetryAt: string | null;
-  createdAt: string;
-  error: string | null;
-};
-
-type WorkflowSource = {
-  id: string;
-  sourceType: string;
-  sourceRef: string;
-  createdAt: string;
-};
-
-type WorkflowDetail = {
-  run: WorkflowRun;
-  steps: WorkflowStep[];
-  decisions: WorkflowDecision[];
-  dispatches: WorkflowDispatch[];
-  sources: WorkflowSource[];
-};
+const defaultBriefJson = JSON.stringify(
+  {
+    campaignName: "Summer Launch",
+    campaignObjective: "Drive registrations",
+    dates: "2026-06-10",
+    targetAudience: "Families",
+    locations: ["London", "Leeds"],
+    keyMessaging: "Book early and save",
+    ctas: ["Book now"],
+    assetTier: "silver",
+    requiredFormats: ["a4_poster", "facebook_1200x628"],
+    deadlines: "2026-06-02",
+  },
+  null,
+  2,
+);
 
 export const AiWorkflowOrchestratorPage = () => {
   const navigate = useNavigate();
-  const { id: routeRunId } = useParams<{ id?: string }>();
-  const [runs, setRuns] = useState<WorkflowRun[]>([]);
-  const [selectedRunId, setSelectedRunId] = useState("");
-  const [detail, setDetail] = useState<WorkflowDetail | null>(null);
+  const params = useParams<{ id?: string }>();
+
+  const [settings, setSettings] = useState<AiWorkflowSettings>(defaultSettings);
+  const [savingSettings, setSavingSettings] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const [success, setSuccess] = useState("");
 
-  const [workflowKey, setWorkflowKey] = useState("trello_to_design_pipeline");
-  const [inputJson, setInputJson] = useState('{"ticketId":"TRELLO-1","task":"generate_layout"}');
-  const [idempotencyKey, setIdempotencyKey] = useState("");
+  const [briefJson, setBriefJson] = useState(defaultBriefJson);
+  const [analysis, setAnalysis] = useState<BriefAnalysisResult | null>(null);
+  const [analyzing, setAnalyzing] = useState(false);
 
-  const [trelloBoardId, setTrelloBoardId] = useState("board-demo");
-  const [trelloCardId, setTrelloCardId] = useState("card-demo");
-  const [trelloInstruction, setTrelloInstruction] = useState("Create ad draft and send to InDesign + Canto");
+  const [boardId, setBoardId] = useState("arc-board");
+  const [cardId, setCardId] = useState(`card-${Date.now()}`);
+  const [instruction, setInstruction] = useState("Validate and prepare campaign brief for concept stage.");
+  const [createRunLoading, setCreateRunLoading] = useState(false);
 
-  const selectedRun = useMemo(() => runs.find((run) => run.id === selectedRunId) ?? null, [runs, selectedRunId]);
+  const [runs, setRuns] = useState<WorkflowRun[]>([]);
+  const [selectedRunId, setSelectedRunId] = useState<string>("");
+  const [runDetail, setRunDetail] = useState<WorkflowRunDetail | null>(null);
 
-  const selectRun = (runId: string, pushRoute: boolean = true) => {
-    setSelectedRunId(runId);
-    if (pushRoute) {
-      navigate(`/plugins/ai-workflows/${encodeURIComponent(runId)}`);
-    }
-  };
+  const secondaryButtonClass =
+    "rounded-lg border border-surface-300 bg-white px-3 py-1.5 text-sm font-medium text-ink-700 transition hover:bg-surface-100 disabled:cursor-not-allowed disabled:opacity-60 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800";
 
-  const loadRuns = async () => {
-    const response = await apiFetch(`${API_URL}/plugin/ai-workflows/runs?limit=50`);
-    if (!response.ok) {
-      throw new Error(`Failed to load workflow runs (${response.status})`);
-    }
-    const json = (await response.json()) as { data?: WorkflowRun[] };
-    const nextRuns = json.data ?? [];
-    setRuns(nextRuns);
-    if (!selectedRunId && !routeRunId && nextRuns.length > 0) {
-      setSelectedRunId(nextRuns[0].id);
-    }
-  };
-
-  const loadDetail = async (runId: string) => {
-    if (!runId) {
-      setDetail(null);
-      return;
-    }
-    const response = await apiFetch(`${API_URL}/plugin/ai-workflows/runs/${encodeURIComponent(runId)}`);
-    if (!response.ok) {
-      throw new Error(`Failed to load run detail (${response.status})`);
-    }
-    const json = (await response.json()) as { data?: WorkflowDetail };
-    setDetail(json.data ?? null);
-  };
-
-  const refreshAll = async (nextSelectedRunId?: string) => {
+  const loadData = async () => {
     setLoading(true);
     setError("");
     try {
-      await loadRuns();
-      const targetRunId = nextSelectedRunId ?? selectedRunId;
-      if (targetRunId) {
-        await loadDetail(targetRunId);
+      const [settingsResponse, runsResponse] = await Promise.all([
+        apiFetch(`${API_URL}/plugin/ai-workflows/settings`),
+        apiFetch(`${API_URL}/plugin/ai-workflows/runs?limit=20`),
+      ]);
+
+      if (!settingsResponse.ok) {
+        throw new Error(`Failed to load AI settings (${settingsResponse.status})`);
       }
-    } catch (refreshError) {
-      setError(refreshError instanceof Error ? refreshError.message : "Failed to load AI workflow data");
+      if (!runsResponse.ok) {
+        throw new Error(`Failed to load AI runs (${runsResponse.status})`);
+      }
+
+      const settingsJson = (await settingsResponse.json()) as { data?: AiWorkflowSettings };
+      const runsJson = (await runsResponse.json()) as { data?: WorkflowRun[] };
+
+      setSettings(settingsJson.data ?? defaultSettings);
+      setRuns(runsJson.data ?? []);
+    } catch (loadError) {
+      setError(loadError instanceof Error ? loadError.message : "Failed to load AI workflow data");
     } finally {
       setLoading(false);
     }
   };
 
+  const loadRunDetail = async (runId: string) => {
+    try {
+      const response = await apiFetch(`${API_URL}/plugin/ai-workflows/runs/${encodeURIComponent(runId)}`);
+      if (!response.ok) {
+        throw new Error(`Failed to load run detail (${response.status})`);
+      }
+      const json = (await response.json()) as { data?: WorkflowRunDetail };
+      setRunDetail(json.data ?? null);
+      setSelectedRunId(runId);
+      navigate(`/plugins/ai-workflows/${encodeURIComponent(runId)}`, { replace: true });
+    } catch (runError) {
+      setError(runError instanceof Error ? runError.message : "Failed to load run detail");
+    }
+  };
+
   useEffect(() => {
-    void refreshAll();
+    void loadData();
   }, []);
 
   useEffect(() => {
-    if (!routeRunId) {
+    if (!params.id) {
       return;
     }
-    const decoded = decodeURIComponent(routeRunId);
-    setSelectedRunId(decoded);
-  }, [routeRunId]);
+    void loadRunDetail(params.id);
+  }, [params.id]);
 
-  useEffect(() => {
-    if (!selectedRunId) {
-      setDetail(null);
-      return;
-    }
-
-    void loadDetail(selectedRunId).catch((loadError) => {
-      setError(loadError instanceof Error ? loadError.message : "Failed to load workflow detail");
-    });
-  }, [selectedRunId]);
-
-  const createRun = async () => {
-    let parsedInput: unknown = {};
+  const parsedBrief = useMemo(() => {
     try {
-      parsedInput = JSON.parse(inputJson);
+      return JSON.parse(briefJson) as Record<string, unknown>;
     } catch {
-      throw new Error("Input JSON must be valid JSON");
+      return null;
     }
+  }, [briefJson]);
 
-    const response = await apiFetch(`${API_URL}/plugin/ai-workflows/runs`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        workflowKey,
-        triggerType: "api",
-        input: parsedInput,
-        idempotencyKey: idempotencyKey.trim() || undefined,
-      }),
-    });
-
-    if (!response.ok) {
-      throw new Error(`Failed to create run (${response.status})`);
+  const saveSettings = async () => {
+    setSavingSettings(true);
+    setError("");
+    setSuccess("");
+    try {
+      const response = await apiFetch(`${API_URL}/plugin/ai-workflows/settings`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(settings),
+      });
+      if (!response.ok) {
+        throw new Error(`Failed to save settings (${response.status})`);
+      }
+      const json = (await response.json()) as { data?: AiWorkflowSettings };
+      setSettings(json.data ?? settings);
+      setSuccess("AI settings updated.");
+    } catch (saveError) {
+      setError(saveError instanceof Error ? saveError.message : "Failed to save AI settings");
+    } finally {
+      setSavingSettings(false);
     }
-
-    const json = (await response.json()) as { data?: WorkflowRun };
-    const createdId = json.data?.id ?? "";
-    if (createdId) {
-      selectRun(createdId);
-    }
-    await refreshAll(createdId);
   };
 
-  const triggerTrello = async () => {
-    const response = await apiFetch(`${API_URL}/plugin/ai-workflows/triggers/trello`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        boardId: trelloBoardId,
-        cardId: trelloCardId,
-        instruction: trelloInstruction,
-        idempotencyKey: idempotencyKey.trim() || undefined,
-      }),
-    });
-
-    if (!response.ok) {
-      throw new Error(`Failed to trigger Trello workflow (${response.status})`);
-    }
-
-    const json = (await response.json()) as { data?: WorkflowRun };
-    const createdId = json.data?.id ?? "";
-    if (createdId) {
-      selectRun(createdId);
-    }
-    await refreshAll(createdId);
-  };
-
-  const replayRun = async () => {
-    if (!selectedRunId) {
+  const runAnalysis = async () => {
+    if (!parsedBrief) {
+      setError("Brief JSON is invalid.");
       return;
     }
 
-    const response = await apiFetch(`${API_URL}/plugin/ai-workflows/runs/${encodeURIComponent(selectedRunId)}/replay`, {
-      method: "POST",
-    });
-
-    if (!response.ok) {
-      throw new Error(`Failed to replay run (${response.status})`);
+    setAnalyzing(true);
+    setError("");
+    setSuccess("");
+    try {
+      const response = await apiFetch(`${API_URL}/plugin/ai-workflows/briefs/analyze`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ brief: parsedBrief }),
+      });
+      if (!response.ok) {
+        throw new Error(`Failed to analyze brief (${response.status})`);
+      }
+      const json = (await response.json()) as { data?: BriefAnalysisResult };
+      setAnalysis(json.data ?? null);
+      setSuccess("Brief analyzed.");
+    } catch (analysisError) {
+      setError(analysisError instanceof Error ? analysisError.message : "Failed to analyze brief");
+    } finally {
+      setAnalyzing(false);
     }
-
-    const json = (await response.json()) as { data?: WorkflowRun };
-    const replayedId = json.data?.id ?? "";
-    if (replayedId) {
-      selectRun(replayedId);
-    }
-    await refreshAll(replayedId);
   };
 
-  const dispatchRun = async () => {
-    if (!selectedRunId) {
+  const createTrelloRun = async () => {
+    if (!parsedBrief) {
+      setError("Brief JSON is invalid.");
       return;
     }
 
-    const response = await apiFetch(
-      `${API_URL}/plugin/ai-workflows/runs/${encodeURIComponent(selectedRunId)}/dispatch`,
-      {
+    setCreateRunLoading(true);
+    setError("");
+    setSuccess("");
+    try {
+      const response = await apiFetch(`${API_URL}/plugin/ai-workflows/triggers/trello`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          targetSystem: "indesign",
-          endpoint: "/jobs/create-design",
-          payload: {
-            runId: selectedRunId,
-            decision: detail?.decisions[0] ?? null,
-          },
+          boardId,
+          cardId,
+          instruction,
+          brief: parsedBrief,
+          analyzeBrief: true,
         }),
-      },
-    );
-
-    if (!response.ok) {
-      throw new Error(`Failed to dispatch run (${response.status})`);
+      });
+      if (!response.ok) {
+        throw new Error(`Failed to create workflow run (${response.status})`);
+      }
+      const json = (await response.json()) as { data?: WorkflowRun; analysis?: BriefAnalysisResult };
+      if (json.analysis) {
+        setAnalysis(json.analysis);
+      }
+      if (json.data?.id) {
+        await Promise.all([loadData(), loadRunDetail(json.data.id)]);
+      } else {
+        await loadData();
+      }
+      setSuccess("Trello-triggered workflow run created.");
+    } catch (runError) {
+      setError(runError instanceof Error ? runError.message : "Failed to create workflow run");
+    } finally {
+      setCreateRunLoading(false);
     }
-
-    await refreshAll(selectedRunId);
-  };
-
-  const retryDispatch = async (dispatchId: string) => {
-    const response = await apiFetch(`${API_URL}/plugin/ai-workflows/dispatches/${encodeURIComponent(dispatchId)}/retry`, {
-      method: "POST",
-    });
-    if (!response.ok) {
-      throw new Error(`Failed to retry dispatch (${response.status})`);
-    }
-    await refreshAll(selectedRunId || undefined);
   };
 
   return (
     <div className="space-y-6">
       <SectionHeader
         title="AI Workflow Orchestrator"
-        subtitle="Trigger pipeline runs, inspect deterministic decision flow, replay, and dispatch downstream actions."
+        subtitle="Configure LLM settings, validate Trello briefs with AI analysis, and run workflow executions."
       />
 
       {error ? (
@@ -278,238 +287,304 @@ export const AiWorkflowOrchestratorPage = () => {
           <p className="text-sm text-rose-500">{error}</p>
         </SurfaceCard>
       ) : null}
+      {success ? (
+        <SurfaceCard>
+          <p className="text-sm text-emerald-600">{success}</p>
+        </SurfaceCard>
+      ) : null}
 
       <SurfaceCard>
-        <div className="flex items-center justify-between gap-3">
+        <div className="flex items-center justify-between gap-4">
           <p className="text-sm text-ink-600 dark:text-slate-300">
-            Open this page at <code>/plugins/ai-workflows</code> or <code>/plugins/ai-workflows/:id</code>.
+            AI plugin status: use these settings to enable deterministic or LLM-assisted brief analysis in workflows.
           </p>
-          <button
-            type="button"
-            onClick={() => void refreshAll()}
-            disabled={loading}
-            className="rounded-lg border border-ink-200 px-3 py-1.5 text-sm font-medium text-ink-700 transition hover:bg-ink-50 disabled:cursor-not-allowed disabled:opacity-60 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
-          >
+          <button type="button" onClick={() => void loadData()} disabled={loading} className={secondaryButtonClass}>
             {loading ? "Refreshing..." : "Refresh"}
           </button>
         </div>
       </SurfaceCard>
 
-      <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
+      <SurfaceCard>
+        <h3 className="text-base font-semibold text-ink-900 dark:text-white">LLM Settings</h3>
+        <div className="mt-3 grid grid-cols-1 gap-3 md:grid-cols-3">
+          <label className="text-xs text-ink-600 dark:text-slate-300">
+            Enabled
+            <select
+              value={settings.enabled ? "yes" : "no"}
+              onChange={(event) => setSettings((prev) => ({ ...prev, enabled: event.target.value === "yes" }))}
+              className="mt-1 w-full rounded-md border border-ink-200 px-2 py-1.5 text-sm dark:border-slate-700 dark:bg-slate-900"
+            >
+              <option value="no">Disabled</option>
+              <option value="yes">Enabled</option>
+            </select>
+          </label>
+
+          <label className="text-xs text-ink-600 dark:text-slate-300">
+            Analysis mode
+            <select
+              value={settings.analysisMode}
+              onChange={(event) =>
+                setSettings((prev) => ({ ...prev, analysisMode: event.target.value as AiAnalysisMode }))
+              }
+              className="mt-1 w-full rounded-md border border-ink-200 px-2 py-1.5 text-sm dark:border-slate-700 dark:bg-slate-900"
+            >
+              <option value="deterministic">deterministic</option>
+              <option value="llm_assisted">llm_assisted</option>
+            </select>
+          </label>
+
+          <label className="text-xs text-ink-600 dark:text-slate-300">
+            Provider
+            <select
+              value={settings.llmProvider}
+              onChange={(event) => setSettings((prev) => ({ ...prev, llmProvider: event.target.value as AiLlmProvider }))}
+              className="mt-1 w-full rounded-md border border-ink-200 px-2 py-1.5 text-sm dark:border-slate-700 dark:bg-slate-900"
+            >
+              <option value="none">none</option>
+              <option value="openai">openai</option>
+              <option value="azure_openai">azure_openai</option>
+              <option value="anthropic">anthropic</option>
+              <option value="custom">custom</option>
+            </select>
+          </label>
+
+          <label className="text-xs text-ink-600 dark:text-slate-300">
+            Model
+            <input
+              value={settings.llmModel}
+              onChange={(event) => setSettings((prev) => ({ ...prev, llmModel: event.target.value }))}
+              className="mt-1 w-full rounded-md border border-ink-200 px-2 py-1.5 text-sm dark:border-slate-700 dark:bg-slate-900"
+            />
+          </label>
+
+          <label className="text-xs text-ink-600 dark:text-slate-300">
+            API key reference
+            <input
+              value={settings.llmApiKeyRef ?? ""}
+              onChange={(event) => setSettings((prev) => ({ ...prev, llmApiKeyRef: event.target.value || null }))}
+              placeholder="secret://ai/openai_key"
+              className="mt-1 w-full rounded-md border border-ink-200 px-2 py-1.5 text-sm dark:border-slate-700 dark:bg-slate-900"
+            />
+          </label>
+
+          <label className="text-xs text-ink-600 dark:text-slate-300">
+            Base URL
+            <input
+              value={settings.llmBaseUrl ?? ""}
+              onChange={(event) => setSettings((prev) => ({ ...prev, llmBaseUrl: event.target.value || null }))}
+              placeholder="https://api.openai.com/v1"
+              className="mt-1 w-full rounded-md border border-ink-200 px-2 py-1.5 text-sm dark:border-slate-700 dark:bg-slate-900"
+            />
+          </label>
+
+          <label className="text-xs text-ink-600 dark:text-slate-300">
+            Temperature
+            <input
+              type="number"
+              step="0.1"
+              min={0}
+              max={2}
+              value={settings.temperature}
+              onChange={(event) =>
+                setSettings((prev) => ({ ...prev, temperature: Number(event.target.value || 0) }))
+              }
+              className="mt-1 w-full rounded-md border border-ink-200 px-2 py-1.5 text-sm dark:border-slate-700 dark:bg-slate-900"
+            />
+          </label>
+
+          <label className="text-xs text-ink-600 dark:text-slate-300">
+            Top P
+            <input
+              type="number"
+              step="0.05"
+              min={0}
+              max={1}
+              value={settings.topP}
+              onChange={(event) => setSettings((prev) => ({ ...prev, topP: Number(event.target.value || 0) }))}
+              className="mt-1 w-full rounded-md border border-ink-200 px-2 py-1.5 text-sm dark:border-slate-700 dark:bg-slate-900"
+            />
+          </label>
+
+          <label className="text-xs text-ink-600 dark:text-slate-300">
+            Max tokens
+            <input
+              type="number"
+              min={128}
+              max={8192}
+              value={settings.maxTokens}
+              onChange={(event) => setSettings((prev) => ({ ...prev, maxTokens: Number(event.target.value || 0) }))}
+              className="mt-1 w-full rounded-md border border-ink-200 px-2 py-1.5 text-sm dark:border-slate-700 dark:bg-slate-900"
+            />
+          </label>
+        </div>
+
+        <label className="mt-3 block text-xs text-ink-600 dark:text-slate-300">
+          Brief validation prompt
+          <textarea
+            value={settings.briefValidationPrompt}
+            onChange={(event) => setSettings((prev) => ({ ...prev, briefValidationPrompt: event.target.value }))}
+            rows={3}
+            className="mt-1 w-full rounded-md border border-ink-200 px-2 py-1.5 text-sm dark:border-slate-700 dark:bg-slate-900"
+          />
+        </label>
+
+        <div className="mt-3">
+          <button type="button" onClick={() => void saveSettings()} disabled={savingSettings} className={secondaryButtonClass}>
+            {savingSettings ? "Saving..." : "Save Settings"}
+          </button>
+        </div>
+      </SurfaceCard>
+
+      <SurfaceCard>
+        <h3 className="text-base font-semibold text-ink-900 dark:text-white">Analyze Brief</h3>
+        <p className="mt-1 text-xs text-ink-600 dark:text-slate-300">
+          Paste a Trello brief JSON payload and run AI validation before moving to Stage B.
+        </p>
+        <textarea
+          value={briefJson}
+          onChange={(event) => setBriefJson(event.target.value)}
+          rows={14}
+          className="mt-3 w-full rounded-md border border-ink-200 px-2 py-1.5 font-mono text-xs dark:border-slate-700 dark:bg-slate-900"
+        />
+        <div className="mt-3 flex flex-wrap gap-2">
+          <button type="button" onClick={() => void runAnalysis()} disabled={analyzing} className={secondaryButtonClass}>
+            {analyzing ? "Analyzing..." : "Analyze Brief"}
+          </button>
+          <button type="button" onClick={() => setBriefJson(defaultBriefJson)} className={secondaryButtonClass}>
+            Reset Sample
+          </button>
+        </div>
+        {analysis ? (
+          <div className="mt-3 rounded-md border border-ink-200 p-3 text-sm dark:border-slate-700">
+            <p className="font-semibold text-ink-900 dark:text-white">{analysis.summary}</p>
+            <p className="mt-1 text-xs text-ink-600 dark:text-slate-300">
+              completeness: {analysis.completenessScore}% | recommended mode: {analysis.recommendedMode} | next stage:{" "}
+              {analysis.nextStage}
+            </p>
+            <p className="mt-1 text-xs text-ink-600 dark:text-slate-300">
+              llm mode: {analysis.llm.mode} | provider: {analysis.llm.provider} | model: {analysis.llm.model}
+            </p>
+            {analysis.missingFields.length > 0 ? (
+              <p className="mt-2 text-xs text-rose-500">missing: {analysis.missingFields.join(", ")}</p>
+            ) : null}
+            {analysis.warnings.length > 0 ? (
+              <p className="mt-1 text-xs text-amber-500">warnings: {analysis.warnings.join(" | ")}</p>
+            ) : null}
+          </div>
+        ) : null}
+      </SurfaceCard>
+
+      <SurfaceCard>
+        <h3 className="text-base font-semibold text-ink-900 dark:text-white">Trigger Trello Workflow Run</h3>
+        <div className="mt-3 grid grid-cols-1 gap-3 md:grid-cols-3">
+          <input
+            value={boardId}
+            onChange={(event) => setBoardId(event.target.value)}
+            placeholder="board id"
+            className="rounded-md border border-ink-200 px-2 py-1.5 text-sm dark:border-slate-700 dark:bg-slate-900"
+          />
+          <input
+            value={cardId}
+            onChange={(event) => setCardId(event.target.value)}
+            placeholder="card id"
+            className="rounded-md border border-ink-200 px-2 py-1.5 text-sm dark:border-slate-700 dark:bg-slate-900"
+          />
+          <input
+            value={instruction}
+            onChange={(event) => setInstruction(event.target.value)}
+            placeholder="workflow instruction"
+            className="rounded-md border border-ink-200 px-2 py-1.5 text-sm dark:border-slate-700 dark:bg-slate-900"
+          />
+        </div>
+        <div className="mt-3">
+          <button
+            type="button"
+            onClick={() => void createTrelloRun()}
+            disabled={createRunLoading}
+            className={secondaryButtonClass}
+          >
+            {createRunLoading ? "Creating..." : "Create Workflow Run"}
+          </button>
+        </div>
+      </SurfaceCard>
+
+      <SurfaceCard>
+        <h3 className="text-base font-semibold text-ink-900 dark:text-white">Recent Runs</h3>
+        <div className="mt-3 overflow-x-auto">
+          <table className="w-full min-w-[840px] border-collapse text-left text-sm">
+            <thead>
+              <tr className="border-b border-ink-200 dark:border-slate-700">
+                <th className="py-2">Run</th>
+                <th className="py-2">Trigger</th>
+                <th className="py-2">Workflow</th>
+                <th className="py-2">Status</th>
+                <th className="py-2">Created</th>
+                <th className="py-2">Action</th>
+              </tr>
+            </thead>
+            <tbody>
+              {runs.map((run) => (
+                <tr key={run.id} className="border-b border-ink-100 dark:border-slate-800">
+                  <td className="py-2 font-mono text-xs">{run.id}</td>
+                  <td className="py-2">{run.triggerType}</td>
+                  <td className="py-2">{run.workflowKey}</td>
+                  <td className="py-2">{run.status}</td>
+                  <td className="py-2">{run.createdAt}</td>
+                  <td className="py-2">
+                    <button type="button" onClick={() => void loadRunDetail(run.id)} className={secondaryButtonClass}>
+                      Open
+                    </button>
+                  </td>
+                </tr>
+              ))}
+              {runs.length === 0 ? (
+                <tr>
+                  <td colSpan={6} className="py-3 text-xs text-ink-500 dark:text-slate-400">
+                    No workflow runs yet.
+                  </td>
+                </tr>
+              ) : null}
+            </tbody>
+          </table>
+        </div>
+      </SurfaceCard>
+
+      {runDetail ? (
         <SurfaceCard>
-          <h3 className="text-base font-semibold text-ink-900 dark:text-white">Create API Run</h3>
-          <div className="mt-3 grid grid-cols-1 gap-3">
-            <input
-              value={workflowKey}
-              onChange={(event) => setWorkflowKey(event.target.value)}
-              className="rounded-md border border-ink-200 px-2 py-1.5 text-sm dark:border-slate-700 dark:bg-slate-900"
-              placeholder="Workflow key"
-            />
-            <textarea
-              value={inputJson}
-              onChange={(event) => setInputJson(event.target.value)}
-              rows={4}
-              className="rounded-md border border-ink-200 px-2 py-1.5 text-sm dark:border-slate-700 dark:bg-slate-900"
-            />
-            <input
-              value={idempotencyKey}
-              onChange={(event) => setIdempotencyKey(event.target.value)}
-              className="rounded-md border border-ink-200 px-2 py-1.5 text-sm dark:border-slate-700 dark:bg-slate-900"
-              placeholder="Idempotency key (optional)"
-            />
+          <h3 className="text-base font-semibold text-ink-900 dark:text-white">Run Detail: {selectedRunId}</h3>
+          <p className="mt-1 text-xs text-ink-600 dark:text-slate-300">
+            status: {runDetail.run.status} | steps: {runDetail.steps.length} | decisions: {runDetail.decisions.length} |
+            dispatches: {runDetail.dispatches.length}
+          </p>
+          <div className="mt-3 grid grid-cols-1 gap-3 md:grid-cols-2">
+            <div>
+              <p className="text-xs font-semibold text-ink-700 dark:text-slate-200">Input JSON</p>
+              <pre className="mt-1 overflow-auto rounded-md border border-ink-200 bg-surface-50 p-2 text-xs dark:border-slate-700 dark:bg-slate-900">
+                {runDetail.run.inputJson}
+              </pre>
+            </div>
+            <div>
+              <p className="text-xs font-semibold text-ink-700 dark:text-slate-200">Decision JSON</p>
+              <pre className="mt-1 overflow-auto rounded-md border border-ink-200 bg-surface-50 p-2 text-xs dark:border-slate-700 dark:bg-slate-900">
+                {runDetail.run.decisionJson ?? "(none)"}
+              </pre>
+            </div>
+          </div>
+          <div className="mt-3">
             <button
               type="button"
-              onClick={() =>
-                void createRun().catch((createError) => {
-                  setError(createError instanceof Error ? createError.message : "Failed to create run");
-                })
-              }
-              className="w-fit rounded-lg border border-ink-200 px-3 py-1.5 text-sm font-medium text-ink-700 transition hover:bg-ink-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
+              onClick={() => {
+                setRunDetail(null);
+                setSelectedRunId("");
+                navigate("/plugins/ai-workflows", { replace: true });
+              }}
+              className={secondaryButtonClass}
             >
-              Create Run
+              Close Detail
             </button>
           </div>
         </SurfaceCard>
-
-        <SurfaceCard>
-          <h3 className="text-base font-semibold text-ink-900 dark:text-white">Trigger from Trello</h3>
-          <div className="mt-3 grid grid-cols-1 gap-3">
-            <input
-              value={trelloBoardId}
-              onChange={(event) => setTrelloBoardId(event.target.value)}
-              className="rounded-md border border-ink-200 px-2 py-1.5 text-sm dark:border-slate-700 dark:bg-slate-900"
-              placeholder="Board ID"
-            />
-            <input
-              value={trelloCardId}
-              onChange={(event) => setTrelloCardId(event.target.value)}
-              className="rounded-md border border-ink-200 px-2 py-1.5 text-sm dark:border-slate-700 dark:bg-slate-900"
-              placeholder="Card ID"
-            />
-            <input
-              value={trelloInstruction}
-              onChange={(event) => setTrelloInstruction(event.target.value)}
-              className="rounded-md border border-ink-200 px-2 py-1.5 text-sm dark:border-slate-700 dark:bg-slate-900"
-              placeholder="Instruction"
-            />
-            <button
-              type="button"
-              onClick={() =>
-                void triggerTrello().catch((triggerError) => {
-                  setError(
-                    triggerError instanceof Error ? triggerError.message : "Failed to trigger Trello workflow",
-                  );
-                })
-              }
-              className="w-fit rounded-lg border border-ink-200 px-3 py-1.5 text-sm font-medium text-ink-700 transition hover:bg-ink-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
-            >
-              Trigger Trello
-            </button>
-          </div>
-        </SurfaceCard>
-      </div>
-
-      <div className="grid grid-cols-1 gap-4 xl:grid-cols-3">
-        <SurfaceCard>
-          <h3 className="text-base font-semibold text-ink-900 dark:text-white">Recent Runs</h3>
-          <div className="mt-3 space-y-2">
-            {runs.map((run) => (
-              <button
-                key={run.id}
-                type="button"
-                onClick={() => selectRun(run.id)}
-                className={`w-full rounded-lg border px-3 py-2 text-left text-sm transition ${
-                  run.id === selectedRunId
-                    ? "border-brand-400 bg-brand-50 text-brand-900 dark:border-brand-500 dark:bg-brand-900/20 dark:text-brand-100"
-                    : "border-ink-200 text-ink-700 hover:bg-ink-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
-                }`}
-              >
-                <p className="font-semibold">{run.workflowKey}</p>
-                <p className="text-xs">{run.id}</p>
-                <p className="text-xs">{run.status}</p>
-              </button>
-            ))}
-            {runs.length === 0 ? <p className="text-sm text-ink-600 dark:text-slate-300">No runs yet.</p> : null}
-          </div>
-        </SurfaceCard>
-
-        <SurfaceCard className="xl:col-span-2">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h3 className="text-base font-semibold text-ink-900 dark:text-white">Run Detail</h3>
-            <div className="flex gap-2">
-              <button
-                type="button"
-                onClick={() =>
-                  void replayRun().catch((replayError) => {
-                    setError(replayError instanceof Error ? replayError.message : "Failed to replay run");
-                  })
-                }
-                disabled={!selectedRun}
-                className="rounded-md border border-ink-200 px-2 py-1 text-xs font-medium text-ink-700 transition hover:bg-ink-50 disabled:cursor-not-allowed disabled:opacity-60 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
-              >
-                Replay
-              </button>
-              <button
-                type="button"
-                onClick={() =>
-                  void dispatchRun().catch((dispatchError) => {
-                    setError(dispatchError instanceof Error ? dispatchError.message : "Failed to dispatch run");
-                  })
-                }
-                disabled={!selectedRun}
-                className="rounded-md border border-ink-200 px-2 py-1 text-xs font-medium text-ink-700 transition hover:bg-ink-50 disabled:cursor-not-allowed disabled:opacity-60 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
-              >
-                Dispatch
-              </button>
-            </div>
-          </div>
-
-          {detail ? (
-            <div className="mt-3 space-y-4 text-sm">
-              <div>
-                <p>
-                  <strong>Run:</strong> {detail.run.id}
-                </p>
-                <p>
-                  <strong>Status:</strong> {detail.run.status}
-                </p>
-                <p>
-                  <strong>Correlation:</strong> {detail.run.correlationId}
-                </p>
-              </div>
-
-              <div>
-                <h4 className="font-semibold">Steps</h4>
-                <ul className="mt-1 space-y-1">
-                  {detail.steps.map((step) => (
-                    <li key={step.id} className="rounded border border-ink-200 px-2 py-1 dark:border-slate-700">
-                      {step.sequenceNo}. {step.stepName} - {step.status}
-                    </li>
-                  ))}
-                </ul>
-              </div>
-
-              <div>
-                <h4 className="font-semibold">Decisions</h4>
-                <ul className="mt-1 space-y-1">
-                  {detail.decisions.map((decision) => (
-                    <li key={decision.id} className="rounded border border-ink-200 px-2 py-1 dark:border-slate-700">
-                      {decision.decisionType} - {decision.result} - confidence: {decision.confidence ?? "n/a"}
-                    </li>
-                  ))}
-                </ul>
-              </div>
-
-              <div>
-                <h4 className="font-semibold">Dispatches</h4>
-                <ul className="mt-1 space-y-1">
-                  {detail.dispatches.map((dispatch) => (
-                    <li key={dispatch.id} className="rounded border border-ink-200 px-2 py-1 dark:border-slate-700">
-                      <div className="flex items-center justify-between gap-2">
-                        <span>
-                          {dispatch.targetSystem} - {dispatch.status} - attempts {dispatch.attempts}/{dispatch.maxAttempts}
-                          {dispatch.nextRetryAt ? ` - next retry ${dispatch.nextRetryAt}` : ""}
-                        </span>
-                        {dispatch.status === "failed" ? (
-                          <button
-                            type="button"
-                            onClick={() =>
-                              void retryDispatch(dispatch.id).catch((retryError) => {
-                                setError(
-                                  retryError instanceof Error ? retryError.message : "Failed to retry dispatch",
-                                );
-                              })
-                            }
-                            className="rounded-md border border-ink-200 px-2 py-1 text-xs font-medium text-ink-700 transition hover:bg-ink-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
-                          >
-                            Retry
-                          </button>
-                        ) : null}
-                      </div>
-                      {dispatch.error ? <p className="mt-1 text-xs text-rose-500">{dispatch.error}</p> : null}
-                    </li>
-                  ))}
-                  {detail.dispatches.length === 0 ? <li>No dispatches yet.</li> : null}
-                </ul>
-              </div>
-
-              <div>
-                <h4 className="font-semibold">Sources</h4>
-                <ul className="mt-1 space-y-1">
-                  {detail.sources.map((source) => (
-                    <li key={source.id} className="rounded border border-ink-200 px-2 py-1 dark:border-slate-700">
-                      {source.sourceType}: {source.sourceRef}
-                    </li>
-                  ))}
-                  {detail.sources.length === 0 ? <li>No sources.</li> : null}
-                </ul>
-              </div>
-            </div>
-          ) : (
-            <p className="mt-3 text-sm text-ink-600 dark:text-slate-300">Select a run to view details.</p>
-          )}
-        </SurfaceCard>
-      </div>
+      ) : null}
     </div>
   );
 };

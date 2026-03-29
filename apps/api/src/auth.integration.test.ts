@@ -3736,3 +3736,2056 @@ test("retention purge run removes only stale records and keeps recent records", 
     assert.equal(Boolean(newExportExists), true);
   });
 });
+
+test("campaign pipeline profiles endpoint denies operator without campaign:list permission", async () => {
+  const operatorToken = await loginDirect("operator@test.local", "operator-pass-123");
+  const response = await fetch(`${baseUrl}/plugin/campaign-pipelines/profiles`, {
+    headers: { Authorization: `Bearer ${operatorToken}` },
+  });
+  assert.equal(response.status, 403);
+  const json = await asJson<{ error: string }>(response);
+  assert.match(json.error, /Missing permission: campaign:list/i);
+});
+
+test("campaign workflows endpoint lists default workflow and supports profile filter", async () => {
+  const adminToken = await loginDirect("admin@test.local", "test-pass-123");
+  const all = await fetch(`${baseUrl}/plugin/campaign-pipelines/workflows`, {
+    headers: { Authorization: `Bearer ${adminToken}` },
+  });
+  assert.equal(all.status, 200);
+  const allJson = await asJson<{
+    ok: boolean;
+    data: Array<{ id: string; profileId: string; name: string; status: string; stages: Array<{ id: string }> }>;
+  }>(all);
+  assert.equal(allJson.ok, true);
+  assert.equal(allJson.data.length >= 1, true);
+  assert.ok(allJson.data.some((item) => item.id === "arc_campaign_stage_a_f"));
+  assert.equal(allJson.data[0].stages.length > 0, true);
+
+  const filtered = await fetch(`${baseUrl}/plugin/campaign-pipelines/workflows?profileId=arc_default`, {
+    headers: { Authorization: `Bearer ${adminToken}` },
+  });
+  assert.equal(filtered.status, 200);
+  const filteredJson = await asJson<{ ok: boolean; data: Array<{ profileId: string }> }>(filtered);
+  assert.equal(filteredJson.ok, true);
+  assert.ok(filteredJson.data.every((item) => item.profileId === "arc_default"));
+});
+
+test("campaign workflows CRUD supports create update and delete", async () => {
+  const adminToken = await loginDirect("admin@test.local", "test-pass-123");
+  const suffix = Date.now();
+
+  const create = await fetch(`${baseUrl}/plugin/campaign-pipelines/workflows`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${adminToken}`,
+    },
+    body: JSON.stringify({
+      profileId: "arc_default",
+      name: `Workflow ${suffix}`,
+      description: "Created by integration test",
+      status: "active",
+      dependencies: ["trello", "rag"],
+      stages: [
+        { id: "A", title: "Brief Validation", mode: "automatic", dependencies: ["trello_ingest"] },
+        { id: "B", title: "Concept", mode: "hybrid", dependencies: ["rag_retrieval"] },
+      ],
+    }),
+  });
+  assert.equal(create.status, 201);
+  const createJson = await asJson<{
+    ok: boolean;
+    data: { id: string; name: string; profileId: string; dependencies: string[]; stages: Array<{ id: string }> };
+  }>(create);
+  assert.equal(createJson.ok, true);
+  assert.equal(createJson.data.name, `Workflow ${suffix}`);
+  assert.equal(createJson.data.profileId, "arc_default");
+  assert.equal(createJson.data.dependencies.includes("trello"), true);
+  assert.equal(createJson.data.stages.length, 2);
+
+  const workflowId = createJson.data.id;
+  const update = await fetch(`${baseUrl}/plugin/campaign-pipelines/workflows/${encodeURIComponent(workflowId)}`, {
+    method: "PUT",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${adminToken}`,
+    },
+    body: JSON.stringify({
+      name: `Workflow ${suffix} Updated`,
+      status: "inactive",
+      dependencies: ["trello", "canto"],
+    }),
+  });
+  assert.equal(update.status, 200);
+  const updateJson = await asJson<{ ok: boolean; data: { name: string; status: string; dependencies: string[] } }>(update);
+  assert.equal(updateJson.ok, true);
+  assert.equal(updateJson.data.name, `Workflow ${suffix} Updated`);
+  assert.equal(updateJson.data.status, "inactive");
+  assert.equal(updateJson.data.dependencies.includes("canto"), true);
+
+  const remove = await fetch(`${baseUrl}/plugin/campaign-pipelines/workflows/${encodeURIComponent(workflowId)}`, {
+    method: "DELETE",
+    headers: { Authorization: `Bearer ${adminToken}` },
+  });
+  assert.equal(remove.status, 200);
+  const removeJson = await asJson<{ ok: boolean; data: { id: string; deleted: boolean } }>(remove);
+  assert.equal(removeJson.ok, true);
+  assert.equal(removeJson.data.id, workflowId);
+  assert.equal(removeJson.data.deleted, true);
+
+  const missing = await fetch(`${baseUrl}/plugin/campaign-pipelines/workflows/${encodeURIComponent(workflowId)}`, {
+    method: "DELETE",
+    headers: { Authorization: `Bearer ${adminToken}` },
+  });
+  assert.equal(missing.status, 404);
+});
+
+test("campaign workflow integrations can be read and updated", async () => {
+  const adminToken = await loginDirect("admin@test.local", "test-pass-123");
+  const operatorToken = await loginDirect("operator@test.local", "operator-pass-123");
+
+  const denied = await fetch(`${baseUrl}/plugin/campaign-pipelines/workflows/arc_campaign_stage_a_f/integrations`, {
+    method: "PUT",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${operatorToken}`,
+    },
+    body: JSON.stringify({ webhook: { endpointId: "webhook-1" } }),
+  });
+  assert.equal(denied.status, 403);
+
+  const update = await fetch(`${baseUrl}/plugin/campaign-pipelines/workflows/arc_campaign_stage_a_f/integrations`, {
+    method: "PUT",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${adminToken}`,
+    },
+    body: JSON.stringify({
+      webhook: { endpointId: "webhook-1", trigger: "trello.card.updated" },
+      notifications: { ruleIds: ["notify-rule-1"] },
+      cron: { schedule: "*/5 * * * *", enabled: true },
+      approval: { workflowId: "approval-workflow-1", required: true },
+      rules: { policyId: "policy-arc-campaign", mode: "enforce" },
+    }),
+  });
+  assert.equal(update.status, 200);
+  const updateJson = await asJson<{
+    ok: boolean;
+    data: {
+      workflowId: string;
+      webhook: { endpointId: string };
+      notifications: { ruleIds: string[] };
+      cron: { schedule: string };
+      approval: { workflowId: string };
+      rules: { policyId: string };
+    };
+  }>(update);
+  assert.equal(updateJson.ok, true);
+  assert.equal(updateJson.data.workflowId, "arc_campaign_stage_a_f");
+  assert.equal(updateJson.data.webhook.endpointId, "webhook-1");
+  assert.equal(updateJson.data.notifications.ruleIds[0], "notify-rule-1");
+  assert.equal(updateJson.data.cron.schedule, "*/5 * * * *");
+  assert.equal(updateJson.data.approval.workflowId, "approval-workflow-1");
+  assert.equal(updateJson.data.rules.policyId, "policy-arc-campaign");
+
+  const read = await fetch(`${baseUrl}/plugin/campaign-pipelines/workflows/arc_campaign_stage_a_f/integrations`, {
+    headers: { Authorization: `Bearer ${adminToken}` },
+  });
+  assert.equal(read.status, 200);
+  const readJson = await asJson<{
+    ok: boolean;
+    data: {
+      workflowId: string;
+      webhook: { endpointId: string };
+      cron: { enabled: boolean };
+    };
+  }>(read);
+  assert.equal(readJson.ok, true);
+  assert.equal(readJson.data.workflowId, "arc_campaign_stage_a_f");
+  assert.equal(readJson.data.webhook.endpointId, "webhook-1");
+  assert.equal(readJson.data.cron.enabled, true);
+});
+
+test("campaign workflow execution uses integration bindings and returns deterministic state", async () => {
+  const adminToken = await loginDirect("admin@test.local", "test-pass-123");
+
+  const saveIntegrations = await fetch(`${baseUrl}/plugin/campaign-pipelines/workflows/arc_campaign_stage_a_f/integrations`, {
+    method: "PUT",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${adminToken}`,
+    },
+    body: JSON.stringify({
+      notifications: { ruleIds: ["notify-rule-1"] },
+      approval: { required: true, workflowId: "approval-wf-1" },
+      rules: { policyId: "policy-1", defaultOutcome: "allow" },
+      cron: { enabled: true, schedule: "*/10 * * * *" },
+    }),
+  });
+  assert.equal(saveIntegrations.status, 200);
+
+  const pausedRun = await fetch(`${baseUrl}/plugin/campaign-pipelines/workflows/arc_campaign_stage_a_f/executions`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${adminToken}`,
+    },
+    body: JSON.stringify({
+      triggerType: "manual",
+      payload: {},
+    }),
+  });
+  assert.equal(pausedRun.status, 202);
+  const pausedJson = await asJson<{
+    ok: boolean;
+    data: { status: string; pauseReason: string | null; steps: string[] };
+  }>(pausedRun);
+  assert.equal(pausedJson.ok, true);
+  assert.equal(pausedJson.data.status, "paused");
+  assert.equal(pausedJson.data.pauseReason, "approval_required");
+  assert.equal(pausedJson.data.steps.includes("approval.pending"), true);
+
+  const approvedRun = await fetch(`${baseUrl}/plugin/campaign-pipelines/workflows/arc_campaign_stage_a_f/executions`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${adminToken}`,
+    },
+    body: JSON.stringify({
+      triggerType: "manual",
+      payload: { approvalDecision: "approve" },
+    }),
+  });
+  assert.equal(approvedRun.status, 202);
+  const approvedJson = await asJson<{
+    ok: boolean;
+    data: { status: string; pauseReason: string | null; steps: string[]; actions: Array<{ type: string }> };
+  }>(approvedRun);
+  assert.equal(approvedJson.ok, true);
+  assert.equal(approvedJson.data.status, "completed");
+  assert.equal(approvedJson.data.pauseReason, null);
+  assert.equal(approvedJson.data.steps.includes("approval.approved"), true);
+  assert.equal(approvedJson.data.steps.includes("notifications.dispatched"), true);
+  assert.equal(approvedJson.data.actions.some((item) => item.type === "notifications"), true);
+
+  const history = await fetch(`${baseUrl}/plugin/campaign-pipelines/workflows/arc_campaign_stage_a_f/executions?limit=10`, {
+    headers: { Authorization: `Bearer ${adminToken}` },
+  });
+  assert.equal(history.status, 200);
+  const historyJson = await asJson<{ ok: boolean; data: Array<{ status: string }> }>(history);
+  assert.equal(historyJson.ok, true);
+  assert.equal(historyJson.data.length >= 2, true);
+
+  const events = await fetch(`${baseUrl}/plugin/campaign-pipelines/workflows/arc_campaign_stage_a_f/events?limit=20`, {
+    headers: { Authorization: `Bearer ${adminToken}` },
+  });
+  assert.equal(events.status, 200);
+  const eventsJson = await asJson<{ ok: boolean; data: Array<{ eventType: string }> }>(events);
+  assert.equal(eventsJson.ok, true);
+  assert.equal(eventsJson.data.length > 0, true);
+  assert.equal(eventsJson.data.some((item) => item.eventType === "workflow.execution.created"), true);
+  assert.equal(eventsJson.data.some((item) => item.eventType === "workflow.execution.step"), true);
+  assert.equal(eventsJson.data.some((item) => item.eventType === "workflow.execution.action"), true);
+});
+
+test("campaign connector test bench endpoints validate connectivity and trello preview payload", async () => {
+  const adminToken = await loginDirect("admin@test.local", "test-pass-123");
+
+  const testTrello = await fetch(`${baseUrl}/plugin/campaign-pipelines/connectors/trello/test`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${adminToken}` },
+  });
+  assert.equal(testTrello.status, 200);
+  const testTrelloJson = await asJson<{ ok: boolean; data: { provider: string; status: string; ready: boolean } }>(testTrello);
+  assert.equal(testTrelloJson.ok, true);
+  assert.equal(testTrelloJson.data.provider, "trello");
+  assert.equal(typeof testTrelloJson.data.ready, "boolean");
+
+  const preview = await fetch(`${baseUrl}/plugin/campaign-pipelines/connectors/trello/preview`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${adminToken}`,
+    },
+    body: JSON.stringify({
+      trelloEvent: {
+        id: "preview-event-1",
+        action: {
+          id: "preview-action-1",
+          data: {
+            board: { id: "board-preview" },
+            card: { id: "card-preview", name: "Preview Card", due: "2026-06-15" },
+          },
+        },
+        brief: {
+          campaignName: "Preview Campaign",
+          campaignObjective: "Payload mapping",
+          dates: "single",
+          targetAudience: "Audience",
+          locations: ["London"],
+          keyMessaging: "Message",
+          ctas: ["CTA"],
+          assetTier: "silver",
+          requiredFormats: ["a4_poster"],
+          brandAssets: { cantoRef: "canto://arc/preview" },
+          deadlines: "2026-06-15",
+        },
+      },
+    }),
+  });
+  assert.equal(preview.status, 200);
+  const previewJson = await asJson<{
+    ok: boolean;
+    data: { preview: { sourceType: string; sourceRef: string; trello: { card: { name: string } } } };
+  }>(preview);
+  assert.equal(previewJson.ok, true);
+  assert.equal(previewJson.data.preview.sourceType, "trello");
+  assert.equal(previewJson.data.preview.trello.card.name, "Preview Card");
+});
+
+test("campaign trello ingest auto-runs Stage A validation", async () => {
+  const adminToken = await loginDirect("admin@test.local", "test-pass-123");
+
+  const ingest = await fetch(`${baseUrl}/plugin/campaign-pipelines/ingest/trello`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${adminToken}`,
+    },
+    body: JSON.stringify({
+      profileId: "arc_default",
+      idempotencyKey: `campaign-ingest-${Date.now()}`,
+      trelloEvent: {
+        id: `trello-event-${Date.now()}`,
+        action: {
+          id: `trello-action-${Date.now()}`,
+          data: {
+            board: { id: "board-1" },
+            card: { id: "card-1", name: "Webhook Campaign", due: "2026-05-20" },
+          },
+        },
+        brief: {
+          campaignName: "Webhook Campaign",
+          campaignObjective: "Auto validate from ingest",
+          dates: "single",
+          targetAudience: "Audience",
+          locations: ["London"],
+          keyMessaging: "Message",
+          ctas: ["CTA"],
+          assetTier: "silver",
+          requiredFormats: ["a4_poster"],
+          brandAssets: { cantoRef: "canto://arc/ingest" },
+          deadlines: "2026-05-20",
+        },
+      },
+    }),
+  });
+  assert.equal(ingest.status, 202);
+  const ingestJson = await asJson<{
+    ok: boolean;
+    data: {
+      replayed: boolean;
+      idempotencyKey: string;
+      brief: { id: string; status: string; nextStage: string; validationErrors: string[] };
+    };
+  }>(ingest);
+  assert.equal(ingestJson.ok, true);
+  assert.equal(ingestJson.data.replayed, false);
+  assert.equal(ingestJson.data.brief.status, "validated");
+  assert.equal(ingestJson.data.brief.nextStage, "stage_b_ready");
+  assert.equal(ingestJson.data.brief.validationErrors.length, 0);
+});
+
+test("campaign trello ingest is idempotent by idempotencyKey", async () => {
+  const adminToken = await loginDirect("admin@test.local", "test-pass-123");
+  const idempotencyKey = `campaign-ingest-replay-${Date.now()}`;
+
+  const body = {
+    profileId: "arc_default",
+    idempotencyKey,
+    trelloEvent: {
+      id: `trello-event-replay-${Date.now()}`,
+      action: {
+        id: `trello-action-replay-${Date.now()}`,
+        data: {
+          board: { id: "board-1" },
+          card: { id: "card-1", name: "Replay Campaign", due: "2026-05-21" },
+        },
+      },
+      brief: {
+        campaignName: "Replay Campaign",
+        campaignObjective: "Replay-safe ingest",
+        dates: "single",
+        targetAudience: "Audience",
+        locations: ["London"],
+        keyMessaging: "Message",
+        ctas: ["CTA"],
+        assetTier: "silver",
+        requiredFormats: ["a4_poster"],
+        brandAssets: { cantoRef: "canto://arc/ingest-replay" },
+        deadlines: "2026-05-21",
+      },
+    },
+  };
+
+  const first = await fetch(`${baseUrl}/plugin/campaign-pipelines/ingest/trello`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${adminToken}` },
+    body: JSON.stringify(body),
+  });
+  assert.equal(first.status, 202);
+  const firstJson = await asJson<{ data: { replayed: boolean; brief: { id: string } } }>(first);
+  assert.equal(firstJson.data.replayed, false);
+
+  const replay = await fetch(`${baseUrl}/plugin/campaign-pipelines/ingest/trello`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${adminToken}` },
+    body: JSON.stringify(body),
+  });
+  assert.equal(replay.status, 200);
+  const replayJson = await asJson<{ data: { replayed: boolean; brief: { id: string } } }>(replay);
+  assert.equal(replayJson.data.replayed, true);
+  assert.equal(replayJson.data.brief.id, firstJson.data.brief.id);
+});
+
+test("campaign trello poll ingest processes batch and stores cursor state", async () => {
+  const adminToken = await loginDirect("admin@test.local", "test-pass-123");
+
+  const poll = await fetch(`${baseUrl}/plugin/campaign-pipelines/ingest/trello/poll`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${adminToken}`,
+    },
+    body: JSON.stringify({
+      profileId: "arc_default",
+      cursor: "2026-03-29T00:00:00.000Z",
+      events: [
+        {
+          id: `poll-event-1-${Date.now()}`,
+          action: {
+            id: `poll-action-1-${Date.now()}`,
+            date: "2026-03-29T00:00:01.000Z",
+            data: {
+              board: { id: "poll-board" },
+              card: { id: "poll-card-1", name: "Poll Campaign 1", due: "2026-05-22" },
+            },
+          },
+          brief: {
+            campaignName: "Poll Campaign 1",
+            campaignObjective: "Batch ingest 1",
+            dates: "single",
+            targetAudience: "Audience",
+            locations: ["London"],
+            keyMessaging: "Message",
+            ctas: ["CTA"],
+            assetTier: "silver",
+            requiredFormats: ["a4_poster"],
+            brandAssets: { cantoRef: "canto://arc/poll-1" },
+            deadlines: "2026-05-22",
+          },
+        },
+        {
+          id: `poll-event-2-${Date.now()}`,
+          action: {
+            id: `poll-action-2-${Date.now()}`,
+            date: "2026-03-29T00:00:02.000Z",
+            data: {
+              board: { id: "poll-board" },
+              card: { id: "poll-card-2", name: "Poll Campaign 2", due: "2026-05-23" },
+            },
+          },
+          brief: {
+            campaignName: "Poll Campaign 2",
+            campaignObjective: "Batch ingest 2",
+            dates: "single",
+            targetAudience: "Audience",
+            locations: ["London"],
+            keyMessaging: "Message",
+            ctas: ["CTA"],
+            assetTier: "silver",
+            requiredFormats: ["a4_poster"],
+            brandAssets: { cantoRef: "canto://arc/poll-2" },
+            deadlines: "2026-05-23",
+          },
+        },
+      ],
+    }),
+  });
+  assert.equal(poll.status, 202);
+  const pollJson = await asJson<{
+    ok: boolean;
+    data: {
+      polledCount: number;
+      createdCount: number;
+      replayedCount: number;
+      cursor: string;
+      items: Array<{ briefId: string; replayed: boolean }>;
+    };
+  }>(poll);
+  assert.equal(pollJson.ok, true);
+  assert.equal(pollJson.data.polledCount, 2);
+  assert.equal(pollJson.data.createdCount, 2);
+  assert.equal(pollJson.data.replayedCount, 0);
+  assert.equal(pollJson.data.items.length, 2);
+  assert.ok(pollJson.data.items.every((item) => item.replayed === false));
+
+  const state = await fetch(`${baseUrl}/plugin/campaign-pipelines/ingest/trello/poll/state?profileId=arc_default`, {
+    headers: { Authorization: `Bearer ${adminToken}` },
+  });
+  assert.equal(state.status, 200);
+  const stateJson = await asJson<{
+    ok: boolean;
+    data: { profileId: string; cursor: string | null; totalIngested: number };
+  }>(state);
+  assert.equal(stateJson.ok, true);
+  assert.equal(stateJson.data.profileId, "arc_default");
+  assert.equal(typeof stateJson.data.cursor, "string");
+  assert.equal(stateJson.data.totalIngested >= 2, true);
+});
+
+test("campaign trello poll ingest replays duplicate events by sourceRef idempotency", async () => {
+  const adminToken = await loginDirect("admin@test.local", "test-pass-123");
+  const eventId = `poll-replay-event-${Date.now()}`;
+  const actionId = `poll-replay-action-${Date.now()}`;
+
+  const payload = {
+    profileId: "arc_default",
+    events: [
+      {
+        id: eventId,
+        action: {
+          id: actionId,
+          date: "2026-03-29T00:00:05.000Z",
+          data: {
+            board: { id: "poll-board" },
+            card: { id: "poll-card-replay", name: "Poll Replay Campaign", due: "2026-05-24" },
+          },
+        },
+        brief: {
+          campaignName: "Poll Replay Campaign",
+          campaignObjective: "Poll replay idempotency",
+          dates: "single",
+          targetAudience: "Audience",
+          locations: ["London"],
+          keyMessaging: "Message",
+          ctas: ["CTA"],
+          assetTier: "silver",
+          requiredFormats: ["a4_poster"],
+          brandAssets: { cantoRef: "canto://arc/poll-replay" },
+          deadlines: "2026-05-24",
+        },
+      },
+    ],
+  };
+
+  const first = await fetch(`${baseUrl}/plugin/campaign-pipelines/ingest/trello/poll`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${adminToken}` },
+    body: JSON.stringify(payload),
+  });
+  assert.equal(first.status, 202);
+  const firstJson = await asJson<{ data: { createdCount: number; replayedCount: number } }>(first);
+  assert.equal(firstJson.data.createdCount, 1);
+  assert.equal(firstJson.data.replayedCount, 0);
+
+  const replay = await fetch(`${baseUrl}/plugin/campaign-pipelines/ingest/trello/poll`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${adminToken}` },
+    body: JSON.stringify(payload),
+  });
+  assert.equal(replay.status, 202);
+  const replayJson = await asJson<{ data: { createdCount: number; replayedCount: number } }>(replay);
+  assert.equal(replayJson.data.createdCount, 0);
+  assert.equal(replayJson.data.replayedCount, 1);
+});
+
+test("campaign automation run completes bronze/silver brief when auto QA approve is enabled", async () => {
+  const adminToken = await loginDirect("admin@test.local", "test-pass-123");
+
+  const ingest = await fetch(`${baseUrl}/plugin/campaign-pipelines/ingest/trello`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${adminToken}`,
+    },
+    body: JSON.stringify({
+      profileId: "arc_default",
+      idempotencyKey: `campaign-automation-${Date.now()}`,
+      trelloEvent: {
+        id: `auto-event-${Date.now()}`,
+        action: {
+          id: `auto-action-${Date.now()}`,
+          data: {
+            board: { id: "auto-board" },
+            card: { id: "auto-card", name: "Automation Campaign", due: "2026-05-30" },
+          },
+        },
+        brief: {
+          campaignName: "Automation Campaign",
+          campaignObjective: "Auto-complete flow",
+          dates: "single",
+          targetAudience: "Audience",
+          locations: ["London"],
+          keyMessaging: "Message",
+          ctas: ["CTA"],
+          assetTier: "silver",
+          requiredFormats: ["a4_poster"],
+          brandAssets: { cantoRef: "canto://arc/automation" },
+          deadlines: "2026-05-30",
+        },
+      },
+    }),
+  });
+  assert.equal(ingest.status, 202);
+  const ingestJson = await asJson<{ data: { brief: { id: string } } }>(ingest);
+  const briefId = ingestJson.data.brief.id;
+
+  const run = await fetch(`${baseUrl}/plugin/campaign-pipelines/automation/briefs/${encodeURIComponent(briefId)}/run`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${adminToken}`,
+    },
+    body: JSON.stringify({
+      autoConceptApprove: true,
+      autoQaApprove: true,
+    }),
+  });
+  assert.equal(run.status, 200);
+  const runJson = await asJson<{
+    ok: boolean;
+    data: { completed: boolean; finalStatus: string; steps: string[]; pauseReason: string | null };
+  }>(run);
+  assert.equal(runJson.ok, true);
+  assert.equal(runJson.data.completed, true);
+  assert.equal(runJson.data.finalStatus, "completed");
+  assert.equal(runJson.data.pauseReason, null);
+  assert.ok(runJson.data.steps.includes("stage_b.concept_generated"));
+  assert.ok(runJson.data.steps.includes("stage_c.production_succeeded"));
+  assert.ok(runJson.data.steps.includes("stage_e.distribution_published"));
+});
+
+test("campaign automation run pauses on manual concept requirement for gold tier", async () => {
+  const adminToken = await loginDirect("admin@test.local", "test-pass-123");
+
+  const validate = await fetch(`${baseUrl}/plugin/campaign-pipelines/briefs/validate`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${adminToken}`,
+    },
+    body: JSON.stringify({
+      profileId: "arc_default",
+      payload: {
+        sourceType: "trello",
+        sourceRef: `manual-automation-${Date.now()}`,
+        brief: {
+          campaignName: "Manual Concept Campaign",
+          campaignObjective: "Pause for manual concept",
+          dates: "single",
+          targetAudience: "Audience",
+          locations: ["London"],
+          keyMessaging: "Message",
+          ctas: ["CTA"],
+          assetTier: "gold",
+          requiredFormats: ["a4_poster"],
+          brandAssets: { cantoRef: "canto://arc/manual-automation" },
+          deadlines: "2026-05-31",
+        },
+      },
+    }),
+  });
+  assert.equal(validate.status, 201);
+  const validateJson = await asJson<{ data: { id: string } }>(validate);
+  const briefId = validateJson.data.id;
+
+  const run = await fetch(`${baseUrl}/plugin/campaign-pipelines/automation/briefs/${encodeURIComponent(briefId)}/run`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${adminToken}`,
+    },
+    body: JSON.stringify({
+      autoConceptApprove: true,
+      autoQaApprove: true,
+    }),
+  });
+  assert.equal(run.status, 200);
+  const runJson = await asJson<{
+    ok: boolean;
+    data: { completed: boolean; finalStatus: string; pauseReason: string | null; steps: string[] };
+  }>(run);
+  assert.equal(runJson.ok, true);
+  assert.equal(runJson.data.completed, false);
+  assert.equal(runJson.data.pauseReason, "concept_manual_required");
+  assert.equal(runJson.data.finalStatus, "validated");
+  assert.ok(runJson.data.steps.includes("stage_b.concept_generated"));
+});
+
+test("campaign automation worker tick processes eligible briefs and records run history", async () => {
+  const adminToken = await loginDirect("admin@test.local", "test-pass-123");
+
+  const silver = await fetch(`${baseUrl}/plugin/campaign-pipelines/briefs/validate`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${adminToken}` },
+    body: JSON.stringify({
+      profileId: "arc_default",
+      payload: {
+        sourceType: "trello",
+        sourceRef: `tick-silver-${Date.now()}`,
+        brief: {
+          campaignName: "Tick Silver Campaign",
+          campaignObjective: "Tick auto complete",
+          dates: "single",
+          targetAudience: "Audience",
+          locations: ["London"],
+          keyMessaging: "Message",
+          ctas: ["CTA"],
+          assetTier: "silver",
+          requiredFormats: ["a4_poster"],
+          brandAssets: { cantoRef: "canto://arc/tick-silver" },
+          deadlines: "2026-06-01",
+        },
+      },
+    }),
+  });
+  assert.equal(silver.status, 201);
+  const silverJson = await asJson<{ data: { id: string } }>(silver);
+
+  const gold = await fetch(`${baseUrl}/plugin/campaign-pipelines/briefs/validate`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${adminToken}` },
+    body: JSON.stringify({
+      profileId: "arc_default",
+      payload: {
+        sourceType: "trello",
+        sourceRef: `tick-gold-${Date.now()}`,
+        brief: {
+          campaignName: "Tick Gold Campaign",
+          campaignObjective: "Tick manual pause",
+          dates: "single",
+          targetAudience: "Audience",
+          locations: ["London"],
+          keyMessaging: "Message",
+          ctas: ["CTA"],
+          assetTier: "gold",
+          requiredFormats: ["a4_poster"],
+          brandAssets: { cantoRef: "canto://arc/tick-gold" },
+          deadlines: "2026-06-01",
+        },
+      },
+    }),
+  });
+  assert.equal(gold.status, 201);
+  const goldJson = await asJson<{ data: { id: string } }>(gold);
+
+  const tick = await fetch(`${baseUrl}/plugin/campaign-pipelines/automation/worker/tick`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${adminToken}` },
+    body: JSON.stringify({
+      profileId: "arc_default",
+      limit: 20,
+      autoConceptApprove: true,
+      autoQaApprove: true,
+    }),
+  });
+  assert.equal(tick.status, 200);
+  const tickJson = await asJson<{
+    ok: boolean;
+    data: {
+      scannedCount: number;
+      completedCount: number;
+      pausedCount: number;
+      items: Array<{ briefId: string; completed: boolean; pauseReason: string | null }>;
+    };
+  }>(tick);
+  assert.equal(tickJson.ok, true);
+  assert.equal(tickJson.data.scannedCount >= 2, true);
+  assert.equal(tickJson.data.completedCount >= 1, true);
+  assert.equal(tickJson.data.pausedCount >= 1, true);
+  const silverItem = tickJson.data.items.find((item) => item.briefId === silverJson.data.id);
+  const goldItem = tickJson.data.items.find((item) => item.briefId === goldJson.data.id);
+  assert.equal(Boolean(silverItem), true);
+  assert.equal(Boolean(goldItem), true);
+  assert.equal(silverItem?.completed, true);
+  assert.equal(goldItem?.completed, false);
+  assert.equal(goldItem?.pauseReason, "concept_manual_required");
+
+  const silverRuns = await fetch(
+    `${baseUrl}/plugin/campaign-pipelines/automation/briefs/${encodeURIComponent(silverJson.data.id)}/runs?limit=5`,
+    {
+      headers: { Authorization: `Bearer ${adminToken}` },
+    },
+  );
+  assert.equal(silverRuns.status, 200);
+  const silverRunsJson = await asJson<{
+    ok: boolean;
+    data: Array<{ triggerType: string; status: string; finalStatus: string; steps: string[] }>;
+  }>(silverRuns);
+  assert.equal(silverRunsJson.ok, true);
+  assert.equal(silverRunsJson.data.length >= 1, true);
+  assert.equal(silverRunsJson.data[0].triggerType, "worker_tick");
+  assert.equal(silverRunsJson.data[0].status, "completed");
+  assert.equal(silverRunsJson.data[0].finalStatus, "completed");
+  assert.equal(silverRunsJson.data[0].steps.length > 0, true);
+});
+
+test("campaign automation worker config and run-due execute on interval gating", async () => {
+  const adminToken = await loginDirect("admin@test.local", "test-pass-123");
+
+  const initialConfig = await fetch(`${baseUrl}/plugin/campaign-pipelines/automation/worker/config`, {
+    headers: { Authorization: `Bearer ${adminToken}` },
+  });
+  assert.equal(initialConfig.status, 200);
+  const initialJson = await asJson<{
+    ok: boolean;
+    data: { enabled: boolean; intervalMs: number; autoConceptApprove: boolean; autoQaApprove: boolean };
+  }>(initialConfig);
+  assert.equal(initialJson.ok, true);
+
+  const updateConfig = await fetch(`${baseUrl}/plugin/campaign-pipelines/automation/worker/config`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${adminToken}` },
+    body: JSON.stringify({
+      enabled: true,
+      intervalMs: 1000,
+      autoConceptApprove: true,
+      autoQaApprove: true,
+    }),
+  });
+  assert.equal(updateConfig.status, 200);
+  const updateJson = await asJson<{
+    ok: boolean;
+    data: { enabled: boolean; intervalMs: number; autoQaApprove: boolean };
+  }>(updateConfig);
+  assert.equal(updateJson.ok, true);
+  assert.equal(updateJson.data.enabled, true);
+  assert.equal(updateJson.data.intervalMs, 1000);
+  assert.equal(updateJson.data.autoQaApprove, true);
+
+  const validate = await fetch(`${baseUrl}/plugin/campaign-pipelines/briefs/validate`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${adminToken}` },
+    body: JSON.stringify({
+      profileId: "arc_default",
+      payload: {
+        sourceType: "trello",
+        sourceRef: `run-due-${Date.now()}`,
+        brief: {
+          campaignName: "Run Due Campaign",
+          campaignObjective: "Worker run due",
+          dates: "single",
+          targetAudience: "Audience",
+          locations: ["London"],
+          keyMessaging: "Message",
+          ctas: ["CTA"],
+          assetTier: "silver",
+          requiredFormats: ["a4_poster"],
+          brandAssets: { cantoRef: "canto://arc/run-due" },
+          deadlines: "2026-06-02",
+        },
+      },
+    }),
+  });
+  assert.equal(validate.status, 201);
+
+  const firstRun = await fetch(`${baseUrl}/plugin/campaign-pipelines/automation/worker/run-due`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${adminToken}` },
+    body: JSON.stringify({}),
+  });
+  assert.equal(firstRun.status, 200);
+  const firstRunJson = await asJson<{
+    ok: boolean;
+    data: { executed: boolean; reason: string; run: { scannedCount: number } | null; nextDueAt: string | null };
+  }>(firstRun);
+  assert.equal(firstRunJson.ok, true);
+  assert.equal(firstRunJson.data.executed, true);
+  assert.equal(firstRunJson.data.reason, "ran");
+  assert.equal((firstRunJson.data.run?.scannedCount ?? 0) >= 1, true);
+  assert.equal(typeof firstRunJson.data.nextDueAt, "string");
+
+  const secondRun = await fetch(`${baseUrl}/plugin/campaign-pipelines/automation/worker/run-due`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${adminToken}` },
+    body: JSON.stringify({}),
+  });
+  assert.equal(secondRun.status, 200);
+  const secondRunJson = await asJson<{
+    ok: boolean;
+    data: { executed: boolean; reason: string; nextDueAt: string | null };
+  }>(secondRun);
+  assert.equal(secondRunJson.ok, true);
+  assert.equal(secondRunJson.data.executed, false);
+  assert.equal(secondRunJson.data.reason, "not_due");
+  assert.equal(typeof secondRunJson.data.nextDueAt, "string");
+});
+
+test("campaign pipeline validates brief and evaluates approval signals for admin", async () => {
+  const adminToken = await loginDirect("admin@test.local", "test-pass-123");
+
+  const validateResponse = await fetch(`${baseUrl}/plugin/campaign-pipelines/briefs/validate`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${adminToken}`,
+    },
+    body: JSON.stringify({
+      profileId: "arc_default",
+      payload: {
+        sourceType: "trello",
+        sourceRef: `trello-card-${Date.now()}`,
+        brief: {
+          campaignName: "Spring Launch",
+          campaignObjective: "Drive awareness",
+          dates: "single",
+          targetAudience: "Commuters",
+          locations: ["London"],
+          keyMessaging: "Book today",
+          ctas: ["Book now"],
+          assetTier: "silver",
+          requiredFormats: ["a4_poster", "facebook_1200x628"],
+          brandAssets: { cantoRef: "canto://arc/spring-launch" },
+          deadlines: "2026-04-05",
+        },
+      },
+    }),
+  });
+  assert.equal(validateResponse.status, 201);
+  const validateJson = await asJson<{
+    ok: boolean;
+    data: {
+      id: string;
+      status: string;
+      conceptMode: string;
+      nextStage: string;
+      parsed: { assetTier: string; requiredFormats: string[] };
+      validationErrors: string[];
+    };
+  }>(validateResponse);
+  assert.equal(validateJson.ok, true);
+  assert.equal(validateJson.data.status, "validated");
+  assert.equal(validateJson.data.conceptMode, "automated");
+  assert.equal(validateJson.data.nextStage, "stage_b_ready");
+  assert.equal(validateJson.data.parsed.assetTier, "silver");
+  assert.equal(validateJson.data.parsed.requiredFormats.includes("a4_poster"), true);
+  assert.equal(validateJson.data.validationErrors.length, 0);
+
+  const signalResponse = await fetch(
+    `${baseUrl}/plugin/campaign-pipelines/briefs/${encodeURIComponent(validateJson.data.id)}/signals/evaluate`,
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${adminToken}`,
+      },
+      body: JSON.stringify({
+        signals: [{ type: "label", key: "status", value: "approved" }],
+      }),
+    },
+  );
+  assert.equal(signalResponse.status, 200);
+  const signalJson = await asJson<{
+    ok: boolean;
+    data: {
+      decision: string;
+      reasonCode: string;
+      nextStage: string;
+      matchedApprovalSignals: Array<{ type: string }>;
+    };
+  }>(signalResponse);
+  assert.equal(signalJson.ok, true);
+  assert.equal(signalJson.data.decision, "proceed");
+  assert.equal(signalJson.data.reasonCode, "approval_signal_valid");
+  assert.equal(signalJson.data.nextStage, "stage_c_ready");
+  assert.equal(signalJson.data.matchedApprovalSignals.length, 1);
+
+  const briefResponse = await fetch(`${baseUrl}/plugin/campaign-pipelines/briefs/${encodeURIComponent(validateJson.data.id)}`, {
+    headers: { Authorization: `Bearer ${adminToken}` },
+  });
+  assert.equal(briefResponse.status, 200);
+  const briefJson = await asJson<{ ok: boolean; data: { status: string } }>(briefResponse);
+  assert.equal(briefJson.ok, true);
+  assert.equal(briefJson.data.status, "concept_approved");
+});
+
+test("campaign pipeline settings validate and reject invalid config", async () => {
+  const adminToken = await loginDirect("admin@test.local", "test-pass-123");
+
+  const invalidValidate = await fetch(`${baseUrl}/plugin/campaign-pipelines/settings/validate`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${adminToken}`,
+    },
+    body: JSON.stringify({
+      config: {
+        triggerPolicy: {
+          acceptedSignals: [],
+          approvalIndicators: [],
+          rejectionIndicators: [],
+        },
+        tierDefaults: {
+          bronze: [],
+          silver: [],
+          gold: [],
+          platinum: [],
+          diamond: [],
+        },
+        qa: {
+          sampleRateByTier: {
+            bronze: 2,
+            silver: 2,
+            gold: 2,
+            platinum: 2,
+            diamond: 2,
+          },
+        },
+        amends: {
+          maxRoundsByTier: {
+            bronze: 99,
+            silver: 99,
+            gold: 99,
+            platinum: 99,
+            diamond: 99,
+          },
+          manualTriggerEnabled: true,
+        },
+        distribution: {
+          cantoFolderPattern: "",
+        },
+      },
+    }),
+  });
+  assert.equal(invalidValidate.status, 400);
+  const invalidJson = await asJson<{ ok: boolean; error: string; errors: string[] }>(invalidValidate);
+  assert.equal(invalidJson.ok, false);
+  assert.equal(invalidJson.error, "settings_validation_failed");
+  assert.equal(invalidJson.errors.length > 0, true);
+});
+
+test("campaign concept generate and approve transitions brief to concept_approved", async () => {
+  const adminToken = await loginDirect("admin@test.local", "test-pass-123");
+
+  const validateResponse = await fetch(`${baseUrl}/plugin/campaign-pipelines/briefs/validate`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${adminToken}`,
+    },
+    body: JSON.stringify({
+      profileId: "arc_default",
+      payload: {
+        sourceType: "trello",
+        sourceRef: `trello-card-concept-approve-${Date.now()}`,
+        brief: {
+          campaignName: "Stage B Concept Approve",
+          campaignObjective: "Generate and approve concept",
+          dates: "single",
+          targetAudience: "Audience",
+          locations: ["London"],
+          keyMessaging: "Message",
+          ctas: ["CTA"],
+          assetTier: "silver",
+          requiredFormats: ["a4_poster"],
+          brandAssets: { cantoRef: "canto://arc/stage-b-approve" },
+          deadlines: "2026-04-25",
+        },
+      },
+    }),
+  });
+  assert.equal(validateResponse.status, 201);
+  const validateJson = await asJson<{ data: { id: string } }>(validateResponse);
+  const briefId = validateJson.data.id;
+
+  const generate = await fetch(`${baseUrl}/plugin/campaign-pipelines/briefs/${encodeURIComponent(briefId)}/concept/generate`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${adminToken}` },
+  });
+  assert.equal(generate.status, 201);
+  const generateJson = await asJson<{
+    ok: boolean;
+    data: { conceptId: string; conceptMode: string; status: string; nextStage: string };
+  }>(generate);
+  assert.equal(generateJson.ok, true);
+  assert.equal(generateJson.data.conceptMode, "automated");
+  assert.equal(generateJson.data.status, "draft");
+  assert.equal(generateJson.data.nextStage, "stage_b_review");
+
+  const concept = await fetch(`${baseUrl}/plugin/campaign-pipelines/briefs/${encodeURIComponent(briefId)}/concept`, {
+    headers: { Authorization: `Bearer ${adminToken}` },
+  });
+  assert.equal(concept.status, 200);
+  const conceptJson = await asJson<{ ok: boolean; data: { id: string; status: string; amendRound: number } }>(concept);
+  assert.equal(conceptJson.ok, true);
+  assert.equal(conceptJson.data.id, generateJson.data.conceptId);
+  assert.equal(conceptJson.data.status, "draft");
+  assert.equal(conceptJson.data.amendRound, 1);
+
+  const approve = await fetch(`${baseUrl}/plugin/campaign-pipelines/briefs/${encodeURIComponent(briefId)}/concept/feedback`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${adminToken}` },
+    body: JSON.stringify({ decision: "approve", notes: "Looks approved." }),
+  });
+  assert.equal(approve.status, 200);
+  const approveJson = await asJson<{ ok: boolean; data: { status: string; nextStage: string } }>(approve);
+  assert.equal(approveJson.ok, true);
+  assert.equal(approveJson.data.status, "approved");
+  assert.equal(approveJson.data.nextStage, "stage_c_ready");
+
+  const brief = await fetch(`${baseUrl}/plugin/campaign-pipelines/briefs/${encodeURIComponent(briefId)}`, {
+    headers: { Authorization: `Bearer ${adminToken}` },
+  });
+  assert.equal(brief.status, 200);
+  const briefJson = await asJson<{ ok: boolean; data: { status: string } }>(brief);
+  assert.equal(briefJson.ok, true);
+  assert.equal(briefJson.data.status, "concept_approved");
+});
+
+test("campaign concept amend loop escalates after max rounds", async () => {
+  const adminToken = await loginDirect("admin@test.local", "test-pass-123");
+
+  const validateResponse = await fetch(`${baseUrl}/plugin/campaign-pipelines/briefs/validate`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${adminToken}`,
+    },
+    body: JSON.stringify({
+      profileId: "arc_default",
+      payload: {
+        sourceType: "trello",
+        sourceRef: `trello-card-concept-amend-${Date.now()}`,
+        brief: {
+          campaignName: "Stage B Concept Amend",
+          campaignObjective: "Escalate after amend limit",
+          dates: "single",
+          targetAudience: "Audience",
+          locations: ["London"],
+          keyMessaging: "Message",
+          ctas: ["CTA"],
+          assetTier: "silver",
+          requiredFormats: ["a4_poster"],
+          brandAssets: { cantoRef: "canto://arc/stage-b-amend" },
+          deadlines: "2026-04-25",
+        },
+      },
+    }),
+  });
+  assert.equal(validateResponse.status, 201);
+  const validateJson = await asJson<{ data: { id: string } }>(validateResponse);
+  const briefId = validateJson.data.id;
+
+  for (let round = 1; round <= 2; round += 1) {
+    const generate = await fetch(
+      `${baseUrl}/plugin/campaign-pipelines/briefs/${encodeURIComponent(briefId)}/concept/generate`,
+      {
+        method: "POST",
+        headers: { Authorization: `Bearer ${adminToken}` },
+      },
+    );
+    assert.equal(generate.status, 201);
+
+    const amend = await fetch(`${baseUrl}/plugin/campaign-pipelines/briefs/${encodeURIComponent(briefId)}/concept/feedback`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({ decision: "amend", notes: `Need changes ${round}` }),
+    });
+    assert.equal(amend.status, 200);
+    const amendJson = await asJson<{
+      ok: boolean;
+      data: { status: string; escalationRequired: boolean; nextStage: string; amendRound: number };
+    }>(amend);
+    assert.equal(amendJson.ok, true);
+    if (round === 1) {
+      assert.equal(amendJson.data.status, "amend_requested");
+      assert.equal(amendJson.data.escalationRequired, false);
+      assert.equal(amendJson.data.nextStage, "stage_b_review");
+      assert.equal(amendJson.data.amendRound, 1);
+    } else {
+      assert.equal(amendJson.data.status, "escalated_manual");
+      assert.equal(amendJson.data.escalationRequired, true);
+      assert.equal(amendJson.data.nextStage, "manual_intervention_required");
+      assert.equal(amendJson.data.amendRound, 2);
+    }
+  }
+
+  const brief = await fetch(`${baseUrl}/plugin/campaign-pipelines/briefs/${encodeURIComponent(briefId)}`, {
+    headers: { Authorization: `Bearer ${adminToken}` },
+  });
+  assert.equal(brief.status, 200);
+  const briefJson = await asJson<{ ok: boolean; data: { status: string } }>(brief);
+  assert.equal(briefJson.ok, true);
+  assert.equal(briefJson.data.status, "failed");
+});
+
+test("campaign production dispatch denies operator without campaign:update permission", async () => {
+  const adminToken = await loginDirect("admin@test.local", "test-pass-123");
+  const operatorToken = await loginDirect("operator@test.local", "operator-pass-123");
+
+  const validateResponse = await fetch(`${baseUrl}/plugin/campaign-pipelines/briefs/validate`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${adminToken}`,
+    },
+    body: JSON.stringify({
+      profileId: "arc_default",
+      payload: {
+        sourceType: "trello",
+        brief: {
+          campaignName: "Dispatch Deny",
+          campaignObjective: "Validate deny",
+          dates: "single",
+          targetAudience: "Audience",
+          locations: ["London"],
+          keyMessaging: "Message",
+          ctas: ["CTA"],
+          assetTier: "silver",
+          requiredFormats: ["a4_poster"],
+          brandAssets: { cantoRef: "canto://arc/deny" },
+          deadlines: "2026-04-15",
+        },
+      },
+    }),
+  });
+  assert.equal(validateResponse.status, 201);
+  const validateJson = await asJson<{ data: { id: string } }>(validateResponse);
+
+  const approveResponse = await fetch(
+    `${baseUrl}/plugin/campaign-pipelines/briefs/${encodeURIComponent(validateJson.data.id)}/signals/evaluate`,
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${adminToken}`,
+      },
+      body: JSON.stringify({
+        signals: [{ type: "label", key: "status", value: "approved" }],
+      }),
+    },
+  );
+  assert.equal(approveResponse.status, 200);
+
+  const dispatchResponse = await fetch(
+    `${baseUrl}/plugin/campaign-pipelines/briefs/${encodeURIComponent(validateJson.data.id)}/production/dispatch`,
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${operatorToken}`,
+      },
+      body: JSON.stringify({
+        payload: {
+          masterAsset: "canto://arc/master.indd",
+          targets: [{ formatKey: "a4_poster", outputExt: "pdf" }],
+        },
+      }),
+    },
+  );
+  assert.equal(dispatchResponse.status, 403);
+});
+
+test("campaign production dispatch validates contract and executes desktop bridge stub", async () => {
+  const adminToken = await loginDirect("admin@test.local", "test-pass-123");
+
+  const validateResponse = await fetch(`${baseUrl}/plugin/campaign-pipelines/briefs/validate`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${adminToken}`,
+    },
+    body: JSON.stringify({
+      profileId: "arc_default",
+      payload: {
+        sourceType: "trello",
+        sourceRef: `trello-card-prod-${Date.now()}`,
+        brief: {
+          campaignName: "Stage C Dispatch",
+          campaignObjective: "Create production outputs",
+          dates: "single",
+          targetAudience: "Commuters",
+          locations: ["London"],
+          keyMessaging: "Book now",
+          ctas: ["Book"],
+          assetTier: "silver",
+          requiredFormats: ["a4_poster", "facebook_1200x628"],
+          brandAssets: { cantoRef: "canto://arc/stage-c" },
+          deadlines: "2026-04-20",
+        },
+      },
+    }),
+  });
+  assert.equal(validateResponse.status, 201);
+  const validateJson = await asJson<{ ok: boolean; data: { id: string } }>(validateResponse);
+  assert.equal(validateJson.ok, true);
+
+  const approveResponse = await fetch(
+    `${baseUrl}/plugin/campaign-pipelines/briefs/${encodeURIComponent(validateJson.data.id)}/signals/evaluate`,
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${adminToken}`,
+      },
+      body: JSON.stringify({
+        signals: [{ type: "label", key: "status", value: "approved" }],
+      }),
+    },
+  );
+  assert.equal(approveResponse.status, 200);
+
+  const invalidDispatch = await fetch(
+    `${baseUrl}/plugin/campaign-pipelines/briefs/${encodeURIComponent(validateJson.data.id)}/production/dispatch`,
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${adminToken}`,
+      },
+      body: JSON.stringify({
+        payload: {
+          masterAsset: "",
+          targets: [],
+        },
+      }),
+    },
+  );
+  assert.equal(invalidDispatch.status, 400);
+  const invalidJson = await asJson<{ ok: boolean; error: string; errors: string[] }>(invalidDispatch);
+  assert.equal(invalidJson.ok, false);
+  assert.equal(invalidJson.error, "production_payload_invalid");
+  assert.equal(invalidJson.errors.length > 0, true);
+
+  const dispatchResponse = await fetch(
+    `${baseUrl}/plugin/campaign-pipelines/briefs/${encodeURIComponent(validateJson.data.id)}/production/dispatch`,
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${adminToken}`,
+      },
+      body: JSON.stringify({
+        payload: {
+          masterAsset: "canto://arc/stage-c/master-a4.indd",
+          targets: [
+            { formatKey: "a4_poster", outputExt: "pdf" },
+            { formatKey: "facebook_1200x628", outputExt: "jpg" },
+          ],
+        },
+      }),
+    },
+  );
+  assert.equal(dispatchResponse.status, 202);
+  const dispatchJson = await asJson<{
+    ok: boolean;
+    data: { jobId: string; status: string; nextStage: string };
+  }>(dispatchResponse);
+  assert.equal(dispatchJson.ok, true);
+  assert.equal(dispatchJson.data.status, "queued");
+  assert.equal(dispatchJson.data.nextStage, "production_in_progress");
+
+  const executeResponse = await fetch(
+    `${baseUrl}/plugin/campaign-pipelines/production/jobs/${encodeURIComponent(dispatchJson.data.jobId)}/execute`,
+    {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${adminToken}`,
+      },
+    },
+  );
+  assert.equal(executeResponse.status, 200);
+  const executeJson = await asJson<{
+    ok: boolean;
+    data: {
+      id: string;
+      status: string;
+      attempts: number;
+      errorCode: string | null;
+      result: { artifacts?: Array<{ formatKey: string; fileName: string }>; qualityChecks?: { passed?: boolean } } | null;
+    };
+  }>(executeResponse);
+  assert.equal(executeJson.ok, true);
+  assert.equal(executeJson.data.status, "succeeded");
+  assert.equal(executeJson.data.attempts >= 1, true);
+  assert.equal(executeJson.data.errorCode, null);
+  assert.equal((executeJson.data.result?.artifacts?.length ?? 0) >= 2, true);
+  assert.equal(executeJson.data.result?.qualityChecks?.passed, true);
+});
+
+test("campaign QA review create and approve transitions to stage_e_ready", async () => {
+  const adminToken = await loginDirect("admin@test.local", "test-pass-123");
+
+  const validateResponse = await fetch(`${baseUrl}/plugin/campaign-pipelines/briefs/validate`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${adminToken}`,
+    },
+    body: JSON.stringify({
+      profileId: "arc_default",
+      payload: {
+        sourceType: "trello",
+        sourceRef: `trello-card-qa-approve-${Date.now()}`,
+        brief: {
+          campaignName: "Stage D Approve",
+          campaignObjective: "QA approve path",
+          dates: "single",
+          targetAudience: "Audience",
+          locations: ["London"],
+          keyMessaging: "Message",
+          ctas: ["CTA"],
+          assetTier: "silver",
+          requiredFormats: ["a4_poster"],
+          brandAssets: { cantoRef: "canto://arc/stage-d-approve" },
+          deadlines: "2026-04-30",
+        },
+      },
+    }),
+  });
+  assert.equal(validateResponse.status, 201);
+  const validateJson = await asJson<{ data: { id: string } }>(validateResponse);
+
+  const approveSignal = await fetch(
+    `${baseUrl}/plugin/campaign-pipelines/briefs/${encodeURIComponent(validateJson.data.id)}/signals/evaluate`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({ signals: [{ type: "label", key: "status", value: "approved" }] }),
+    },
+  );
+  assert.equal(approveSignal.status, 200);
+
+  const dispatch = await fetch(
+    `${baseUrl}/plugin/campaign-pipelines/briefs/${encodeURIComponent(validateJson.data.id)}/production/dispatch`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({ payload: { masterAsset: "canto://arc/master.indd", targets: [{ formatKey: "a4_poster", outputExt: "pdf" }] } }),
+    },
+  );
+  assert.equal(dispatch.status, 202);
+  const dispatchJson = await asJson<{ data: { jobId: string } }>(dispatch);
+
+  const execute = await fetch(
+    `${baseUrl}/plugin/campaign-pipelines/production/jobs/${encodeURIComponent(dispatchJson.data.jobId)}/execute`,
+    {
+      method: "POST",
+      headers: { Authorization: `Bearer ${adminToken}` },
+    },
+  );
+  assert.equal(execute.status, 200);
+
+  const createReview = await fetch(
+    `${baseUrl}/plugin/campaign-pipelines/briefs/${encodeURIComponent(validateJson.data.id)}/qa/review/create`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({ productionJobId: dispatchJson.data.jobId }),
+    },
+  );
+  assert.equal(createReview.status, 201);
+  const reviewJson = await asJson<{ ok: boolean; data: { reviewId: string; status: string; nextStage: string } }>(createReview);
+  assert.equal(reviewJson.ok, true);
+  assert.equal(reviewJson.data.status, "pending_approval");
+  assert.equal(reviewJson.data.nextStage, "qa_review");
+
+  const decision = await fetch(
+    `${baseUrl}/plugin/campaign-pipelines/briefs/${encodeURIComponent(validateJson.data.id)}/qa/review/decision`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({ decision: "approve", notes: "Approved contact sheet." }),
+    },
+  );
+  assert.equal(decision.status, 200);
+  const decisionJson = await asJson<{ ok: boolean; data: { status: string; nextStage: string } }>(decision);
+  assert.equal(decisionJson.ok, true);
+  assert.equal(decisionJson.data.status, "approved");
+  assert.equal(decisionJson.data.nextStage, "stage_e_ready");
+});
+
+test("campaign QA rework escalates to manual intervention after tier amend limit", async () => {
+  const adminToken = await loginDirect("admin@test.local", "test-pass-123");
+
+  const validateResponse = await fetch(`${baseUrl}/plugin/campaign-pipelines/briefs/validate`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${adminToken}`,
+    },
+    body: JSON.stringify({
+      profileId: "arc_default",
+      payload: {
+        sourceType: "trello",
+        sourceRef: `trello-card-qa-rework-${Date.now()}`,
+        brief: {
+          campaignName: "Stage D Rework",
+          campaignObjective: "QA rework path",
+          dates: "single",
+          targetAudience: "Audience",
+          locations: ["London"],
+          keyMessaging: "Message",
+          ctas: ["CTA"],
+          assetTier: "silver",
+          requiredFormats: ["a4_poster"],
+          brandAssets: { cantoRef: "canto://arc/stage-d-rework" },
+          deadlines: "2026-04-30",
+        },
+      },
+    }),
+  });
+  assert.equal(validateResponse.status, 201);
+  const validateJson = await asJson<{ data: { id: string } }>(validateResponse);
+
+  const approveSignal = await fetch(
+    `${baseUrl}/plugin/campaign-pipelines/briefs/${encodeURIComponent(validateJson.data.id)}/signals/evaluate`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({ signals: [{ type: "label", key: "status", value: "approved" }] }),
+    },
+  );
+  assert.equal(approveSignal.status, 200);
+
+  for (let round = 1; round <= 2; round += 1) {
+    const dispatch = await fetch(
+      `${baseUrl}/plugin/campaign-pipelines/briefs/${encodeURIComponent(validateJson.data.id)}/production/dispatch`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${adminToken}` },
+        body: JSON.stringify({
+          payload: {
+            masterAsset: `canto://arc/rework-${round}.indd`,
+            targets: [{ formatKey: "a4_poster", outputExt: "pdf" }],
+          },
+        }),
+      },
+    );
+    assert.equal(dispatch.status, 202);
+    const dispatchJson = await asJson<{ data: { jobId: string } }>(dispatch);
+
+    const execute = await fetch(
+      `${baseUrl}/plugin/campaign-pipelines/production/jobs/${encodeURIComponent(dispatchJson.data.jobId)}/execute`,
+      {
+        method: "POST",
+        headers: { Authorization: `Bearer ${adminToken}` },
+      },
+    );
+    assert.equal(execute.status, 200);
+
+    const createReview = await fetch(
+      `${baseUrl}/plugin/campaign-pipelines/briefs/${encodeURIComponent(validateJson.data.id)}/qa/review/create`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${adminToken}` },
+        body: JSON.stringify({ productionJobId: dispatchJson.data.jobId }),
+      },
+    );
+    assert.equal(createReview.status, 201);
+
+    const decision = await fetch(
+      `${baseUrl}/plugin/campaign-pipelines/briefs/${encodeURIComponent(validateJson.data.id)}/qa/review/decision`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${adminToken}` },
+        body: JSON.stringify({ decision: "rework", notes: `Need changes round ${round}` }),
+      },
+    );
+    assert.equal(decision.status, 200);
+    const decisionJson = await asJson<{
+      ok: boolean;
+      data: { status: string; escalationRequired: boolean; nextStage: string };
+    }>(decision);
+    assert.equal(decisionJson.ok, true);
+    if (round === 1) {
+      assert.equal(decisionJson.data.status, "rework_required");
+      assert.equal(decisionJson.data.escalationRequired, false);
+      assert.equal(decisionJson.data.nextStage, "stage_c_rework");
+    } else {
+      assert.equal(decisionJson.data.status, "escalated_manual");
+      assert.equal(decisionJson.data.escalationRequired, true);
+      assert.equal(decisionJson.data.nextStage, "manual_intervention_required");
+    }
+  }
+});
+
+test("campaign distribution publish blocks when QA is not approved", async () => {
+  const adminToken = await loginDirect("admin@test.local", "test-pass-123");
+
+  const validateResponse = await fetch(`${baseUrl}/plugin/campaign-pipelines/briefs/validate`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${adminToken}`,
+    },
+    body: JSON.stringify({
+      profileId: "arc_default",
+      payload: {
+        sourceType: "trello",
+        sourceRef: `trello-card-dist-block-${Date.now()}`,
+        brief: {
+          campaignName: "Stage E Blocked",
+          campaignObjective: "Block publish without QA approve",
+          dates: "single",
+          targetAudience: "Audience",
+          locations: ["London"],
+          keyMessaging: "Message",
+          ctas: ["CTA"],
+          assetTier: "silver",
+          requiredFormats: ["a4_poster"],
+          brandAssets: { cantoRef: "canto://arc/stage-e-blocked" },
+          deadlines: "2026-05-01",
+        },
+      },
+    }),
+  });
+  assert.equal(validateResponse.status, 201);
+  const validateJson = await asJson<{ data: { id: string } }>(validateResponse);
+
+  const publishResponse = await fetch(
+    `${baseUrl}/plugin/campaign-pipelines/briefs/${encodeURIComponent(validateJson.data.id)}/distribution/publish`,
+    {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${adminToken}`,
+      },
+    },
+  );
+  assert.equal(publishResponse.status, 409);
+  const publishJson = await asJson<{ ok: boolean; error: string }>(publishResponse);
+  assert.equal(publishJson.ok, false);
+  assert.equal(publishJson.error, "qa_not_ready");
+});
+
+test("campaign distribution publish succeeds after QA approval and marks brief completed", async () => {
+  const adminToken = await loginDirect("admin@test.local", "test-pass-123");
+
+  const validateResponse = await fetch(`${baseUrl}/plugin/campaign-pipelines/briefs/validate`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${adminToken}`,
+    },
+    body: JSON.stringify({
+      profileId: "arc_default",
+      payload: {
+        sourceType: "trello",
+        sourceRef: `trello-card-dist-ok-${Date.now()}`,
+        brief: {
+          campaignName: "Stage E Publish",
+          campaignObjective: "Publish approved assets",
+          dates: "single",
+          targetAudience: "Audience",
+          locations: ["London"],
+          keyMessaging: "Message",
+          ctas: ["CTA"],
+          assetTier: "silver",
+          requiredFormats: ["a4_poster", "facebook_1200x628"],
+          brandAssets: { cantoRef: "canto://arc/stage-e" },
+          deadlines: "2026-05-01",
+        },
+      },
+    }),
+  });
+  assert.equal(validateResponse.status, 201);
+  const validateJson = await asJson<{ data: { id: string } }>(validateResponse);
+  const briefId = validateJson.data.id;
+
+  const approveSignal = await fetch(
+    `${baseUrl}/plugin/campaign-pipelines/briefs/${encodeURIComponent(briefId)}/signals/evaluate`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({ signals: [{ type: "label", key: "status", value: "approved" }] }),
+    },
+  );
+  assert.equal(approveSignal.status, 200);
+
+  const dispatch = await fetch(
+    `${baseUrl}/plugin/campaign-pipelines/briefs/${encodeURIComponent(briefId)}/production/dispatch`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({
+        payload: {
+          masterAsset: "canto://arc/stage-e/master.indd",
+          targets: [
+            { formatKey: "a4_poster", outputExt: "pdf" },
+            { formatKey: "facebook_1200x628", outputExt: "jpg" },
+          ],
+        },
+      }),
+    },
+  );
+  assert.equal(dispatch.status, 202);
+  const dispatchJson = await asJson<{ data: { jobId: string } }>(dispatch);
+
+  const execute = await fetch(
+    `${baseUrl}/plugin/campaign-pipelines/production/jobs/${encodeURIComponent(dispatchJson.data.jobId)}/execute`,
+    {
+      method: "POST",
+      headers: { Authorization: `Bearer ${adminToken}` },
+    },
+  );
+  assert.equal(execute.status, 200);
+
+  const createReview = await fetch(`${baseUrl}/plugin/campaign-pipelines/briefs/${encodeURIComponent(briefId)}/qa/review/create`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${adminToken}` },
+    body: JSON.stringify({ productionJobId: dispatchJson.data.jobId }),
+  });
+  assert.equal(createReview.status, 201);
+
+  const approveQa = await fetch(`${baseUrl}/plugin/campaign-pipelines/briefs/${encodeURIComponent(briefId)}/qa/review/decision`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${adminToken}` },
+    body: JSON.stringify({ decision: "approve", notes: "Approved for publish." }),
+  });
+  assert.equal(approveQa.status, 200);
+
+  const publish = await fetch(`${baseUrl}/plugin/campaign-pipelines/briefs/${encodeURIComponent(briefId)}/distribution/publish`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${adminToken}` },
+  });
+  assert.equal(publish.status, 201);
+  const publishJson = await asJson<{
+    ok: boolean;
+    data: { distributionId: string; status: string; provider: string; assetCount: number; folderPath: string };
+  }>(publish);
+  assert.equal(publishJson.ok, true);
+  assert.equal(publishJson.data.status, "published");
+  assert.equal(publishJson.data.provider, "canto");
+  assert.equal(publishJson.data.assetCount >= 2, true);
+  assert.match(publishJson.data.folderPath, /campaign_brief_/i);
+
+  const distribution = await fetch(`${baseUrl}/plugin/campaign-pipelines/briefs/${encodeURIComponent(briefId)}/distribution`, {
+    headers: { Authorization: `Bearer ${adminToken}` },
+  });
+  assert.equal(distribution.status, 200);
+  const distributionJson = await asJson<{
+    ok: boolean;
+    data: { status: string; assets: Array<{ storageRef: string }>; trelloNotification: { status: string } };
+  }>(distribution);
+  assert.equal(distributionJson.ok, true);
+  assert.equal(distributionJson.data.status, "published");
+  assert.equal(distributionJson.data.assets.length >= 2, true);
+  assert.ok(distributionJson.data.assets.every((asset) => /^canto:\/\//.test(asset.storageRef)));
+  assert.equal(distributionJson.data.trelloNotification.status, "campaign_complete");
+
+  const brief = await fetch(`${baseUrl}/plugin/campaign-pipelines/briefs/${encodeURIComponent(briefId)}`, {
+    headers: { Authorization: `Bearer ${adminToken}` },
+  });
+  assert.equal(brief.status, 200);
+  const briefJson = await asJson<{ ok: boolean; data: { status: string } }>(brief);
+  assert.equal(briefJson.ok, true);
+  assert.equal(briefJson.data.status, "completed");
+});
+
+test("campaign monitoring endpoints deny operator without campaign:list permission", async () => {
+  const operatorToken = await loginDirect("operator@test.local", "operator-pass-123");
+
+  const summary = await fetch(`${baseUrl}/plugin/campaign-pipelines/dashboard/summary`, {
+    headers: { Authorization: `Bearer ${operatorToken}` },
+  });
+  assert.equal(summary.status, 403);
+
+  const health = await fetch(`${baseUrl}/plugin/campaign-pipelines/health`, {
+    headers: { Authorization: `Bearer ${operatorToken}` },
+  });
+  assert.equal(health.status, 403);
+});
+
+test("campaign monitoring endpoints return summary and health shape for admin", async () => {
+  const adminToken = await loginDirect("admin@test.local", "test-pass-123");
+
+  const summary = await fetch(`${baseUrl}/plugin/campaign-pipelines/dashboard/summary`, {
+    headers: { Authorization: `Bearer ${adminToken}` },
+  });
+  assert.equal(summary.status, 200);
+  const summaryJson = await asJson<{
+    ok: boolean;
+    data: {
+      totalCampaigns: number;
+      completedCampaigns: number;
+      failedCampaigns: number;
+      campaignsByStatus: Array<{ status: string; total: number }>;
+      productionJobs: { total: number; succeeded: number; failed: number };
+      qa: { totalReviews: number; escalated: number };
+      distributions: { published: number };
+    };
+  }>(summary);
+  assert.equal(summaryJson.ok, true);
+  assert.equal(typeof summaryJson.data.totalCampaigns, "number");
+  assert.equal(Array.isArray(summaryJson.data.campaignsByStatus), true);
+  assert.equal(typeof summaryJson.data.productionJobs.total, "number");
+  assert.equal(typeof summaryJson.data.qa.totalReviews, "number");
+  assert.equal(typeof summaryJson.data.distributions.published, "number");
+
+  const health = await fetch(`${baseUrl}/plugin/campaign-pipelines/health`, {
+    headers: { Authorization: `Bearer ${adminToken}` },
+  });
+  assert.equal(health.status, 200);
+  const healthJson = await asJson<{
+    ok: boolean;
+    data: {
+      checkedAt: string;
+      connectors: Array<{ provider: string; status: string; ready: boolean }>;
+      queue: { ready: boolean };
+      productionExecutor: { mode: string; ready: boolean };
+      rag: { ready: boolean; status: string };
+    };
+  }>(health);
+  assert.equal(healthJson.ok, true);
+  assert.equal(typeof healthJson.data.checkedAt, "string");
+  assert.equal(Array.isArray(healthJson.data.connectors), true);
+  assert.equal(healthJson.data.connectors.length >= 3, true);
+  assert.equal(typeof healthJson.data.queue.ready, "boolean");
+  assert.equal(healthJson.data.productionExecutor.mode, "desktop_bridge");
+});
+
+test("campaign trello updates are queued per stage and sync transitions pending to sent", async () => {
+  const adminToken = await loginDirect("admin@test.local", "test-pass-123");
+
+  const validateResponse = await fetch(`${baseUrl}/plugin/campaign-pipelines/briefs/validate`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${adminToken}` },
+    body: JSON.stringify({
+      profileId: "arc_default",
+      payload: {
+        sourceType: "trello",
+        sourceRef: `trello-card-sync-${Date.now()}`,
+        brief: {
+          campaignName: "Trello Sync Campaign",
+          campaignObjective: "Validate trello update queue",
+          dates: "single",
+          targetAudience: "Audience",
+          locations: ["London"],
+          keyMessaging: "Message",
+          ctas: ["CTA"],
+          assetTier: "silver",
+          requiredFormats: ["a4_poster"],
+          brandAssets: { cantoRef: "canto://arc/trello-sync" },
+          deadlines: "2026-05-10",
+        },
+      },
+    }),
+  });
+  assert.equal(validateResponse.status, 201);
+  const validateJson = await asJson<{ data: { id: string } }>(validateResponse);
+  const briefId = validateJson.data.id;
+
+  const approveSignal = await fetch(
+    `${baseUrl}/plugin/campaign-pipelines/briefs/${encodeURIComponent(briefId)}/signals/evaluate`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({ signals: [{ type: "label", key: "status", value: "approved" }] }),
+    },
+  );
+  assert.equal(approveSignal.status, 200);
+
+  const dispatch = await fetch(
+    `${baseUrl}/plugin/campaign-pipelines/briefs/${encodeURIComponent(briefId)}/production/dispatch`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({
+        payload: {
+          masterAsset: "canto://arc/trello-sync/master.indd",
+          targets: [{ formatKey: "a4_poster", outputExt: "pdf" }],
+        },
+      }),
+    },
+  );
+  assert.equal(dispatch.status, 202);
+  const dispatchJson = await asJson<{ data: { jobId: string } }>(dispatch);
+
+  const execute = await fetch(
+    `${baseUrl}/plugin/campaign-pipelines/production/jobs/${encodeURIComponent(dispatchJson.data.jobId)}/execute`,
+    {
+      method: "POST",
+      headers: { Authorization: `Bearer ${adminToken}` },
+    },
+  );
+  assert.equal(execute.status, 200);
+
+  const createReview = await fetch(`${baseUrl}/plugin/campaign-pipelines/briefs/${encodeURIComponent(briefId)}/qa/review/create`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${adminToken}` },
+    body: JSON.stringify({ productionJobId: dispatchJson.data.jobId }),
+  });
+  assert.equal(createReview.status, 201);
+
+  const approveQa = await fetch(`${baseUrl}/plugin/campaign-pipelines/briefs/${encodeURIComponent(briefId)}/qa/review/decision`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${adminToken}` },
+    body: JSON.stringify({ decision: "approve", notes: "Approved for sync test." }),
+  });
+  assert.equal(approveQa.status, 200);
+
+  const publish = await fetch(`${baseUrl}/plugin/campaign-pipelines/briefs/${encodeURIComponent(briefId)}/distribution/publish`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${adminToken}` },
+  });
+  assert.equal(publish.status, 201);
+
+  const beforeSync = await fetch(`${baseUrl}/plugin/campaign-pipelines/briefs/${encodeURIComponent(briefId)}/trello/updates`, {
+    headers: { Authorization: `Bearer ${adminToken}` },
+  });
+  assert.equal(beforeSync.status, 200);
+  const beforeSyncJson = await asJson<{
+    ok: boolean;
+    data: Array<{ stage: string; status: string }>;
+  }>(beforeSync);
+  assert.equal(beforeSyncJson.ok, true);
+  const stages = new Set(beforeSyncJson.data.map((row) => row.stage));
+  assert.ok(stages.has("stage_a_validation"));
+  assert.ok(stages.has("stage_b_gate"));
+  assert.ok(stages.has("stage_d_qa"));
+  assert.ok(stages.has("stage_e_distribution"));
+  assert.ok(beforeSyncJson.data.some((row) => row.status === "pending"));
+
+  const sync = await fetch(`${baseUrl}/plugin/campaign-pipelines/briefs/${encodeURIComponent(briefId)}/trello/sync`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${adminToken}` },
+  });
+  assert.equal(sync.status, 200);
+  const syncJson = await asJson<{ ok: boolean; data: { syncedCount: number } }>(sync);
+  assert.equal(syncJson.ok, true);
+  assert.equal(syncJson.data.syncedCount >= 4, true);
+
+  const afterSync = await fetch(`${baseUrl}/plugin/campaign-pipelines/briefs/${encodeURIComponent(briefId)}/trello/updates`, {
+    headers: { Authorization: `Bearer ${adminToken}` },
+  });
+  assert.equal(afterSync.status, 200);
+  const afterSyncJson = await asJson<{
+    ok: boolean;
+    data: Array<{ status: string; sentAt: string | null }>;
+  }>(afterSync);
+  assert.equal(afterSyncJson.ok, true);
+  assert.ok(afterSyncJson.data.every((row) => row.status === "sent"));
+  assert.ok(afterSyncJson.data.every((row) => typeof row.sentAt === "string" && row.sentAt.length > 0));
+});
+
+test("ai workflows settings can be read and updated by admin", async () => {
+  const adminToken = await loginDirect("admin@test.local", "test-pass-123");
+
+  const getBefore = await fetch(`${baseUrl}/plugin/ai-workflows/settings`, {
+    headers: { Authorization: `Bearer ${adminToken}` },
+  });
+  assert.equal(getBefore.status, 200);
+  const beforeJson = await asJson<{
+    ok: boolean;
+    data: {
+      enabled: boolean;
+      analysisMode: string;
+      llmProvider: string;
+      llmModel: string;
+      maxTokens: number;
+    };
+  }>(getBefore);
+  assert.equal(beforeJson.ok, true);
+  assert.equal(typeof beforeJson.data.enabled, "boolean");
+  assert.equal(typeof beforeJson.data.llmModel, "string");
+
+  const update = await fetch(`${baseUrl}/plugin/ai-workflows/settings`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${adminToken}` },
+    body: JSON.stringify({
+      enabled: true,
+      analysisMode: "llm_assisted",
+      llmProvider: "openai",
+      llmModel: "gpt-4.1-mini",
+      llmApiKeyRef: "secret://ai/openai_key",
+      temperature: 0.2,
+      topP: 0.9,
+      maxTokens: 1500,
+    }),
+  });
+  assert.equal(update.status, 200);
+  const updateJson = await asJson<{
+    ok: boolean;
+    data: { analysisMode: string; llmProvider: string; llmApiKeyRef: string | null; maxTokens: number };
+  }>(update);
+  assert.equal(updateJson.ok, true);
+  assert.equal(updateJson.data.analysisMode, "llm_assisted");
+  assert.equal(updateJson.data.llmProvider, "openai");
+  assert.equal(updateJson.data.llmApiKeyRef, "secret://ai/openai_key");
+  assert.equal(updateJson.data.maxTokens, 1500);
+});
+
+test("ai brief analysis validates missing fields and trello trigger stores analysis in run input", async () => {
+  const adminToken = await loginDirect("admin@test.local", "test-pass-123");
+
+  const analyze = await fetch(`${baseUrl}/plugin/ai-workflows/briefs/analyze`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${adminToken}` },
+    body: JSON.stringify({
+      brief: {
+        campaignName: "ARC Event Launch",
+        assetTier: "silver",
+      },
+    }),
+  });
+  assert.equal(analyze.status, 200);
+  const analyzeJson = await asJson<{
+    ok: boolean;
+    data: {
+      nextStage: string;
+      completenessScore: number;
+      missingFields: string[];
+      recommendedMode: string;
+    };
+  }>(analyze);
+  assert.equal(analyzeJson.ok, true);
+  assert.equal(analyzeJson.data.nextStage, "stage_a_rework");
+  assert.equal(analyzeJson.data.recommendedMode, "automated");
+  assert.ok(analyzeJson.data.completenessScore < 100);
+  assert.ok(analyzeJson.data.missingFields.includes("campaignObjective"));
+
+  const trigger = await fetch(`${baseUrl}/plugin/ai-workflows/triggers/trello`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${adminToken}` },
+    body: JSON.stringify({
+      boardId: "arc-board",
+      cardId: `card-${Date.now()}`,
+      instruction: "validate brief",
+      analyzeBrief: true,
+      brief: {
+        campaignName: "ARC Complete Brief",
+        campaignObjective: "Drive applications",
+        dates: "2026-05-10",
+        targetAudience: "Students",
+        locations: ["Leeds"],
+        keyMessaging: "Apply now",
+        ctas: ["Apply"],
+        assetTier: "silver",
+        requiredFormats: ["a4_poster"],
+        deadlines: "2026-05-01",
+      },
+    }),
+  });
+  assert.equal(trigger.status, 201);
+  const triggerJson = await asJson<{
+    ok: boolean;
+    data: { id: string };
+    analysis: { nextStage: string; missingFields: string[]; completenessScore: number };
+  }>(trigger);
+  assert.equal(triggerJson.ok, true);
+  assert.equal(triggerJson.analysis.nextStage, "stage_b_ready");
+  assert.equal(triggerJson.analysis.missingFields.length, 0);
+  assert.equal(triggerJson.analysis.completenessScore, 100);
+
+  const detail = await fetch(`${baseUrl}/plugin/ai-workflows/runs/${encodeURIComponent(triggerJson.data.id)}`, {
+    headers: { Authorization: `Bearer ${adminToken}` },
+  });
+  assert.equal(detail.status, 200);
+  const detailJson = await asJson<{
+    data: { run: { inputJson: string } };
+  }>(detail);
+  const input = JSON.parse(detailJson.data.run.inputJson) as { briefAnalysis?: { nextStage: string } };
+  assert.equal(input.briefAnalysis?.nextStage, "stage_b_ready");
+});

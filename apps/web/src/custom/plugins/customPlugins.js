@@ -168,7 +168,7 @@ export const customPlugins = [
         id: "ai-workflow-orchestrator",
         name: "AI Workflow Orchestrator",
         status: templateModeEnabled ? "inactive" : "active",
-        description: "Stateful orchestration for multi-system AI workflow pipeline runs.",
+        description: "AI workflow control plane with LLM settings, brief analysis, and run orchestration.",
         dependencies: pluginDependencyMap["ai-workflow-orchestrator"],
         resource: { name: "aiWorkflows", list: "/plugins/ai-workflows" },
         route: {
@@ -180,7 +180,7 @@ export const customPlugins = [
         id: "ai-workflow-run-detail",
         name: "AI Workflow Run Detail",
         status: templateModeEnabled ? "inactive" : "active",
-        description: "Route alias for run-level AI workflow detail views.",
+        description: "Direct run detail route for AI workflow executions.",
         dependencies: pluginDependencyMap["ai-workflow-run-detail"],
         route: {
             path: "/plugins/ai-workflows/:id",
