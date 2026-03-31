@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { useCan } from "@refinedev/core";
+import { useLocation, useNavigate } from "react-router-dom";
 import { API_URL } from "../../config/runtime";
 import { apiFetch } from "../../auth/apiFetch";
 import { SectionHeader, SurfaceCard } from "../../components/Infographic";
@@ -25,7 +26,28 @@ interface NotificationDelivery {
   readAt: string | null;
 }
 
+type NotificationSection = "overview" | "settings" | "info";
+
+const resolveSection = (pathname: string): NotificationSection => {
+  if (pathname.includes("/plugins/notifications/settings")) {
+    return "settings";
+  }
+  if (pathname.includes("/plugins/notifications/info")) {
+    return "info";
+  }
+  return "overview";
+};
+
+const sectionClass = (active: boolean): string =>
+  [
+    "w-full rounded-xl border px-3 py-2 text-left text-sm",
+    active ? "border-brand-400 bg-brand-50 text-brand-700" : "border-surface-200 text-ink-700 dark:border-slate-700 dark:text-slate-200",
+  ].join(" ");
+
 export const NotificationsPage = () => {
+  const location = useLocation();
+  const navigate = useNavigate();
+  const activeSection = resolveSection(location.pathname);
   const { data: canList } = useCan({ resource: "notifications", action: "list" });
   const { data: canUpdate } = useCan({ resource: "notifications", action: "update" });
   const { data: canTest } = useCan({ resource: "notifications", action: "test" });
@@ -193,6 +215,10 @@ export const NotificationsPage = () => {
     }
   };
 
+  const goToSection = (section: NotificationSection) => {
+    navigate(section === "overview" ? "/plugins/notifications" : `/plugins/notifications/${section}`);
+  };
+
   return (
     <div className="space-y-8">
       <SectionHeader
@@ -200,176 +226,257 @@ export const NotificationsPage = () => {
         subtitle="Manage alert rules and send test notifications."
       />
 
-      {!canList?.can ? (
-        <SurfaceCard className="p-6">
-          <p className="text-sm text-red-600">Missing permission: notifications:list</p>
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-[260px_minmax(0,1fr)]">
+        <SurfaceCard className="p-4">
+          <h3 className="text-xs font-semibold uppercase tracking-wide text-ink-500 dark:text-slate-400">Notifications Menu</h3>
+          <div className="mt-3 space-y-2">
+            <button
+              type="button"
+              data-testid="notifications-nav-overview"
+              onClick={() => goToSection("overview")}
+              className={sectionClass(activeSection === "overview")}
+            >
+              <span className="font-semibold">Overview</span>
+              <span className="mt-1 block text-xs opacity-80">Rules, test sends, and recent delivery status</span>
+            </button>
+            <button
+              type="button"
+              data-testid="notifications-nav-settings"
+              onClick={() => goToSection("settings")}
+              className={sectionClass(activeSection === "settings")}
+            >
+              <span className="font-semibold">Settings</span>
+              <span className="mt-1 block text-xs opacity-80">Routing defaults, channels, and retry behavior</span>
+            </button>
+            <button
+              type="button"
+              data-testid="notifications-nav-info"
+              onClick={() => goToSection("info")}
+              className={sectionClass(activeSection === "info")}
+            >
+              <span className="font-semibold">App Info</span>
+              <span className="mt-1 block text-xs opacity-80">Purpose, integrations, and usage examples</span>
+            </button>
+          </div>
         </SurfaceCard>
-      ) : null}
 
-      {canList?.can ? (
-        <>
-          <SurfaceCard className="p-6">
-            <h3 className="text-sm font-semibold uppercase tracking-wide text-ink-500 dark:text-slate-400">
-              Create Rule
-            </h3>
-            <div className="mt-3 grid grid-cols-1 gap-3 md:grid-cols-3">
-              <input
-                value={name}
-                onChange={(event) => setName(event.target.value)}
-                placeholder="Rule name"
-                className="rounded-xl border border-surface-200 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-900"
-              />
-              <input
-                value={eventType}
-                onChange={(event) => setEventType(event.target.value)}
-                placeholder="Event type"
-                className="rounded-xl border border-surface-200 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-900"
-              />
-              <select
-                value={severity}
-                onChange={(event) => setSeverity(event.target.value as "info" | "warn" | "error")}
-                className="rounded-xl border border-surface-200 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-900"
-              >
-                <option value="info">info</option>
-                <option value="warn">warn</option>
-                <option value="error">error</option>
-              </select>
+        <div className="space-y-6">
+          {activeSection === "settings" ? (
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+              <SurfaceCard className="p-5">
+                <h4 className="font-semibold text-ink-900 dark:text-white">Routing Defaults</h4>
+                <p className="mt-2 text-sm text-ink-600 dark:text-slate-300">
+                  Configure fallback channels, event-to-severity mappings, and escalation destinations.
+                </p>
+              </SurfaceCard>
+              <SurfaceCard className="p-5">
+                <h4 className="font-semibold text-ink-900 dark:text-white">Reliability Controls</h4>
+                <p className="mt-2 text-sm text-ink-600 dark:text-slate-300">
+                  Define retry windows, dead-letter behavior, and acknowledgement expectations.
+                </p>
+              </SurfaceCard>
             </div>
-            <div className="mt-3 flex items-center gap-3">
-              <button
-                type="button"
-                onClick={() => void createRule()}
-                disabled={!canUpdate?.can || !name.trim()}
-                className="rounded-xl bg-brand-500 px-4 py-2 text-sm font-semibold text-white disabled:opacity-60"
-              >
-                Add Rule
-              </button>
-              <button
-                type="button"
-                onClick={() => void sendTest()}
-                disabled={!canTest?.can || sendingTest}
-                className="rounded-xl border border-surface-300 px-4 py-2 text-sm font-semibold text-ink-700 dark:border-slate-700 dark:text-slate-200 disabled:opacity-60"
-              >
-                {sendingTest ? "Sending..." : "Send Test"}
-              </button>
-              {info ? <p className="text-sm text-emerald-600">{info}</p> : null}
-              {error ? <p className="text-sm text-red-600">{error}</p> : null}
-            </div>
-          </SurfaceCard>
+          ) : null}
 
-          <SurfaceCard className="p-6">
-            <h3 className="text-sm font-semibold uppercase tracking-wide text-ink-500 dark:text-slate-400">
-              Rules
-            </h3>
-            {loading ? <p className="mt-3 text-sm text-ink-500">Loading...</p> : null}
-            {!loading ? (
-              <div className="mt-3 overflow-x-auto">
-                <TablePagination
-                  className="mb-3"
-                  totalItems={rules.length}
-                  page={safeRulesPage}
-                  pageSize={rulesPageSize}
-                  onPageChange={setRulesPage}
-                />
-                <table className="min-w-full text-left text-sm text-ink-800 dark:text-slate-200">
-                  <thead className="text-xs uppercase tracking-wide text-ink-500 dark:text-slate-400">
-                    <tr>
-                      <th className="px-2 py-2">Name</th>
-                      <th className="px-2 py-2">Event</th>
-                      <th className="px-2 py-2">Severity</th>
-                      <th className="px-2 py-2">Enabled</th>
-                      <th className="px-2 py-2">Updated</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {pagedRules.map((rule) => (
-                      <tr key={rule.id} className="border-t border-surface-200 dark:border-slate-800">
-                        <td className="px-2 py-2">{rule.name}</td>
-                        <td className="px-2 py-2">{rule.eventType}</td>
-                        <td className="px-2 py-2">{rule.severity}</td>
-                        <td className="px-2 py-2">{rule.enabled ? "yes" : "no"}</td>
-                        <td className="px-2 py-2">{rule.updatedAt}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            ) : null}
-          </SurfaceCard>
+          {activeSection === "info" ? (
+            <div className="space-y-4">
+              <SurfaceCard className="p-5">
+                <h4 className="font-semibold text-ink-900 dark:text-white">Purpose</h4>
+                <p className="mt-2 text-sm text-ink-600 dark:text-slate-300">
+                  Notification Center routes key operational events to the right channels and audiences.
+                </p>
+              </SurfaceCard>
+              <SurfaceCard className="p-5">
+                <h4 className="font-semibold text-ink-900 dark:text-white">Integrations</h4>
+                <p className="mt-2 text-sm text-ink-600 dark:text-slate-300">
+                  Integrates with incident, policy, queue, and workflow systems for real-time alerting.
+                </p>
+              </SurfaceCard>
+              <SurfaceCard className="p-5">
+                <h4 className="font-semibold text-ink-900 dark:text-white">Example Usage</h4>
+                <p className="mt-2 text-sm text-ink-600 dark:text-slate-300">
+                  Define a high-severity rule, send a test event, and verify delivery status and acknowledgement.
+                </p>
+              </SurfaceCard>
+            </div>
+          ) : null}
 
-          <SurfaceCard className="p-6">
-            <h3 className="text-sm font-semibold uppercase tracking-wide text-ink-500 dark:text-slate-400">
-              Recent Deliveries
-            </h3>
-            <div className="mt-3 flex justify-end">
-              <button
-                type="button"
-                onClick={() => void markVisibleRead()}
-                disabled={updatingReadState || !canList?.can}
-                className="rounded-xl border border-surface-300 px-3 py-1.5 text-xs font-semibold text-ink-700 dark:border-slate-700 dark:text-slate-200 disabled:opacity-60"
-              >
-                Mark Visible Read
-              </button>
-            </div>
-            <div className="mt-3 overflow-x-auto">
-              <TablePagination
-                className="mb-3"
-                totalItems={deliveries.length}
-                page={safeDeliveriesPage}
-                pageSize={deliveriesPageSize}
-                onPageChange={setDeliveriesPage}
-              />
-              <table className="min-w-full text-left text-sm text-ink-800 dark:text-slate-200">
-                <thead className="text-xs uppercase tracking-wide text-ink-500 dark:text-slate-400">
-                  <tr>
-                    <th className="px-2 py-2">Event</th>
-                    <th className="px-2 py-2">Severity</th>
-                    <th className="px-2 py-2">Status</th>
-                    <th className="px-2 py-2">Detail</th>
-                    <th className="px-2 py-2">Created</th>
-                    <th className="px-2 py-2">Read</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {pagedDeliveries.map((delivery) => (
-                    <tr key={delivery.id} className="border-t border-surface-200 dark:border-slate-800">
-                      <td className="px-2 py-2">{delivery.eventType}</td>
-                      <td className="px-2 py-2">{delivery.severity}</td>
-                      <td className="px-2 py-2">{delivery.status}</td>
-                      <td className="px-2 py-2">{delivery.detail}</td>
-                      <td className="px-2 py-2">{delivery.createdAt}</td>
-                      <td className="px-2 py-2">
-                        <div className="flex items-center gap-2">
-                          <span
-                            className={[
-                              "inline-flex rounded-full px-2 py-0.5 text-xs font-semibold",
-                              delivery.readAt
-                                ? "bg-slate-200 text-slate-700 dark:bg-slate-700 dark:text-slate-200"
-                                : "bg-brand-100 text-brand-700 dark:bg-brand-900/40 dark:text-brand-200",
-                            ].join(" ")}
-                          >
-                            {delivery.readAt ? "Read" : "Unread"}
-                          </span>
-                          {canList?.can ? (
-                            <button
-                              type="button"
-                              onClick={() => void setDeliveryReadState(delivery.id, !delivery.readAt)}
-                              disabled={updatingReadState}
-                              className="rounded-lg border border-surface-300 px-2 py-1 text-xs font-semibold text-ink-700 dark:border-slate-700 dark:text-slate-200 disabled:opacity-60"
-                            >
-                              {delivery.readAt ? "Mark Unread" : "Mark Read"}
-                            </button>
-                          ) : null}
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </SurfaceCard>
-        </>
-      ) : null}
+          {activeSection === "overview" ? (
+            <>
+              {!canList?.can ? (
+                <SurfaceCard className="p-6">
+                  <p className="text-sm text-red-600">Missing permission: notifications:list</p>
+                </SurfaceCard>
+              ) : null}
+
+              {canList?.can ? (
+                <>
+                  <SurfaceCard className="p-6">
+                    <h3 className="text-sm font-semibold uppercase tracking-wide text-ink-500 dark:text-slate-400">
+                      Create Rule
+                    </h3>
+                    <div className="mt-3 grid grid-cols-1 gap-3 md:grid-cols-3">
+                      <input
+                        value={name}
+                        onChange={(event) => setName(event.target.value)}
+                        placeholder="Rule name"
+                        className="rounded-xl border border-surface-200 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-900"
+                      />
+                      <input
+                        value={eventType}
+                        onChange={(event) => setEventType(event.target.value)}
+                        placeholder="Event type"
+                        className="rounded-xl border border-surface-200 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-900"
+                      />
+                      <select
+                        value={severity}
+                        onChange={(event) => setSeverity(event.target.value as "info" | "warn" | "error")}
+                        className="rounded-xl border border-surface-200 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-900"
+                      >
+                        <option value="info">info</option>
+                        <option value="warn">warn</option>
+                        <option value="error">error</option>
+                      </select>
+                    </div>
+                    <div className="mt-3 flex items-center gap-3">
+                      <button
+                        type="button"
+                        onClick={() => void createRule()}
+                        disabled={!canUpdate?.can || !name.trim()}
+                        className="rounded-xl bg-brand-500 px-4 py-2 text-sm font-semibold text-white disabled:opacity-60"
+                      >
+                        Add Rule
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void sendTest()}
+                        disabled={!canTest?.can || sendingTest}
+                        className="rounded-xl border border-surface-300 px-4 py-2 text-sm font-semibold text-ink-700 dark:border-slate-700 dark:text-slate-200 disabled:opacity-60"
+                      >
+                        {sendingTest ? "Sending..." : "Send Test"}
+                      </button>
+                      {info ? <p className="text-sm text-emerald-600">{info}</p> : null}
+                      {error ? <p className="text-sm text-red-600">{error}</p> : null}
+                    </div>
+                  </SurfaceCard>
+
+                  <SurfaceCard className="p-6">
+                    <h3 className="text-sm font-semibold uppercase tracking-wide text-ink-500 dark:text-slate-400">
+                      Rules
+                    </h3>
+                    {loading ? <p className="mt-3 text-sm text-ink-500">Loading...</p> : null}
+                    {!loading ? (
+                      <div className="mt-3 overflow-x-auto">
+                        <TablePagination
+                          className="mb-3"
+                          totalItems={rules.length}
+                          page={safeRulesPage}
+                          pageSize={rulesPageSize}
+                          onPageChange={setRulesPage}
+                        />
+                        <table className="min-w-full text-left text-sm text-ink-800 dark:text-slate-200">
+                          <thead className="text-xs uppercase tracking-wide text-ink-500 dark:text-slate-400">
+                            <tr>
+                              <th className="px-2 py-2">Name</th>
+                              <th className="px-2 py-2">Event</th>
+                              <th className="px-2 py-2">Severity</th>
+                              <th className="px-2 py-2">Enabled</th>
+                              <th className="px-2 py-2">Updated</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {pagedRules.map((rule) => (
+                              <tr key={rule.id} className="border-t border-surface-200 dark:border-slate-800">
+                                <td className="px-2 py-2">{rule.name}</td>
+                                <td className="px-2 py-2">{rule.eventType}</td>
+                                <td className="px-2 py-2">{rule.severity}</td>
+                                <td className="px-2 py-2">{rule.enabled ? "yes" : "no"}</td>
+                                <td className="px-2 py-2">{rule.updatedAt}</td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    ) : null}
+                  </SurfaceCard>
+
+                  <SurfaceCard className="p-6">
+                    <h3 className="text-sm font-semibold uppercase tracking-wide text-ink-500 dark:text-slate-400">
+                      Recent Deliveries
+                    </h3>
+                    <div className="mt-3 flex justify-end">
+                      <button
+                        type="button"
+                        onClick={() => void markVisibleRead()}
+                        disabled={updatingReadState || !canList?.can}
+                        className="rounded-xl border border-surface-300 px-3 py-1.5 text-xs font-semibold text-ink-700 dark:border-slate-700 dark:text-slate-200 disabled:opacity-60"
+                      >
+                        Mark Visible Read
+                      </button>
+                    </div>
+                    <div className="mt-3 overflow-x-auto">
+                      <TablePagination
+                        className="mb-3"
+                        totalItems={deliveries.length}
+                        page={safeDeliveriesPage}
+                        pageSize={deliveriesPageSize}
+                        onPageChange={setDeliveriesPage}
+                      />
+                      <table className="min-w-full text-left text-sm text-ink-800 dark:text-slate-200">
+                        <thead className="text-xs uppercase tracking-wide text-ink-500 dark:text-slate-400">
+                          <tr>
+                            <th className="px-2 py-2">Event</th>
+                            <th className="px-2 py-2">Severity</th>
+                            <th className="px-2 py-2">Status</th>
+                            <th className="px-2 py-2">Detail</th>
+                            <th className="px-2 py-2">Created</th>
+                            <th className="px-2 py-2">Read</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {pagedDeliveries.map((delivery) => (
+                            <tr key={delivery.id} className="border-t border-surface-200 dark:border-slate-800">
+                              <td className="px-2 py-2">{delivery.eventType}</td>
+                              <td className="px-2 py-2">{delivery.severity}</td>
+                              <td className="px-2 py-2">{delivery.status}</td>
+                              <td className="px-2 py-2">{delivery.detail}</td>
+                              <td className="px-2 py-2">{delivery.createdAt}</td>
+                              <td className="px-2 py-2">
+                                <div className="flex items-center gap-2">
+                                  <span
+                                    className={[
+                                      "inline-flex rounded-full px-2 py-0.5 text-xs font-semibold",
+                                      delivery.readAt
+                                        ? "bg-slate-200 text-slate-700 dark:bg-slate-700 dark:text-slate-200"
+                                        : "bg-brand-100 text-brand-700 dark:bg-brand-900/40 dark:text-brand-200",
+                                    ].join(" ")}
+                                  >
+                                    {delivery.readAt ? "Read" : "Unread"}
+                                  </span>
+                                  {canList?.can ? (
+                                    <button
+                                      type="button"
+                                      onClick={() => void setDeliveryReadState(delivery.id, !delivery.readAt)}
+                                      disabled={updatingReadState}
+                                      className="rounded-lg border border-surface-300 px-2 py-1 text-xs font-semibold text-ink-700 dark:border-slate-700 dark:text-slate-200 disabled:opacity-60"
+                                    >
+                                      {delivery.readAt ? "Mark Unread" : "Mark Read"}
+                                    </button>
+                                  ) : null}
+                                </div>
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </SurfaceCard>
+                </>
+              ) : null}
+            </>
+          ) : null}
+        </div>
+      </div>
     </div>
   );
 };

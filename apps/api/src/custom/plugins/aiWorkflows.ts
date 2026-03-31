@@ -1,9 +1,10 @@
 import { randomUUID } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 import { Router } from "express";
+import type { WorkflowRunStatus as SharedWorkflowRunStatus } from "@shared";
 import type { ApiPluginContext, ApiPluginDefinition } from "../../plugins/types";
 
-type WorkflowRunStatus = "queued" | "running" | "completed" | "failed" | "requires_review";
+type WorkflowRunStatus = SharedWorkflowRunStatus | "queued" | "requires_review";
 type WorkflowStepStatus = "queued" | "running" | "completed" | "failed" | "skipped";
 type WorkflowDispatchStatus = "queued" | "success" | "failed" | "dead_letter";
 
@@ -1514,18 +1515,68 @@ const getStore = (sqlitePath: string): SqliteAiWorkflowsStore => {
   return created;
 };
 
+const aiWorkflowContractRefs = {
+  settings: {
+    schema: "schema://ai-workflows/settings",
+    version: "1.0.0",
+  },
+  trigger: {
+    key: "trello.card.updated",
+    inputSchema: {
+      schema: "schema://ai-workflows/triggers/trello.card.updated.input",
+      version: "1.0.0",
+    },
+  },
+  actions: {
+    analyzeBrief: {
+      key: "briefs.analyze",
+      inputSchema: {
+        schema: "schema://ai-workflows/actions/briefs.analyze.input",
+        version: "1.0.0",
+      },
+      outputSchema: {
+        schema: "schema://ai-workflows/actions/briefs.analyze.output",
+        version: "1.0.0",
+      },
+    },
+    dispatchRun: {
+      key: "runs.dispatch",
+      inputSchema: {
+        schema: "schema://ai-workflows/actions/runs.dispatch.input",
+        version: "1.0.0",
+      },
+      outputSchema: {
+        schema: "schema://ai-workflows/actions/runs.dispatch.output",
+        version: "1.0.0",
+      },
+    },
+  },
+};
+
 const buildRouter = (context: ApiPluginContext) => {
   const router = Router();
   const store = getStore(context.sqlitePath);
 
   router.get("/settings", context.guards.permission("aiworkflows:list"), (_req, res) => {
     const data = store.getSettings();
-    res.json({ ok: true, data });
+    res.json({
+      ok: true,
+      data,
+      contract: {
+        settingsSchema: aiWorkflowContractRefs.settings,
+      },
+    });
   });
 
   router.put("/settings", context.guards.permission("aiworkflows:update"), (req, res) => {
     const data = store.updateSettings(req.body ?? {});
-    res.json({ ok: true, data });
+    res.json({
+      ok: true,
+      data,
+      contract: {
+        settingsSchema: aiWorkflowContractRefs.settings,
+      },
+    });
   });
 
   router.post("/briefs/analyze", context.guards.permission("aiworkflows:create"), (req, res) => {
@@ -1536,7 +1587,13 @@ const buildRouter = (context: ApiPluginContext) => {
     }
     const settings = store.getSettings();
     const data = analyzeBrief(brief, settings);
-    res.json({ ok: true, data });
+    res.json({
+      ok: true,
+      data,
+      contract: {
+        action: aiWorkflowContractRefs.actions.analyzeBrief,
+      },
+    });
   });
 
   router.post("/triggers/trello", context.guards.permission("aiworkflows:create"), (req, res) => {
@@ -1572,7 +1629,15 @@ const buildRouter = (context: ApiPluginContext) => {
       sourceRef: cardId,
     });
 
-    res.status(201).json({ ok: true, data: run, analysis });
+    res.status(201).json({
+      ok: true,
+      data: run,
+      analysis,
+      contract: {
+        trigger: aiWorkflowContractRefs.trigger,
+        action: aiWorkflowContractRefs.actions.analyzeBrief,
+      },
+    });
   });
 
   router.post("/runs", context.guards.permission("aiworkflows:create"), (req, res) => {
@@ -1800,6 +1865,9 @@ const buildRouter = (context: ApiPluginContext) => {
         fallbackReason,
         agenticMode: guardrailSettings.agenticMode,
         highRiskDetected,
+      },
+      contract: {
+        action: aiWorkflowContractRefs.actions.dispatchRun,
       },
     });
   });

@@ -307,6 +307,22 @@ const envInt = (name: string, fallback: number, min: number, max: number): numbe
   return Math.min(Math.max(Math.floor(raw), min), max);
 };
 
+const getRagEnvBootstrapDefaults = () => {
+  const embeddingModeRaw = (envText("RAG_EMBEDDING_MODE") ?? "external").toLowerCase();
+  return {
+    vectorDbProvider: envText("RAG_VECTOR_DB_PROVIDER") ?? "sqlite_local",
+    embeddingMode: embeddingModeRaw === "internal" ? "internal" : "external",
+    embeddingProvider: envText("RAG_EMBEDDING_PROVIDER") ?? "openai",
+    embeddingModel: envText("RAG_EMBEDDING_MODEL") ?? "mock-embedding-v1",
+    retrievalModel: envText("RAG_RETRIEVAL_MODEL") ?? "mock-retrieval-v1",
+    topK: envInt("RAG_TOP_K", 5, 1, 50),
+    chunkSize: envInt("RAG_CHUNK_SIZE", 800, 100, 8000),
+    chunkOverlap: envInt("RAG_CHUNK_OVERLAP", 120, 0, 2000),
+    timeoutMs: envInt("RAG_TIMEOUT_MS", 15000, 1000, 120000),
+    retryLimit: envInt("RAG_RETRY_LIMIT", 3, 0, 10),
+  };
+};
+
 const normalizeEventType = (value: unknown): ConnectorSyncEventType => {
   const raw = String(value ?? "").toLowerCase().trim();
   if (raw === "create" || raw === "delete") {
@@ -698,17 +714,7 @@ class RagStore {
       .get() as { id: string } | undefined;
     if (!settingsRow) {
       const now = isoNow();
-      const defaultVectorDbProvider = envText("RAG_VECTOR_DB_PROVIDER") ?? "sqlite_local";
-      const defaultEmbeddingModeRaw = (envText("RAG_EMBEDDING_MODE") ?? "external").toLowerCase();
-      const defaultEmbeddingMode = defaultEmbeddingModeRaw === "internal" ? "internal" : "external";
-      const defaultEmbeddingProvider = envText("RAG_EMBEDDING_PROVIDER") ?? "openai";
-      const defaultEmbeddingModel = envText("RAG_EMBEDDING_MODEL") ?? "mock-embedding-v1";
-      const defaultRetrievalModel = envText("RAG_RETRIEVAL_MODEL") ?? "mock-retrieval-v1";
-      const defaultTopK = envInt("RAG_TOP_K", 5, 1, 50);
-      const defaultChunkSize = envInt("RAG_CHUNK_SIZE", 800, 100, 8000);
-      const defaultChunkOverlap = envInt("RAG_CHUNK_OVERLAP", 120, 0, 2000);
-      const defaultTimeoutMs = envInt("RAG_TIMEOUT_MS", 15000, 1000, 120000);
-      const defaultRetryLimit = envInt("RAG_RETRY_LIMIT", 3, 0, 10);
+      const bootstrap = getRagEnvBootstrapDefaults();
       this.db
         .prepare(
           `
@@ -722,16 +728,16 @@ class RagStore {
           `,
         )
         .run(
-          defaultVectorDbProvider,
-          defaultEmbeddingMode,
-          defaultEmbeddingProvider,
-          defaultEmbeddingModel,
-          defaultRetrievalModel,
-          defaultTopK,
-          defaultChunkSize,
-          defaultChunkOverlap,
-          defaultTimeoutMs,
-          defaultRetryLimit,
+          bootstrap.vectorDbProvider,
+          bootstrap.embeddingMode,
+          bootstrap.embeddingProvider,
+          bootstrap.embeddingModel,
+          bootstrap.retrievalModel,
+          bootstrap.topK,
+          bootstrap.chunkSize,
+          bootstrap.chunkOverlap,
+          bootstrap.timeoutMs,
+          bootstrap.retryLimit,
           now,
         );
     }
@@ -3300,6 +3306,25 @@ const buildRouter = (context: ApiPluginContext) => {
     }
   });
 
+  router.get("/health/vector-store", context.guards.permission("rag:list"), async (_req, res) => {
+    try {
+      const summary = await store.getDeepHealthSummary();
+      res.json({
+        ok: true,
+        data: {
+          vectorStore: summary.vectorStore,
+          checkedAt: summary.checkedAt,
+        },
+      });
+    } catch {
+      res.status(500).json({
+        ok: false,
+        error: "vector_store_probe_failed",
+        message: "Failed to evaluate vector store readiness",
+      });
+    }
+  });
+
   router.post("/index", context.guards.permission("rag:index"), (req, res) => {
     const correlationId = resolveCorrelationId(req.header("x-correlation-id"));
     const settings = store.getSettings();
@@ -3623,6 +3648,7 @@ const buildRouter = (context: ApiPluginContext) => {
     const settings = store.getSettings();
     const envAgenticEnabled = asBoolean(process.env.RAG_AGENTIC_MODE_ENABLED, false);
     const effectiveAgenticEnabled = settings.agenticModeEnabled && envAgenticEnabled;
+    const bootstrap = getRagEnvBootstrapDefaults();
     const warnings: string[] = [];
     if (settings.agenticModeEnabled && !envAgenticEnabled) {
       warnings.push("agentic_mode_blocked_by_kill_switch");
@@ -3635,6 +3661,17 @@ const buildRouter = (context: ApiPluginContext) => {
           envAgenticEnabled,
           effectiveAgenticEnabled,
           deterministicFallbackEnabled: settings.deterministicFallbackEnabled,
+          bootstrapDefaults: bootstrap,
+          topKGuidance: {
+            recommendedRange: "3-8",
+            lowLatencyRange: "1-3",
+            highRecallRange: "8-20",
+            notes: [
+              "Lower topK usually reduces latency and cost.",
+              "Higher topK can improve recall but may add noise and increase token usage.",
+              "Tune per collection quality and reranker strategy.",
+            ],
+          },
         },
         warnings,
       },
@@ -3701,11 +3738,30 @@ const buildRouter = (context: ApiPluginContext) => {
       actor: actorId,
       envAgenticEnabled: asBoolean(process.env.RAG_AGENTIC_MODE_ENABLED, false),
     });
+    const bootstrap = getRagEnvBootstrapDefaults();
+    const envAgenticEnabled = asBoolean(process.env.RAG_AGENTIC_MODE_ENABLED, false);
+    const effectiveAgenticEnabled = updated.settings.agenticModeEnabled && envAgenticEnabled;
     res.json({
       ok: true,
       data: {
         settings: updated.settings,
         warnings: updated.warnings,
+        runtime: {
+          envAgenticEnabled,
+          effectiveAgenticEnabled,
+          deterministicFallbackEnabled: updated.settings.deterministicFallbackEnabled,
+          bootstrapDefaults: bootstrap,
+          topKGuidance: {
+            recommendedRange: "3-8",
+            lowLatencyRange: "1-3",
+            highRecallRange: "8-20",
+            notes: [
+              "Lower topK usually reduces latency and cost.",
+              "Higher topK can improve recall but may add noise and increase token usage.",
+              "Tune per collection quality and reranker strategy.",
+            ],
+          },
+        },
       },
     });
   });

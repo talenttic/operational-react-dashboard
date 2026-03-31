@@ -765,6 +765,24 @@ test.describe("Plugins - RAG Knowledge", () => {
                 agenticModeEnabled: false,
                 deterministicFallbackEnabled: true,
               },
+              runtime: {
+                envAgenticEnabled: false,
+                effectiveAgenticEnabled: false,
+                deterministicFallbackEnabled: true,
+                bootstrapDefaults: {
+                  vectorDbProvider: "sqlite_local",
+                  embeddingMode: "external",
+                  embeddingProvider: "openai",
+                  embeddingModel: "embed-v1",
+                  topK: 5,
+                },
+                topKGuidance: {
+                  recommendedRange: "3-8",
+                  lowLatencyRange: "1-3",
+                  highRecallRange: "8-20",
+                  notes: ["Lower topK usually reduces latency and cost."],
+                },
+              },
               warnings: ["agentic_mode_blocked_by_kill_switch"],
             },
           }),
@@ -792,6 +810,24 @@ test.describe("Plugins - RAG Knowledge", () => {
               agenticModeEnabled: false,
               deterministicFallbackEnabled: true,
             },
+            runtime: {
+              envAgenticEnabled: false,
+              effectiveAgenticEnabled: false,
+              deterministicFallbackEnabled: true,
+              bootstrapDefaults: {
+                vectorDbProvider: "sqlite_local",
+                embeddingMode: "external",
+                embeddingProvider: "openai",
+                embeddingModel: "embed-v1",
+                topK: 5,
+              },
+              topKGuidance: {
+                recommendedRange: "3-8",
+                lowLatencyRange: "1-3",
+                highRecallRange: "8-20",
+                notes: ["Lower topK usually reduces latency and cost."],
+              },
+            },
             warnings: [],
           },
         }),
@@ -816,6 +852,8 @@ test.describe("Plugins - RAG Knowledge", () => {
     await ragPage.settingsVectorDb.fill("sqlite_local");
     await ragPage.settingsSave.click();
     await expect(ragPage.settingsWarning).toContainText("agentic_mode_blocked_by_kill_switch");
+    await expect(page.getByTestId("rag-settings-bootstrap-defaults")).toContainText("vectorDb=sqlite_local");
+    await expect(page.getByText("recommended=3-8")).toBeVisible();
   });
 
   test("submits query playground, renders citations, and exports query trace", async ({ page }) => {

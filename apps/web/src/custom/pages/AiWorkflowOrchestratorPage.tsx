@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
-import { useNavigate, useParams } from "react-router-dom";
+import { useLocation, useNavigate, useParams } from "react-router-dom";
+import type { PluginCapabilityDescriptor } from "@shared";
 import { SectionHeader, SurfaceCard } from "../../components/Infographic";
 import { API_URL } from "../../config/runtime";
 import { apiFetch } from "../../auth/apiFetch";
@@ -63,6 +64,8 @@ type WorkflowRunDetail = {
   sources: Array<{ id: string; sourceType: string; sourceRef: string; createdAt: string }>;
 };
 
+type AiWorkflowSection = "overview" | "settings" | "info";
+
 const defaultSettings: AiWorkflowSettings = {
   enabled: false,
   analysisMode: "deterministic",
@@ -95,9 +98,27 @@ const defaultBriefJson = JSON.stringify(
   2,
 );
 
+const resolveSection = (pathname: string): AiWorkflowSection => {
+  if (pathname.includes("/plugins/ai-workflows/settings")) {
+    return "settings";
+  }
+  if (pathname.includes("/plugins/ai-workflows/info")) {
+    return "info";
+  }
+  return "overview";
+};
+
+const sectionClass = (active: boolean): string =>
+  [
+    "w-full rounded-xl border px-3 py-2 text-left text-sm",
+    active ? "border-brand-400 bg-brand-50 text-brand-700" : "border-surface-200 text-ink-700 dark:border-slate-700 dark:text-slate-200",
+  ].join(" ");
+
 export const AiWorkflowOrchestratorPage = () => {
+  const location = useLocation();
   const navigate = useNavigate();
   const params = useParams<{ id?: string }>();
+  const activeSection = useMemo(() => resolveSection(location.pathname), [location.pathname]);
 
   const [settings, setSettings] = useState<AiWorkflowSettings>(defaultSettings);
   const [savingSettings, setSavingSettings] = useState(false);
@@ -117,9 +138,14 @@ export const AiWorkflowOrchestratorPage = () => {
   const [runs, setRuns] = useState<WorkflowRun[]>([]);
   const [selectedRunId, setSelectedRunId] = useState<string>("");
   const [runDetail, setRunDetail] = useState<WorkflowRunDetail | null>(null);
+  const [capability, setCapability] = useState<PluginCapabilityDescriptor | null>(null);
 
   const secondaryButtonClass =
     "rounded-lg border border-surface-300 bg-white px-3 py-1.5 text-sm font-medium text-ink-700 transition hover:bg-surface-100 disabled:cursor-not-allowed disabled:opacity-60 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800";
+
+  const goToSection = (section: AiWorkflowSection) => {
+    navigate(section === "overview" ? "/plugins/ai-workflows" : `/plugins/ai-workflows/${section}`);
+  };
 
   const loadData = async () => {
     setLoading(true);
@@ -166,6 +192,18 @@ export const AiWorkflowOrchestratorPage = () => {
 
   useEffect(() => {
     void loadData();
+  }, []);
+
+  useEffect(() => {
+    const loadCapability = async () => {
+      const response = await apiFetch(`${API_URL}/plugin/capabilities/ai-workflows`);
+      if (!response.ok) {
+        return;
+      }
+      const json = (await response.json()) as { data?: PluginCapabilityDescriptor };
+      setCapability(json.data ?? null);
+    };
+    void loadCapability();
   }, []);
 
   useEffect(() => {
@@ -276,37 +314,137 @@ export const AiWorkflowOrchestratorPage = () => {
   };
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-8">
       <SectionHeader
         title="AI Workflow Orchestrator"
         subtitle="Configure LLM settings, validate Trello briefs with AI analysis, and run workflow executions."
       />
-
-      {error ? (
-        <SurfaceCard>
-          <p className="text-sm text-rose-500">{error}</p>
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-[260px_minmax(0,1fr)]">
+        <SurfaceCard className="p-4">
+          <h3 className="text-xs font-semibold uppercase tracking-wide text-ink-500 dark:text-slate-400">AI Workflows Menu</h3>
+          <div className="mt-3 space-y-2">
+            <button type="button" data-testid="ai-workflows-nav-overview" onClick={() => goToSection("overview")} className={sectionClass(activeSection === "overview")}>
+              <span className="font-semibold">Overview</span>
+              <span className="mt-1 block text-xs opacity-80">Run timeline, brief analysis, trigger, and execution detail</span>
+            </button>
+            <button type="button" data-testid="ai-workflows-nav-settings" onClick={() => goToSection("settings")} className={sectionClass(activeSection === "settings")}>
+              <span className="font-semibold">Settings</span>
+              <span className="mt-1 block text-xs opacity-80">Provider, model, prompt, and guardrail controls</span>
+            </button>
+            <button type="button" data-testid="ai-workflows-nav-info" onClick={() => goToSection("info")} className={sectionClass(activeSection === "info")}>
+              <span className="font-semibold">App Info</span>
+              <span className="mt-1 block text-xs opacity-80">Purpose, integrations, and usage examples</span>
+            </button>
+          </div>
         </SurfaceCard>
-      ) : null}
-      {success ? (
-        <SurfaceCard>
-          <p className="text-sm text-emerald-600">{success}</p>
-        </SurfaceCard>
-      ) : null}
 
-      <SurfaceCard>
-        <div className="flex items-center justify-between gap-4">
-          <p className="text-sm text-ink-600 dark:text-slate-300">
-            AI plugin status: use these settings to enable deterministic or LLM-assisted brief analysis in workflows.
-          </p>
-          <button type="button" onClick={() => void loadData()} disabled={loading} className={secondaryButtonClass}>
-            {loading ? "Refreshing..." : "Refresh"}
-          </button>
-        </div>
-      </SurfaceCard>
+        <div className="space-y-6">
+          {error ? (
+            <SurfaceCard>
+              <p className="text-sm text-rose-500">{error}</p>
+            </SurfaceCard>
+          ) : null}
+          {success ? (
+            <SurfaceCard>
+              <p className="text-sm text-emerald-600">{success}</p>
+            </SurfaceCard>
+          ) : null}
 
-      <SurfaceCard>
-        <h3 className="text-base font-semibold text-ink-900 dark:text-white">LLM Settings</h3>
-        <div className="mt-3 grid grid-cols-1 gap-3 md:grid-cols-3">
+          {activeSection === "overview" ? (
+            <>
+              <SurfaceCard>
+                <div className="flex items-center justify-between gap-4">
+                  <p className="text-sm text-ink-600 dark:text-slate-300">
+                    AI plugin status: use these settings to enable deterministic or LLM-assisted brief analysis in workflows.
+                  </p>
+                  <button type="button" onClick={() => void loadData()} disabled={loading} className={secondaryButtonClass}>
+                    {loading ? "Refreshing..." : "Refresh"}
+                  </button>
+                </div>
+              </SurfaceCard>
+
+              {capability ? (
+                <SurfaceCard data-testid="ai-workflow-capability-contract">
+                  <h3 className="text-base font-semibold text-ink-900 dark:text-white">Capability Contract</h3>
+                  <p className="mt-2 text-sm text-ink-600 dark:text-slate-300">
+                    Workflow-facing contract used by orchestration to bind trigger/action settings.
+                  </p>
+                  <div className="mt-3 rounded-md border border-surface-300 bg-white p-3 text-xs dark:border-slate-700 dark:bg-slate-900">
+                    <p className="font-semibold text-ink-900 dark:text-white">
+                      settings: {capability.settingsSchema.schema} v{capability.settingsSchema.version}
+                    </p>
+                    <p className="mt-2 font-medium text-ink-700 dark:text-slate-200">Triggers</p>
+                    <div className="mt-1 flex flex-wrap gap-1.5">
+                      {capability.triggers.map((trigger) => (
+                        <span
+                          key={trigger.key}
+                          className="rounded bg-slate-100 px-2 py-0.5 text-xs text-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                        >
+                          {trigger.key}
+                        </span>
+                      ))}
+                    </div>
+                    <p className="mt-2 font-medium text-ink-700 dark:text-slate-200">Actions</p>
+                    <div className="mt-1 flex flex-wrap gap-1.5">
+                      {capability.actions.map((action) => (
+                        <span
+                          key={action.key}
+                          className="rounded bg-brand-100 px-2 py-0.5 text-xs text-brand-700 dark:bg-brand-900/40 dark:text-brand-200"
+                        >
+                          {action.key}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                </SurfaceCard>
+              ) : null}
+            </>
+          ) : null}
+
+          {activeSection === "settings" ? (
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+              <SurfaceCard className="p-5">
+                <h4 className="font-semibold text-ink-900 dark:text-white">Provider Controls</h4>
+                <p className="mt-2 text-sm text-ink-600 dark:text-slate-300">
+                  Configure provider, model, API reference, and base URL used by LLM-assisted brief analysis.
+                </p>
+              </SurfaceCard>
+              <SurfaceCard className="p-5">
+                <h4 className="font-semibold text-ink-900 dark:text-white">Determinism & Guardrails</h4>
+                <p className="mt-2 text-sm text-ink-600 dark:text-slate-300">
+                  Control temperature/topP/max tokens and keep analysis deterministic by default for repeatable results.
+                </p>
+              </SurfaceCard>
+            </div>
+          ) : null}
+
+          {activeSection === "info" ? (
+            <div className="space-y-4">
+              <SurfaceCard className="p-5">
+                <h4 className="font-semibold text-ink-900 dark:text-white">Purpose</h4>
+                <p className="mt-2 text-sm text-ink-600 dark:text-slate-300">
+                  AI Workflows orchestrates brief validation and run decisions while keeping execution traceable and policy-gated.
+                </p>
+              </SurfaceCard>
+              <SurfaceCard className="p-5">
+                <h4 className="font-semibold text-ink-900 dark:text-white">Integration Mode</h4>
+                <p className="mt-2 text-sm text-ink-600 dark:text-slate-300">
+                  Standalone for manual/trello-triggered runs, or integrated with Campaign Pipelines, Policy Engine, and Approval Workflows.
+                </p>
+              </SurfaceCard>
+              <SurfaceCard className="p-5">
+                <h4 className="font-semibold text-ink-900 dark:text-white">Example Usage</h4>
+                <p className="mt-2 text-sm text-ink-600 dark:text-slate-300">
+                  Trigger from Trello update, analyze brief for completeness, return typed decision, and dispatch next action with audit trail.
+                </p>
+              </SurfaceCard>
+            </div>
+          ) : null}
+
+          {activeSection !== "info" ? (
+            <SurfaceCard>
+              <h3 className="text-base font-semibold text-ink-900 dark:text-white">LLM Settings</h3>
+              <div className="mt-3 grid grid-cols-1 gap-3 md:grid-cols-3">
           <label className="text-xs text-ink-600 dark:text-slate-300">
             Enabled
             <select
@@ -416,26 +554,29 @@ export const AiWorkflowOrchestratorPage = () => {
               className="mt-1 w-full rounded-md border border-ink-200 px-2 py-1.5 text-sm dark:border-slate-700 dark:bg-slate-900"
             />
           </label>
-        </div>
+              </div>
 
-        <label className="mt-3 block text-xs text-ink-600 dark:text-slate-300">
-          Brief validation prompt
-          <textarea
-            value={settings.briefValidationPrompt}
-            onChange={(event) => setSettings((prev) => ({ ...prev, briefValidationPrompt: event.target.value }))}
-            rows={3}
-            className="mt-1 w-full rounded-md border border-ink-200 px-2 py-1.5 text-sm dark:border-slate-700 dark:bg-slate-900"
-          />
-        </label>
+              <label className="mt-3 block text-xs text-ink-600 dark:text-slate-300">
+                Brief validation prompt
+                <textarea
+                  value={settings.briefValidationPrompt}
+                  onChange={(event) => setSettings((prev) => ({ ...prev, briefValidationPrompt: event.target.value }))}
+                  rows={3}
+                  className="mt-1 w-full rounded-md border border-ink-200 px-2 py-1.5 text-sm dark:border-slate-700 dark:bg-slate-900"
+                />
+              </label>
 
-        <div className="mt-3">
-          <button type="button" onClick={() => void saveSettings()} disabled={savingSettings} className={secondaryButtonClass}>
-            {savingSettings ? "Saving..." : "Save Settings"}
-          </button>
-        </div>
-      </SurfaceCard>
+              <div className="mt-3">
+                <button type="button" onClick={() => void saveSettings()} disabled={savingSettings} className={secondaryButtonClass}>
+                  {savingSettings ? "Saving..." : "Save Settings"}
+                </button>
+              </div>
+            </SurfaceCard>
+          ) : null}
 
-      <SurfaceCard>
+          {activeSection === "overview" ? (
+            <>
+              <SurfaceCard>
         <h3 className="text-base font-semibold text-ink-900 dark:text-white">Analyze Brief</h3>
         <p className="mt-1 text-xs text-ink-600 dark:text-slate-300">
           Paste a Trello brief JSON payload and run AI validation before moving to Stage B.
@@ -472,9 +613,9 @@ export const AiWorkflowOrchestratorPage = () => {
             ) : null}
           </div>
         ) : null}
-      </SurfaceCard>
+              </SurfaceCard>
 
-      <SurfaceCard>
+              <SurfaceCard>
         <h3 className="text-base font-semibold text-ink-900 dark:text-white">Trigger Trello Workflow Run</h3>
         <div className="mt-3 grid grid-cols-1 gap-3 md:grid-cols-3">
           <input
@@ -506,9 +647,9 @@ export const AiWorkflowOrchestratorPage = () => {
             {createRunLoading ? "Creating..." : "Create Workflow Run"}
           </button>
         </div>
-      </SurfaceCard>
+              </SurfaceCard>
 
-      <SurfaceCard>
+              <SurfaceCard>
         <h3 className="text-base font-semibold text-ink-900 dark:text-white">Recent Runs</h3>
         <div className="mt-3 overflow-x-auto">
           <table className="w-full min-w-[840px] border-collapse text-left text-sm">
@@ -547,10 +688,10 @@ export const AiWorkflowOrchestratorPage = () => {
             </tbody>
           </table>
         </div>
-      </SurfaceCard>
+              </SurfaceCard>
 
-      {runDetail ? (
-        <SurfaceCard>
+              {runDetail ? (
+                <SurfaceCard>
           <h3 className="text-base font-semibold text-ink-900 dark:text-white">Run Detail: {selectedRunId}</h3>
           <p className="mt-1 text-xs text-ink-600 dark:text-slate-300">
             status: {runDetail.run.status} | steps: {runDetail.steps.length} | decisions: {runDetail.decisions.length} |
@@ -583,8 +724,12 @@ export const AiWorkflowOrchestratorPage = () => {
               Close Detail
             </button>
           </div>
-        </SurfaceCard>
-      ) : null}
+                </SurfaceCard>
+              ) : null}
+            </>
+          ) : null}
+        </div>
+      </div>
     </div>
   );
 };

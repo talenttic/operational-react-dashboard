@@ -9,6 +9,7 @@ export const pluginDependencyMap: Record<string, string[]> = {
   "ai-workflow-run-detail": ["ai-workflow-orchestrator"],
   "cronjobs-runs": ["cronjobs"],
   "rag-knowledge": ["integration-hub", "queue-ops"],
+  "campaign-pipelines": ["integration-hub", "rag-knowledge", "queue-ops"],
 };
 
 export interface PluginDefinition {

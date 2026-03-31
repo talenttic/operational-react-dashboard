@@ -3,7 +3,7 @@ import { API_URL } from "../../config/runtime";
 import { apiFetch } from "../../auth/apiFetch";
 import { SectionHeader, SurfaceCard } from "../../components/Infographic";
 import { getSession } from "../../auth/session";
-import { Link } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { TablePagination } from "../../components/TablePagination";
 
 interface ApprovalWorkflow {
@@ -60,7 +60,28 @@ interface ApprovalPolicyHookDescriptor {
   supportedActions: string[];
 }
 
+type ApprovalSection = "overview" | "settings" | "info";
+
+const resolveSection = (pathname: string): ApprovalSection => {
+  if (pathname.includes("/plugins/approval-workflows/settings")) {
+    return "settings";
+  }
+  if (pathname.includes("/plugins/approval-workflows/info")) {
+    return "info";
+  }
+  return "overview";
+};
+
+const sectionClass = (active: boolean): string =>
+  [
+    "w-full rounded-xl border px-3 py-2 text-left text-sm",
+    active ? "border-brand-400 bg-brand-50 text-brand-700" : "border-surface-200 text-ink-700 dark:border-slate-700 dark:text-slate-200",
+  ].join(" ");
+
 export const ApprovalWorkflowsPage: React.FC = () => {
+  const location = useLocation();
+  const navigate = useNavigate();
+  const activeSection = resolveSection(location.pathname);
   const [workflows, setWorkflows] = useState<ApprovalWorkflow[]>([]);
   const [requests, setRequests] = useState<ApprovalRequest[]>([]);
   const [notifications, setNotifications] = useState<ApprovalNotification[]>([]);
@@ -340,75 +361,145 @@ export const ApprovalWorkflowsPage: React.FC = () => {
     }
   }, [notificationsPage, safeNotificationsPage]);
 
+  const goToSection = (section: ApprovalSection) => {
+    navigate(section === "overview" ? "/plugins/approval-workflows" : `/plugins/approval-workflows/${section}`);
+  };
+
   return (
-    <div className="space-y-6">
-      <div className="flex justify-between items-center">
-        <div>
-          <h1 className="text-3xl font-bold">Approval Workflows</h1>
-          <p className="text-muted-foreground">Manage approval workflows and requests</p>
-        </div>
-        <div className="flex gap-2">
-          <button
-            onClick={() => setShowCreateWorkflow(true)}
-            className="inline-flex items-center px-4 py-2 border border-transparent text-sm font-medium rounded-md shadow-sm text-white bg-brand-600 hover:bg-brand-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-brand-500"
-          >
-            Create Workflow
-          </button>
-          <button
-            onClick={() => setShowCreateRequest(true)}
-            className="inline-flex items-center px-4 py-2 border border-transparent text-sm font-medium rounded-md shadow-sm text-white bg-brand-600 hover:bg-brand-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-brand-500"
-          >
-            Create Request
-          </button>
-        </div>
-      </div>
-
-      <SurfaceCard className="p-3">
-        <div className="flex flex-wrap gap-2">
-          {[
-            { id: "workflows", label: "Workflows" },
-            { id: "requests", label: "Requests" },
-            { id: "notifications", label: "Notifications" },
-          ].map((tab) => (
-            <button
-              key={tab.id}
-              type="button"
-              onClick={() => setActiveTab(tab.id)}
-              className={[
-                "rounded-lg px-3 py-1.5 text-sm font-medium",
-                activeTab === tab.id
-                  ? "bg-brand-600 text-white"
-                  : "border border-surface-200 text-ink-700 dark:border-slate-700 dark:text-slate-200",
-              ].join(" ")}
-            >
-              {tab.label}
-            </button>
-          ))}
-        </div>
-      </SurfaceCard>
-
-      {policyHook?.enabled ? (
+    <div className="space-y-8">
+      <SectionHeader
+        title="Approval Workflows"
+        subtitle="Manage approval workflows, request queues, and decision trails with policy integration."
+      />
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-[260px_minmax(0,1fr)]">
         <SurfaceCard className="p-4">
-          <h3 className="text-sm font-semibold text-ink-900 dark:text-white">Policy Hook Integration</h3>
-          <p className="mt-1 text-sm text-ink-600 dark:text-slate-300">
-            Approval decisions can be pre-evaluated via Policy Engine before high-risk actions.
-          </p>
-          <div className="mt-2 text-xs text-ink-500 dark:text-slate-400">
-            Endpoint: <code>{policyHook.evaluateEndpoint}</code> · Default outcome:{" "}
-            <code>{policyHook.defaultOutcome}</code>
-          </div>
-          <div className="mt-3">
-            <Link
-              to={policyHook.targetPluginRoute}
-              className="inline-flex rounded-md border border-surface-200 px-3 py-1.5 text-xs font-semibold text-ink-700 hover:bg-surface-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
-            >
-              Open Policy Engine
-            </Link>
+          <h3 className="text-xs font-semibold uppercase tracking-wide text-ink-500 dark:text-slate-400">Approvals Menu</h3>
+          <div className="mt-3 space-y-2">
+            <button type="button" data-testid="approval-nav-overview" onClick={() => goToSection("overview")} className={sectionClass(activeSection === "overview")}>
+              <span className="font-semibold">Overview</span>
+              <span className="mt-1 block text-xs opacity-80">Workflows, requests, notifications, and policy hook panel</span>
+            </button>
+            <button type="button" data-testid="approval-nav-settings" onClick={() => goToSection("settings")} className={sectionClass(activeSection === "settings")}>
+              <span className="font-semibold">Settings</span>
+              <span className="mt-1 block text-xs opacity-80">Approval chains, queue behavior, and escalation defaults</span>
+            </button>
+            <button type="button" data-testid="approval-nav-info" onClick={() => goToSection("info")} className={sectionClass(activeSection === "info")}>
+              <span className="font-semibold">App Info</span>
+              <span className="mt-1 block text-xs opacity-80">Purpose, integrations, and usage examples</span>
+            </button>
           </div>
         </SurfaceCard>
-      ) : null}
 
-      <div className="space-y-6">
+        <div className="space-y-6">
+          {activeSection === "settings" ? (
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+              <SurfaceCard className="p-5" data-testid="approval-settings-chain-card">
+                <h4 className="font-semibold text-ink-900 dark:text-white">Approval Chains</h4>
+                <p className="mt-2 text-sm text-ink-600 dark:text-slate-300">
+                  Configure required approvers, minimum approvals, and fallback paths for time-sensitive requests.
+                </p>
+              </SurfaceCard>
+              <SurfaceCard className="p-5" data-testid="approval-settings-escalation-card">
+                <h4 className="font-semibold text-ink-900 dark:text-white">Escalation Defaults</h4>
+                <p className="mt-2 text-sm text-ink-600 dark:text-slate-300">
+                  Escalate stalled requests to designated roles and notify downstream workflow owners.
+                </p>
+              </SurfaceCard>
+            </div>
+          ) : null}
+
+          {activeSection === "info" ? (
+            <div className="space-y-4">
+              <SurfaceCard className="p-5" data-testid="approval-info-purpose-card">
+                <h4 className="font-semibold text-ink-900 dark:text-white">Purpose</h4>
+                <p className="mt-2 text-sm text-ink-600 dark:text-slate-300">
+                  Approval Workflows controls high-risk actions with auditable decisions and queue-based review.
+                </p>
+              </SurfaceCard>
+              <SurfaceCard className="p-5" data-testid="approval-info-integrations-card">
+                <h4 className="font-semibold text-ink-900 dark:text-white">Integrations</h4>
+                <p className="mt-2 text-sm text-ink-600 dark:text-slate-300">
+                  Integrates with Policy Engine, Notifications, and Workflow runners for enforceable approval gates.
+                </p>
+              </SurfaceCard>
+              <SurfaceCard className="p-5" data-testid="approval-info-example-card">
+                <h4 className="font-semibold text-ink-900 dark:text-white">Example Usage</h4>
+                <p className="mt-2 text-sm text-ink-600 dark:text-slate-300">
+                  Create request for production dispatch, approve/reject in queue, then emit downstream decision events.
+                </p>
+              </SurfaceCard>
+            </div>
+          ) : null}
+
+          {activeSection === "overview" ? (
+            <>
+              <div className="flex justify-between items-center">
+                <div>
+                  <h2 className="text-2xl font-bold">Approval Workflows</h2>
+                  <p className="text-muted-foreground">Manage approval workflows and requests</p>
+                </div>
+                <div className="flex gap-2">
+                  <button
+                    onClick={() => setShowCreateWorkflow(true)}
+                    className="inline-flex items-center px-4 py-2 border border-transparent text-sm font-medium rounded-md shadow-sm text-white bg-brand-600 hover:bg-brand-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-brand-500"
+                  >
+                    Create Workflow
+                  </button>
+                  <button
+                    onClick={() => setShowCreateRequest(true)}
+                    className="inline-flex items-center px-4 py-2 border border-transparent text-sm font-medium rounded-md shadow-sm text-white bg-brand-600 hover:bg-brand-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-brand-500"
+                  >
+                    Create Request
+                  </button>
+                </div>
+              </div>
+
+              <SurfaceCard className="p-3">
+                <div className="flex flex-wrap gap-2">
+                  {[
+                    { id: "workflows", label: "Workflows" },
+                    { id: "requests", label: "Requests" },
+                    { id: "notifications", label: "Notifications" },
+                  ].map((tab) => (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      onClick={() => setActiveTab(tab.id)}
+                      className={[
+                        "rounded-lg px-3 py-1.5 text-sm font-medium",
+                        activeTab === tab.id
+                          ? "bg-brand-600 text-white"
+                          : "border border-surface-200 text-ink-700 dark:border-slate-700 dark:text-slate-200",
+                      ].join(" ")}
+                    >
+                      {tab.label}
+                    </button>
+                  ))}
+                </div>
+              </SurfaceCard>
+
+              {policyHook?.enabled ? (
+                <SurfaceCard className="p-4">
+                  <h3 className="text-sm font-semibold text-ink-900 dark:text-white">Policy Hook Integration</h3>
+                  <p className="mt-1 text-sm text-ink-600 dark:text-slate-300">
+                    Approval decisions can be pre-evaluated via Policy Engine before high-risk actions.
+                  </p>
+                  <div className="mt-2 text-xs text-ink-500 dark:text-slate-400">
+                    Endpoint: <code>{policyHook.evaluateEndpoint}</code> · Default outcome:{" "}
+                    <code>{policyHook.defaultOutcome}</code>
+                  </div>
+                  <div className="mt-3">
+                    <Link
+                      to={policyHook.targetPluginRoute}
+                      className="inline-flex rounded-md border border-surface-200 px-3 py-1.5 text-xs font-semibold text-ink-700 hover:bg-surface-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
+                    >
+                      Open Policy Engine
+                    </Link>
+                  </div>
+                </SurfaceCard>
+              ) : null}
+
+              <div className="space-y-6">
         {/* Workflows Tab */}
         {activeTab === "workflows" && (
           <SurfaceCard className="p-6">
@@ -649,6 +740,10 @@ export const ApprovalWorkflowsPage: React.FC = () => {
             </div>
           </SurfaceCard>
         )}
+              </div>
+            </>
+          ) : null}
+        </div>
       </div>
 
       {/* Create Workflow Modal */}

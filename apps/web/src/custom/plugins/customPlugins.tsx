@@ -19,6 +19,7 @@ import { CronjobRunsPage, CronjobsPage } from "../pages/CronjobsPage";
 import { TenancyPage } from "../pages/TenancyPage";
 import { RagKnowledgePage } from "../pages/RagKnowledgePage";
 import { CampaignPipelinesPage } from "../pages/CampaignPipelinesPage";
+import { ManualTestingPage } from "../../pages/ManualTestingPage";
 
 const asBoolean = (value: string | boolean | undefined, fallback: boolean): boolean => {
   if (value === undefined) {
@@ -96,6 +97,28 @@ export const customPlugins: AppPluginDefinition[] = [
     },
   },
   {
+    id: "custom-notifications-settings",
+    name: "Notifications Settings",
+    status: templateModeEnabled ? "inactive" : "active",
+    description: "Settings route for notification routing defaults and delivery reliability.",
+    dependencies: pluginDependencyMap["custom-notifications"],
+    route: {
+      path: "/plugins/notifications/settings",
+      render: () => <NotificationsPage />,
+    },
+  },
+  {
+    id: "custom-notifications-info",
+    name: "Notifications Info",
+    status: templateModeEnabled ? "inactive" : "active",
+    description: "App information route for notification integrations and usage guidance.",
+    dependencies: pluginDependencyMap["custom-notifications"],
+    route: {
+      path: "/plugins/notifications/info",
+      render: () => <NotificationsPage />,
+    },
+  },
+  {
     id: "custom-retention",
     name: "Retention",
     status: templateModeEnabled ? "inactive" : "active",
@@ -118,6 +141,28 @@ export const customPlugins: AppPluginDefinition[] = [
     },
   },
   {
+    id: "incident-management-settings",
+    name: "Incident Settings",
+    status: templateModeEnabled ? "inactive" : "active",
+    description: "Settings route for incident SLA and escalation guidance.",
+    dependencies: pluginDependencyMap["incident-management-detail"],
+    route: {
+      path: "/plugins/incidents/settings",
+      render: () => <IncidentManagementPage />,
+    },
+  },
+  {
+    id: "incident-management-info",
+    name: "Incident Info",
+    status: templateModeEnabled ? "inactive" : "active",
+    description: "App info route for incident management integration and usage guidance.",
+    dependencies: pluginDependencyMap["incident-management-detail"],
+    route: {
+      path: "/plugins/incidents/info",
+      render: () => <IncidentManagementPage />,
+    },
+  },
+  {
     id: "incident-management-detail",
     name: "Incident Detail",
     status: templateModeEnabled ? "inactive" : "active",
@@ -136,6 +181,26 @@ export const customPlugins: AppPluginDefinition[] = [
     resource: { name: "approvalWorkflows", list: "/plugins/approval-workflows" },
     route: {
       path: "/plugins/approval-workflows",
+      render: () => <ApprovalWorkflowsPage />,
+    },
+  },
+  {
+    id: "approval-workflows-settings",
+    name: "Approval Settings",
+    status: templateModeEnabled ? "inactive" : "active",
+    description: "Settings route for approval chains, queue behavior, and escalation defaults.",
+    route: {
+      path: "/plugins/approval-workflows/settings",
+      render: () => <ApprovalWorkflowsPage />,
+    },
+  },
+  {
+    id: "approval-workflows-info",
+    name: "Approval Info",
+    status: templateModeEnabled ? "inactive" : "active",
+    description: "App information route for approval integration patterns and usage guidance.",
+    route: {
+      path: "/plugins/approval-workflows/info",
       render: () => <ApprovalWorkflowsPage />,
     },
   },
@@ -185,6 +250,17 @@ export const customPlugins: AppPluginDefinition[] = [
     },
   },
   {
+    id: "ai-workflow-settings",
+    name: "AI Workflow Settings",
+    status: templateModeEnabled ? "inactive" : "active",
+    description: "Settings route for AI workflow provider and guardrail configuration.",
+    dependencies: pluginDependencyMap["ai-workflow-orchestrator"],
+    route: {
+      path: "/plugins/ai-workflows/settings",
+      render: () => <AiWorkflowOrchestratorPage />,
+    },
+  },
+  {
     id: "ai-workflow-run-detail",
     name: "AI Workflow Run Detail",
     status: templateModeEnabled ? "inactive" : "active",
@@ -192,6 +268,17 @@ export const customPlugins: AppPluginDefinition[] = [
     dependencies: pluginDependencyMap["ai-workflow-run-detail"],
     route: {
       path: "/plugins/ai-workflows/:id",
+      render: () => <AiWorkflowOrchestratorPage />,
+    },
+  },
+  {
+    id: "ai-workflow-info",
+    name: "AI Workflow Info",
+    status: templateModeEnabled ? "inactive" : "active",
+    description: "App information route for AI workflow integration patterns and usage guidance.",
+    dependencies: pluginDependencyMap["ai-workflow-orchestrator"],
+    route: {
+      path: "/plugins/ai-workflows/info",
       render: () => <AiWorkflowOrchestratorPage />,
     },
   },
@@ -207,6 +294,26 @@ export const customPlugins: AppPluginDefinition[] = [
     },
   },
   {
+    id: "credentials-health-settings",
+    name: "Credentials Settings",
+    status: templateModeEnabled ? "inactive" : "active",
+    description: "Settings route for credential rotation, ownership, and escalation defaults.",
+    route: {
+      path: "/plugins/credentials/settings",
+      render: () => <CredentialHealthPage />,
+    },
+  },
+  {
+    id: "credentials-health-info",
+    name: "Credentials Info",
+    status: templateModeEnabled ? "inactive" : "active",
+    description: "App information route for credential governance integrations and usage guidance.",
+    route: {
+      path: "/plugins/credentials/info",
+      render: () => <CredentialHealthPage />,
+    },
+  },
+  {
     id: "compliance-center",
     name: "Audit & Compliance Center",
     status: templateModeEnabled ? "inactive" : "active",
@@ -214,6 +321,26 @@ export const customPlugins: AppPluginDefinition[] = [
     resource: { name: "compliance", list: "/plugins/compliance" },
     route: {
       path: "/plugins/compliance",
+      render: () => <ComplianceCenterPage />,
+    },
+  },
+  {
+    id: "compliance-center-settings",
+    name: "Compliance Settings",
+    status: templateModeEnabled ? "inactive" : "active",
+    description: "Settings route for compliance retention, export policy, and governance defaults.",
+    route: {
+      path: "/plugins/compliance/settings",
+      render: () => <ComplianceCenterPage />,
+    },
+  },
+  {
+    id: "compliance-center-info",
+    name: "Compliance Info",
+    status: templateModeEnabled ? "inactive" : "active",
+    description: "App information route for compliance integrations and usage guidance.",
+    route: {
+      path: "/plugins/compliance/info",
       render: () => <ComplianceCenterPage />,
     },
   },
@@ -236,6 +363,26 @@ export const customPlugins: AppPluginDefinition[] = [
     resource: { name: "changeManagement", list: "/plugins/change-management" },
     route: {
       path: "/plugins/change-management",
+      render: () => <ChangeManagementPage />,
+    },
+  },
+  {
+    id: "change-management-settings",
+    name: "Change Settings",
+    status: templateModeEnabled ? "inactive" : "active",
+    description: "Settings route for change risk thresholds and maintenance defaults.",
+    route: {
+      path: "/plugins/change-management/settings",
+      render: () => <ChangeManagementPage />,
+    },
+  },
+  {
+    id: "change-management-info",
+    name: "Change Info",
+    status: templateModeEnabled ? "inactive" : "active",
+    description: "App information route for change management integration and usage guidance.",
+    route: {
+      path: "/plugins/change-management/info",
       render: () => <ChangeManagementPage />,
     },
   },
@@ -283,6 +430,17 @@ export const customPlugins: AppPluginDefinition[] = [
     route: {
       path: "/plugins/campaign-pipelines/*",
       render: () => <CampaignPipelinesPage />,
+    },
+  },
+  {
+    id: "qa-runner",
+    name: "QA Runner",
+    status: templateModeEnabled ? "inactive" : "active",
+    description: "Manual and AI-driven testing with Playwright integration.",
+    resource: { name: "qa", list: "/qa" },
+    route: {
+      path: "/qa/*",
+      render: () => <ManualTestingPage />,
     },
   },
 ];

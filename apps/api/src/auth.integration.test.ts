@@ -3259,9 +3259,53 @@ test("rag settings validation and kill switch behavior", async () => {
     headers: { Authorization: `Bearer ${adminToken}` },
   });
   assert.equal(read.status, 200);
-  const readJson = await asJson<{ ok: boolean; data: { runtime: { effectiveAgenticEnabled: boolean } } }>(read);
+  const readJson = await asJson<{
+    ok: boolean;
+    data: {
+      runtime: {
+        effectiveAgenticEnabled: boolean;
+        bootstrapDefaults: { vectorDbProvider: string; embeddingMode: string; embeddingProvider: string; topK: number };
+        topKGuidance: { recommendedRange: string; notes: string[] };
+      };
+    };
+  }>(read);
   assert.equal(readJson.ok, true);
   assert.equal(readJson.data.runtime.effectiveAgenticEnabled, false);
+  assert.equal(typeof readJson.data.runtime.bootstrapDefaults.vectorDbProvider, "string");
+  assert.equal(typeof readJson.data.runtime.bootstrapDefaults.embeddingMode, "string");
+  assert.equal(typeof readJson.data.runtime.bootstrapDefaults.embeddingProvider, "string");
+  assert.equal(typeof readJson.data.runtime.bootstrapDefaults.topK, "number");
+  assert.equal(readJson.data.runtime.topKGuidance.recommendedRange, "3-8");
+  assert.equal(readJson.data.runtime.topKGuidance.notes.length >= 1, true);
+});
+
+test("rag vector store health endpoint returns readiness diagnostics", async () => {
+  const adminToken = await loginDirect("admin@test.local", "test-pass-123");
+
+  const response = await fetch(`${baseUrl}/plugin/rag/health/vector-store`, {
+    headers: { Authorization: `Bearer ${adminToken}` },
+  });
+  assert.equal(response.status, 200);
+  const json = await asJson<{
+    ok: boolean;
+    data: {
+      checkedAt: string;
+      vectorStore: {
+        ready: boolean;
+        status: string;
+        reason: string;
+        provider: string;
+        probeUrl: string | null;
+      };
+    };
+  }>(response);
+  assert.equal(json.ok, true);
+  assert.equal(typeof json.data.checkedAt, "string");
+  assert.equal(typeof json.data.vectorStore.ready, "boolean");
+  assert.equal(typeof json.data.vectorStore.status, "string");
+  assert.equal(typeof json.data.vectorStore.reason, "string");
+  assert.equal(typeof json.data.vectorStore.provider, "string");
+  assert.equal(json.data.vectorStore.probeUrl === null || typeof json.data.vectorStore.probeUrl === "string", true);
 });
 
 test("rag provider adapter returns normalized errors for disabled vector and missing embedding credentials", async () => {
@@ -3939,7 +3983,7 @@ test("campaign workflow execution uses integration bindings and returns determin
   assert.equal(pausedRun.status, 202);
   const pausedJson = await asJson<{
     ok: boolean;
-    data: { status: string; pauseReason: string | null; steps: string[] };
+    data: { id: string; status: string; pauseReason: string | null; steps: string[] };
   }>(pausedRun);
   assert.equal(pausedJson.ok, true);
   assert.equal(pausedJson.data.status, "paused");
@@ -3987,6 +4031,28 @@ test("campaign workflow execution uses integration bindings and returns determin
   assert.equal(eventsJson.data.some((item) => item.eventType === "workflow.execution.created"), true);
   assert.equal(eventsJson.data.some((item) => item.eventType === "workflow.execution.step"), true);
   assert.equal(eventsJson.data.some((item) => item.eventType === "workflow.execution.action"), true);
+
+  const pausedExecutionId = pausedJson.data.id;
+  assert.equal(typeof pausedExecutionId, "string");
+  const resumePaused = await fetch(
+    `${baseUrl}/plugin/campaign-pipelines/workflows/arc_campaign_stage_a_f/executions/${encodeURIComponent(pausedExecutionId)}/retry`,
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${adminToken}`,
+      },
+      body: JSON.stringify({ mode: "resume" }),
+    },
+  );
+  assert.equal(resumePaused.status, 202);
+  const resumeJson = await asJson<{ ok: boolean; data: { id: string; payload: { retryOfExecutionId?: string; retryMode?: string } } }>(
+    resumePaused,
+  );
+  assert.equal(resumeJson.ok, true);
+  assert.notEqual(resumeJson.data.id, pausedExecutionId);
+  assert.equal(resumeJson.data.payload.retryOfExecutionId, pausedExecutionId);
+  assert.equal(resumeJson.data.payload.retryMode, "resume");
 });
 
 test("campaign connector test bench endpoints validate connectivity and trello preview payload", async () => {
@@ -4693,6 +4759,8 @@ test("campaign pipeline validates brief and evaluates approval signals for admin
       decision: string;
       reasonCode: string;
       nextStage: string;
+      escalationTarget: string | null;
+      diagnostics: { scenario: string; ruleConflict: boolean };
       matchedApprovalSignals: Array<{ type: string }>;
     };
   }>(signalResponse);
@@ -4700,6 +4768,9 @@ test("campaign pipeline validates brief and evaluates approval signals for admin
   assert.equal(signalJson.data.decision, "proceed");
   assert.equal(signalJson.data.reasonCode, "approval_signal_valid");
   assert.equal(signalJson.data.nextStage, "stage_c_ready");
+  assert.equal(signalJson.data.escalationTarget, null);
+  assert.equal(signalJson.data.diagnostics.scenario, "approval");
+  assert.equal(signalJson.data.diagnostics.ruleConflict, false);
   assert.equal(signalJson.data.matchedApprovalSignals.length, 1);
 
   const briefResponse = await fetch(`${baseUrl}/plugin/campaign-pipelines/briefs/${encodeURIComponent(validateJson.data.id)}`, {
@@ -4709,6 +4780,156 @@ test("campaign pipeline validates brief and evaluates approval signals for admin
   const briefJson = await asJson<{ ok: boolean; data: { status: string } }>(briefResponse);
   assert.equal(briefJson.ok, true);
   assert.equal(briefJson.data.status, "concept_approved");
+});
+
+test("campaign signal decision tree pauses with diagnostics when format-class rules conflict", async () => {
+  const adminToken = await loginDirect("admin@test.local", "test-pass-123");
+
+  const saveSettings = await fetch(`${baseUrl}/plugin/campaign-pipelines/settings`, {
+    method: "PUT",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${adminToken}`,
+    },
+    body: JSON.stringify({
+      profileId: "arc_default",
+      config: {
+        triggerPolicy: {
+          acceptedSignals: ["label", "checklist", "custom_field", "comment_command"],
+          approvalIndicators: ["approved"],
+          rejectionIndicators: ["rejected"],
+          decisionTree: {
+            formatClassPatterns: {
+              print: ["a4", "poster"],
+              social: ["facebook", "instagram"],
+              video: ["video"],
+              layout_package: ["indesign", "indd"],
+              email: ["email", "header"],
+              generic: ["generic"],
+            },
+            rulesByFormatClass: {
+              print: {
+                approvalOutcome: "proceed",
+                noSignalOutcome: "pause",
+                rejectionOutcome: "pause",
+                ambiguousOutcome: "pause",
+                unsupportedSignalOutcome: "pause",
+                escalationTarget: "role:design_manager",
+              },
+              social: {
+                approvalOutcome: "proceed",
+                noSignalOutcome: "ignore",
+                rejectionOutcome: "pause",
+                ambiguousOutcome: "pause",
+                unsupportedSignalOutcome: "pause",
+                escalationTarget: "role:marketing_pm",
+              },
+              video: {
+                approvalOutcome: "proceed",
+                noSignalOutcome: "pause",
+                rejectionOutcome: "pause",
+                ambiguousOutcome: "pause",
+                unsupportedSignalOutcome: "pause",
+                escalationTarget: "role:motion_lead",
+              },
+              layout_package: {
+                approvalOutcome: "proceed",
+                noSignalOutcome: "pause",
+                rejectionOutcome: "pause",
+                ambiguousOutcome: "pause",
+                unsupportedSignalOutcome: "pause",
+                escalationTarget: "role:design_ops",
+              },
+              email: {
+                approvalOutcome: "proceed",
+                noSignalOutcome: "ignore",
+                rejectionOutcome: "pause",
+                ambiguousOutcome: "pause",
+                unsupportedSignalOutcome: "pause",
+                escalationTarget: "role:crm_manager",
+              },
+              generic: {
+                approvalOutcome: "proceed",
+                noSignalOutcome: "ignore",
+                rejectionOutcome: "pause",
+                ambiguousOutcome: "pause",
+                unsupportedSignalOutcome: "pause",
+                escalationTarget: "role:campaign_pm",
+              },
+            },
+          },
+        },
+      },
+    }),
+  });
+  assert.equal(saveSettings.status, 200);
+
+  const validateResponse = await fetch(`${baseUrl}/plugin/campaign-pipelines/briefs/validate`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${adminToken}`,
+    },
+    body: JSON.stringify({
+      profileId: "arc_default",
+      payload: {
+        sourceType: "trello",
+        sourceRef: `trello-card-conflict-${Date.now()}`,
+        brief: {
+          campaignName: "Policy Conflict Test",
+          campaignObjective: "Exercise decision tree conflict",
+          dates: "single",
+          targetAudience: "Audience",
+          locations: ["London"],
+          keyMessaging: "Message",
+          ctas: ["CTA"],
+          assetTier: "silver",
+          requiredFormats: ["a4_poster", "facebook_1200x628"],
+          brandAssets: { cantoRef: "canto://arc/conflict" },
+          deadlines: "2026-04-19",
+        },
+      },
+    }),
+  });
+  assert.equal(validateResponse.status, 201);
+  const validateJson = await asJson<{ data: { id: string } }>(validateResponse);
+
+  const signalResponse = await fetch(
+    `${baseUrl}/plugin/campaign-pipelines/briefs/${encodeURIComponent(validateJson.data.id)}/signals/evaluate`,
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${adminToken}`,
+      },
+      body: JSON.stringify({ signals: [] }),
+    },
+  );
+  assert.equal(signalResponse.status, 200);
+  const signalJson = await asJson<{
+    ok: boolean;
+    data: {
+      decision: string;
+      reasonCode: string;
+      escalationTarget: string | null;
+      diagnostics: {
+        scenario: string;
+        formatClasses: string[];
+        ruleConflict: boolean;
+        appliedRules: Array<{ formatClass: string; decision: string }>;
+      };
+    };
+  }>(signalResponse);
+  assert.equal(signalJson.ok, true);
+  assert.equal(signalJson.data.decision, "pause");
+  assert.equal(signalJson.data.reasonCode, "rule_conflict");
+  assert.equal(signalJson.data.escalationTarget, "role:design_manager");
+  assert.equal(signalJson.data.diagnostics.scenario, "no_signal");
+  assert.equal(signalJson.data.diagnostics.ruleConflict, true);
+  assert.equal(signalJson.data.diagnostics.formatClasses.includes("print"), true);
+  assert.equal(signalJson.data.diagnostics.formatClasses.includes("social"), true);
+  assert.equal(signalJson.data.diagnostics.appliedRules.some((item) => item.decision === "pause"), true);
+  assert.equal(signalJson.data.diagnostics.appliedRules.some((item) => item.decision === "ignore"), true);
 });
 
 test("campaign pipeline settings validate and reject invalid config", async () => {
@@ -5788,4 +6009,53 @@ test("ai brief analysis validates missing fields and trello trigger stores analy
   }>(detail);
   const input = JSON.parse(detailJson.data.run.inputJson) as { briefAnalysis?: { nextStage: string } };
   assert.equal(input.briefAnalysis?.nextStage, "stage_b_ready");
+});
+
+test("capabilities registry denies unauthenticated request", async () => {
+  const response = await fetch(`${baseUrl}/plugin/capabilities`);
+  assert.equal(response.status, 401);
+});
+
+test("capabilities registry lists workflow-capable plugin descriptors for operator and supports detail route", async () => {
+  const operatorToken = await loginDirect("operator@test.local", "operator-pass-123");
+
+  const list = await fetch(`${baseUrl}/plugin/capabilities`, {
+    headers: { Authorization: `Bearer ${operatorToken}` },
+  });
+  assert.equal(list.status, 200);
+  const listJson = await asJson<{
+    ok: boolean;
+    data: Array<{
+      pluginId: string;
+      triggers: Array<{ key: string }>;
+      actions: Array<{ key: string }>;
+      healthChecks: Array<{ key: string }>;
+      settingsSchema: { schema: string; version: string };
+    }>;
+  }>(list);
+  assert.equal(listJson.ok, true);
+  assert.equal(listJson.data.length >= 6, true);
+  assert.ok(listJson.data.some((item) => item.pluginId === "ai-workflows"));
+  const aiDescriptor = listJson.data.find((item) => item.pluginId === "ai-workflows");
+  assert.ok(aiDescriptor);
+  assert.ok((aiDescriptor?.triggers.length ?? 0) > 0);
+  assert.ok((aiDescriptor?.actions.length ?? 0) > 0);
+  assert.equal(typeof aiDescriptor?.settingsSchema.schema, "string");
+
+  const detail = await fetch(`${baseUrl}/plugin/capabilities/ai-workflows`, {
+    headers: { Authorization: `Bearer ${operatorToken}` },
+  });
+  assert.equal(detail.status, 200);
+  const detailJson = await asJson<{
+    ok: boolean;
+    data: { pluginId: string; version: string };
+  }>(detail);
+  assert.equal(detailJson.ok, true);
+  assert.equal(detailJson.data.pluginId, "ai-workflows");
+  assert.equal(detailJson.data.version, "1.0.0");
+
+  const missing = await fetch(`${baseUrl}/plugin/capabilities/does-not-exist`, {
+    headers: { Authorization: `Bearer ${operatorToken}` },
+  });
+  assert.equal(missing.status, 404);
 });

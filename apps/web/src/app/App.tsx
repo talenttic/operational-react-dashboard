@@ -256,6 +256,7 @@ const sidebarLinkClass = ({
   ].join(" ");
 
 const corePluginPaths = new Set(["/", "/workflows", "/logs"]);
+const isAuxiliaryPluginRoute = (path: string): boolean => /\/(settings|info)$/.test(path);
 const SIDEBAR_COLLAPSED_KEY = "admin_sidebar_collapsed";
 const SIDEBAR_SECTION_STATE_KEY = "admin_sidebar_section_state";
 const runtimeEnv = (import.meta as ImportMeta & { env?: Record<string, string | undefined> }).env;
@@ -385,6 +386,7 @@ const AppShell = ({
     const sections = new Map<string, ModuleNavItem[]>();
     const sortedPlugins = [...activePlugins]
       .filter((plugin) => !corePluginPaths.has(plugin.route.path))
+      .filter((plugin) => !isAuxiliaryPluginRoute(plugin.route.path))
       .filter((plugin) => !plugin.route.path.includes(":"))
       .sort((a, b) => a.name.localeCompare(b.name));
 
@@ -654,30 +656,6 @@ const AppShell = ({
                   <BookIcon />
                   {!sidebarCollapsed ? <span>Stakeholder Docs</span> : null}
                 </NavLink>
-                {manualTestingDocsEnabled ? (
-                  <NavLink
-                    to="/manual-testing"
-                    className={(state) => sidebarLinkClass({ isActive: state.isActive, isCollapsed: sidebarCollapsed })}
-                    style={({ isActive }) => (isActive ? { backgroundColor: "var(--brand-primary)" } : undefined)}
-                    onClick={() => setSidebarOpen(false)}
-                    title="Manual Testing"
-                  >
-                    <BookIcon />
-                    {!sidebarCollapsed ? <span>Manual Testing</span> : null}
-                  </NavLink>
-                ) : null}
-                {aiTestingDocsEnabled ? (
-                  <NavLink
-                    to="/ai-testing"
-                    className={(state) => sidebarLinkClass({ isActive: state.isActive, isCollapsed: sidebarCollapsed })}
-                    style={({ isActive }) => (isActive ? { backgroundColor: "var(--brand-primary)" } : undefined)}
-                    onClick={() => setSidebarOpen(false)}
-                    title="AI Testing"
-                  >
-                    <SparkIcon />
-                    {!sidebarCollapsed ? <span>AI Testing</span> : null}
-                  </NavLink>
-                ) : null}
               </nav>
             </div>
           </div>

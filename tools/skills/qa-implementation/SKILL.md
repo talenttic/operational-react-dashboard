@@ -78,3 +78,57 @@ Before finishing, verify:
 
 ## References
 - Manual case format: `references/manual-case-template.md`
+
+## Manual Case Template
+
+Use this exact format when generating QA markdown files:
+
+```markdown
+# <Suite Name> - Manual QA Suite
+feature: <feature-slug>
+date: YYYY-MM-DD
+
+**Tester**: _______________  
+**Status**: not_started
+
+---
+
+## [case-key-1] Case Title 1
+
+- Priority: high|medium|low
+- Status: not_started
+- Use Case: <describe the scenario being tested>
+- Expected: <describe the expected outcome>
+
+### Steps
+- [ ] <functional action step: navigate/open/click/submit/fill>
+- [ ] <verification step: verify/assert expected result>
+- [ ] Verify browser console has no errors
+- [ ] Verify network/API requests succeed (check Network tab for failed requests)
+
+---
+
+## [case-key-2] Case Title 2
+
+- Priority: high|medium|low
+- Status: not_started
+- Use Case: <describe the scenario being tested>
+- Expected: <describe the expected outcome>
+
+### Steps
+- [ ] <functional action step: navigate/open/click/submit/fill>
+- [ ] <verification step: verify/assert expected result>
+- [ ] Verify browser console has no errors
+- [ ] Verify network/API requests succeed (check Network tab for failed requests)
+```
+
+### Required Elements Per Case
+1. **Metadata**: `feature:` and `date:` at file top
+2. **Case Header**: `## [case-key] Title`
+3. **Case Metadata**: `Priority`, `Status`, `Use Case`, `Expected`
+4. **Steps Section**: `### Steps` header
+5. **Checklist Steps**: `- [ ] <step>` format
+6. **Functional Flow**: At least one step with navigate/open/click/submit/fill
+7. **Console Check**: Step to verify browser console has no errors
+8. **Network Check**: Step to verify network/API requests succeed
+9. **Expected Verification**: Step to verify/assert expected result

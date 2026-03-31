@@ -171,6 +171,19 @@ type RagSettings = {
   deterministicFallbackEnabled: boolean;
 };
 
+type RagSettingsRuntime = {
+  envAgenticEnabled?: boolean;
+  effectiveAgenticEnabled?: boolean;
+  deterministicFallbackEnabled?: boolean;
+  bootstrapDefaults?: Partial<RagSettings>;
+  topKGuidance?: {
+    recommendedRange?: string;
+    lowLatencyRange?: string;
+    highRecallRange?: string;
+    notes?: string[];
+  };
+};
+
 const resolveSection = (pathname: string): RagSection => {
   if (pathname.includes("/plugins/rag/settings")) {
     return "settings";
@@ -241,6 +254,7 @@ export const RagKnowledgePage = () => {
   const [settingsSaving, setSettingsSaving] = useState(false);
   const [settingsError, setSettingsError] = useState("");
   const [settingsWarnings, setSettingsWarnings] = useState<string[]>([]);
+  const [settingsRuntime, setSettingsRuntime] = useState<RagSettingsRuntime | null>(null);
 
   const { data: canList } = useCan({ resource: "rag", action: "list" });
   const { data: canQuery } = useCan({ resource: "rag", action: "query" });
@@ -623,14 +637,16 @@ export const RagKnowledgePage = () => {
         throw new Error(`Failed to load settings (${response.status})`);
       }
       const json = (await response.json()) as {
-        data?: { settings?: Partial<RagSettings>; warnings?: string[] };
+        data?: { settings?: Partial<RagSettings>; warnings?: string[]; runtime?: RagSettingsRuntime };
       };
       setSettings(normalizeSettings(json.data?.settings ?? null));
       setSettingsWarnings(Array.isArray(json.data?.warnings) ? json.data!.warnings! : []);
+      setSettingsRuntime((json.data?.runtime as RagSettingsRuntime | undefined) ?? null);
     } catch (error) {
       setSettingsError(error instanceof Error ? error.message : "Failed to load settings");
       setSettings(null);
       setSettingsWarnings([]);
+      setSettingsRuntime(null);
     } finally {
       setSettingsLoading(false);
     }
@@ -657,7 +673,7 @@ export const RagKnowledgePage = () => {
         );
       }
       const json = (await response.json()) as {
-        data?: { settings?: Partial<RagSettings>; warnings?: string[] };
+        data?: { settings?: Partial<RagSettings>; warnings?: string[]; runtime?: RagSettingsRuntime };
       };
       if (json.data?.settings) {
         setSettings((previous) => {
@@ -683,6 +699,7 @@ export const RagKnowledgePage = () => {
         });
       }
       setSettingsWarnings(Array.isArray(json.data?.warnings) ? json.data!.warnings! : []);
+      setSettingsRuntime((json.data?.runtime as RagSettingsRuntime | undefined) ?? settingsRuntime);
     } catch (error) {
       setSettingsError(error instanceof Error ? error.message : "Failed to save settings");
     } finally {
@@ -1393,6 +1410,29 @@ export const RagKnowledgePage = () => {
                 }
               />
             </label>
+            <div className="rounded border border-surface-200 bg-surface-50 p-3 text-xs dark:border-slate-700 dark:bg-slate-900 md:col-span-2">
+              <p className="font-semibold text-ink-800 dark:text-slate-100">TopK Guidance</p>
+              <p className="mt-1">
+                recommended={settingsRuntime?.topKGuidance?.recommendedRange ?? "3-8"} low-latency=
+                {settingsRuntime?.topKGuidance?.lowLatencyRange ?? "1-3"} high-recall=
+                {settingsRuntime?.topKGuidance?.highRecallRange ?? "8-20"}
+              </p>
+              {(settingsRuntime?.topKGuidance?.notes ?? []).slice(0, 3).map((note) => (
+                <p key={note} className="mt-1 text-ink-600 dark:text-slate-300">
+                  - {note}
+                </p>
+              ))}
+            </div>
+            <div className="rounded border border-surface-200 bg-surface-50 p-3 text-xs dark:border-slate-700 dark:bg-slate-900 md:col-span-2">
+              <p className="font-semibold text-ink-800 dark:text-slate-100">Bootstrap Defaults (RAG_*)</p>
+              <p className="mt-1" data-testid="rag-settings-bootstrap-defaults">
+                vectorDb={settingsRuntime?.bootstrapDefaults?.vectorDbProvider ?? "-"} embeddingMode=
+                {settingsRuntime?.bootstrapDefaults?.embeddingMode ?? "-"} provider=
+                {settingsRuntime?.bootstrapDefaults?.embeddingProvider ?? "-"} model=
+                {settingsRuntime?.bootstrapDefaults?.embeddingModel ?? "-"} topK=
+                {String(settingsRuntime?.bootstrapDefaults?.topK ?? "-")}
+              </p>
+            </div>
           </div>
         ) : null}
 

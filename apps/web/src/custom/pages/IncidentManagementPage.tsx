@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { API_URL } from "../../config/runtime";
 import { apiFetch } from "../../auth/apiFetch";
 import { SectionHeader, SurfaceCard } from "../../components/Infographic";
-import { Link } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 
 interface Incident {
   id: string;
@@ -23,6 +23,24 @@ interface IncidentHealthResponse {
   timestamp: string;
 }
 
+type IncidentSection = "overview" | "settings" | "info";
+
+const resolveSection = (pathname: string): IncidentSection => {
+  if (pathname.includes("/plugins/incidents/settings")) {
+    return "settings";
+  }
+  if (pathname.includes("/plugins/incidents/info")) {
+    return "info";
+  }
+  return "overview";
+};
+
+const sectionClass = (active: boolean): string =>
+  [
+    "w-full rounded-xl border px-3 py-2 text-left text-sm",
+    active ? "border-brand-400 bg-brand-50 text-brand-700" : "border-surface-200 text-ink-700 dark:border-slate-700 dark:text-slate-200",
+  ].join(" ");
+
 const severityColors = {
   critical: "bg-red-100 text-red-800 dark:bg-red-900/30 dark:text-red-300",
   high: "bg-orange-100 text-orange-800 dark:bg-orange-900/30 dark:text-orange-300",
@@ -38,6 +56,9 @@ const statusColors = {
 };
 
 export const IncidentManagementPage = () => {
+  const location = useLocation();
+  const navigate = useNavigate();
+  const activeSection = resolveSection(location.pathname);
   const [incidents, setIncidents] = useState<Incident[]>([]);
   const [loading, setLoading] = useState(false);
   const [pagination, setPagination] = useState({
@@ -143,14 +164,79 @@ export const IncidentManagementPage = () => {
     }
   };
 
+  const goToSection = (section: IncidentSection) => {
+    navigate(section === "overview" ? "/plugins/incidents" : `/plugins/incidents/${section}`);
+  };
+
   return (
     <div className="space-y-8">
       <SectionHeader
         title="Incident Management"
         subtitle="Track and manage incidents with severity levels, assignments, and status tracking."
       />
+      <div className="sr-only" data-testid="incidents-active-section">{activeSection}</div>
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-[260px_minmax(0,1fr)]">
+        <SurfaceCard className="p-4">
+          <h3 className="text-xs font-semibold uppercase tracking-wide text-ink-500 dark:text-slate-400">Incidents Menu</h3>
+          <div className="mt-3 space-y-2">
+            <button type="button" data-testid="incidents-nav-overview" onClick={() => goToSection("overview")} className={sectionClass(activeSection === "overview")}>
+              <span className="font-semibold">Overview</span>
+              <span className="mt-1 block text-xs opacity-80">Incident table, assignments, status transitions, and health</span>
+            </button>
+            <button type="button" data-testid="incidents-nav-settings" onClick={() => goToSection("settings")} className={sectionClass(activeSection === "settings")}>
+              <span className="font-semibold">Settings</span>
+              <span className="mt-1 block text-xs opacity-80">SLA and defaults guidance for incident operations</span>
+            </button>
+            <button type="button" data-testid="incidents-nav-info" onClick={() => goToSection("info")} className={sectionClass(activeSection === "info")}>
+              <span className="font-semibold">App Info</span>
+              <span className="mt-1 block text-xs opacity-80">Purpose, integrations, and usage examples</span>
+            </button>
+          </div>
+        </SurfaceCard>
 
-      <SurfaceCard className="p-6">
+        <div className="space-y-4">
+          {activeSection === "settings" ? (
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+              <SurfaceCard className="p-5" data-testid="incidents-settings-sla-card">
+                <h4 className="font-semibold text-ink-900 dark:text-white">SLA Defaults</h4>
+                <p className="mt-2 text-sm text-ink-600 dark:text-slate-300">
+                  Define target response and resolution windows by severity and route ownership.
+                </p>
+              </SurfaceCard>
+              <SurfaceCard className="p-5" data-testid="incidents-settings-escalation-card">
+                <h4 className="font-semibold text-ink-900 dark:text-white">Escalation Rules</h4>
+                <p className="mt-2 text-sm text-ink-600 dark:text-slate-300">
+                  Escalate overdue or critical incidents to approval/notification workflows for coordinated response.
+                </p>
+              </SurfaceCard>
+            </div>
+          ) : null}
+
+          {activeSection === "info" ? (
+            <div className="space-y-4">
+              <SurfaceCard className="p-5" data-testid="incidents-info-purpose-card">
+                <h4 className="font-semibold text-ink-900 dark:text-white">Purpose</h4>
+                <p className="mt-2 text-sm text-ink-600 dark:text-slate-300">
+                  Incident Management tracks operational issues with severity, ownership, and lifecycle transitions.
+                </p>
+              </SurfaceCard>
+              <SurfaceCard className="p-5" data-testid="incidents-info-integrations-card">
+                <h4 className="font-semibold text-ink-900 dark:text-white">Integrations</h4>
+                <p className="mt-2 text-sm text-ink-600 dark:text-slate-300">
+                  Integrates with notifications, approvals, and queue/workflow ops for incident-driven automation.
+                </p>
+              </SurfaceCard>
+              <SurfaceCard className="p-5" data-testid="incidents-info-example-card">
+                <h4 className="font-semibold text-ink-900 dark:text-white">Example Usage</h4>
+                <p className="mt-2 text-sm text-ink-600 dark:text-slate-300">
+                  Create critical incident, assign owner, resolve with evidence, and close after stakeholder confirmation.
+                </p>
+              </SurfaceCard>
+            </div>
+          ) : null}
+
+          {activeSection === "overview" ? (
+            <SurfaceCard className="p-6">
         <div className="flex justify-between items-center mb-4">
           <div className="flex space-x-4">
             <button
@@ -336,7 +422,10 @@ export const IncidentManagementPage = () => {
             </div>
           </div>
         )}
-      </SurfaceCard>
+            </SurfaceCard>
+          ) : null}
+        </div>
+      </div>
     </div>
   );
 };

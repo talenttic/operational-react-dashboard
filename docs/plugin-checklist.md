@@ -25,6 +25,20 @@ Goal: provide implementation-ready plugin blueprints for enterprise-grade extens
 - [ ] Add frontend empty/loading/error states and role-aware action controls.
 - [ ] Show dependency relationships in plugin information UI (standalone vs depends-on list).
 
+## Shared Interaction Contracts (Apply to Every Workflow-Capable Plugin)
+
+- [ ] Publish plugin capabilities:
+  - [ ] `triggers[]` with input schema.
+  - [ ] `actions[]` with input/output schema.
+  - [ ] `healthChecks[]` with expected readiness semantics.
+  - [ ] `settingsSchema` (configurable without code edits).
+- [ ] Ensure actions are idempotent when retried using correlation/idempotency keys.
+- [ ] Emit standardized run events (`trigger.received`, `step.started`, `step.completed`, `step.failed`, `run.completed`).
+- [ ] Keep workflow logic in workflow engine/state machine, not inside connector plugins.
+- [ ] Keep environment/project specifics in pipeline profile bindings, not in workflow definitions.
+- [ ] Support policy and approval gates as first-class interceptors for high-risk actions.
+- [ ] Add adapter hooks for external orchestrators (for example n8n) while preserving local run/audit source of truth.
+
 ## Shared UX Navigation Standard (Apply to Every Plugin)
 
 - [ ] Add plugin-local section navigation with icon buttons: `Overview`, `Settings`, `App Info`.
@@ -123,10 +137,10 @@ Goal: provide implementation-ready plugin blueprints for enterprise-grade extens
 - [x] Board/list view + details panel + SLA indicators.
 
 ### Plugin UX Sections
-- [ ] Add section routes: `/plugins/incidents`, `/plugins/incidents/settings`, `/plugins/incidents/info`.
-- [ ] Add icon menu buttons for `Overview`, `Settings`, `App Info`.
-- [ ] Add plain-language setting cards with icons.
-- [ ] Add app info panel with integrations + example usage.
+- [x] Add section routes: `/plugins/incidents`, `/plugins/incidents/settings`, `/plugins/incidents/info`.
+- [x] Add icon menu buttons for `Overview`, `Settings`, `App Info`.
+- [x] Add plain-language setting cards with icons.
+- [x] Add app info panel with integrations + example usage.
 
 ### Tests
 - [x] API authz deny/allow by permission.
@@ -166,10 +180,10 @@ Goal: provide implementation-ready plugin blueprints for enterprise-grade extens
 - [x] Approval detail drawer with timeline.
 
 ### Plugin UX Sections
-- [ ] Add section routes: `/plugins/approval-workflows`, `/plugins/approval-workflows/settings`, `/plugins/approval-workflows/info`.
-- [ ] Add icon menu buttons for `Overview`, `Settings`, `App Info`.
-- [ ] Add plain-language setting cards with icons.
-- [ ] Add app info panel with integrations + example usage.
+- [x] Add section routes: `/plugins/approval-workflows`, `/plugins/approval-workflows/settings`, `/plugins/approval-workflows/info`.
+- [x] Add icon menu buttons for `Overview`, `Settings`, `App Info`.
+- [x] Add plain-language setting cards with icons.
+- [x] Add app info panel with integrations + example usage.
 
 ### Tests
 - [x] Unauthorized approve/reject denied.
@@ -201,10 +215,10 @@ Goal: provide implementation-ready plugin blueprints for enterprise-grade extens
 - [x] Filters, saved views, export actions.
 
 ### Plugin UX Sections
-- [ ] Add section routes: `/plugins/compliance`, `/plugins/compliance/settings`, `/plugins/compliance/info`.
-- [ ] Add icon menu buttons for `Overview`, `Settings`, `App Info`.
-- [ ] Add plain-language setting cards with icons.
-- [ ] Add app info panel with integrations + example usage.
+- [x] Add section routes: `/plugins/compliance`, `/plugins/compliance/settings`, `/plugins/compliance/info`.
+- [x] Add icon menu buttons for `Overview`, `Settings`, `App Info`.
+- [x] Add plain-language setting cards with icons.
+- [x] Add app info panel with integrations + example usage.
 
 ### Tests
 - [x] Export endpoint authz tests.
@@ -235,10 +249,10 @@ Goal: provide implementation-ready plugin blueprints for enterprise-grade extens
 - [x] Risk badges (expired, expires soon, stale rotation).
 
 ### Plugin UX Sections
-- [ ] Add section routes: `/plugins/credentials`, `/plugins/credentials/settings`, `/plugins/credentials/info`.
-- [ ] Add icon menu buttons for `Overview`, `Settings`, `App Info`.
-- [ ] Add plain-language setting cards with icons.
-- [ ] Add app info panel with integrations + example usage.
+- [x] Add section routes: `/plugins/credentials`, `/plugins/credentials/settings`, `/plugins/credentials/info`.
+- [x] Add icon menu buttons for `Overview`, `Settings`, `App Info`.
+- [x] Add plain-language setting cards with icons.
+- [x] Add app info panel with integrations + example usage.
 
 ### Tests
 - [x] Metadata-only storage validation.
@@ -273,10 +287,10 @@ Goal: provide implementation-ready plugin blueprints for enterprise-grade extens
 - [x] Delivery status history table.
 
 ### Plugin UX Sections
-- [ ] Add section routes: `/plugins/notifications`, `/plugins/notifications/settings`, `/plugins/notifications/info`.
-- [ ] Add icon menu buttons for `Overview`, `Settings`, `App Info`.
-- [ ] Add plain-language setting cards with icons.
-- [ ] Add app info panel with integrations + example usage.
+- [x] Add section routes: `/plugins/notifications`, `/plugins/notifications/settings`, `/plugins/notifications/info`.
+- [x] Add icon menu buttons for `Overview`, `Settings`, `App Info`.
+- [x] Add plain-language setting cards with icons.
+- [x] Add app info panel with integrations + example usage.
 
 ### Tests
 - [x] Authz deny/allow tests (list/create).
@@ -311,10 +325,10 @@ Goal: provide implementation-ready plugin blueprints for enterprise-grade extens
 - [x] Calendar view for change windows.
 
 ### Plugin UX Sections
-- [ ] Add section routes: `/plugins/change-management`, `/plugins/change-management/settings`, `/plugins/change-management/info`.
-- [ ] Add icon menu buttons for `Overview`, `Settings`, `App Info`.
-- [ ] Add plain-language setting cards with icons.
-- [ ] Add app info panel with integrations + example usage.
+- [x] Add section routes: `/plugins/change-management`, `/plugins/change-management/settings`, `/plugins/change-management/info`.
+- [x] Add icon menu buttons for `Overview`, `Settings`, `App Info`.
+- [x] Add plain-language setting cards with icons.
+- [x] Add app info panel with integrations + example usage.
 
 ### Tests
 - [x] State machine tests.
@@ -639,10 +653,10 @@ Goal: provide implementation-ready plugin blueprints for enterprise-grade extens
 - [x] Replay + manual dispatch controls (permission-gated).
 
 ### Plugin UX Sections
-- [ ] Add section routes: `/plugins/ai-workflows`, `/plugins/ai-workflows/settings`, `/plugins/ai-workflows/info`.
-- [ ] Add icon menu buttons for `Overview`, `Settings`, `App Info`.
-- [ ] Add plain-language setting cards with icons.
-- [ ] Add app info panel with integrations + example usage.
+- [x] Add section routes: `/plugins/ai-workflows`, `/plugins/ai-workflows/settings`, `/plugins/ai-workflows/info`.
+- [x] Add icon menu buttons for `Overview`, `Settings`, `App Info`.
+- [x] Add plain-language setting cards with icons.
+- [x] Add app info panel with integrations + example usage.
 
 ### Tests
 - [x] Authz allow/deny tests for each endpoint.
@@ -806,7 +820,7 @@ Goal: provide implementation-ready plugin blueprints for enterprise-grade extens
   - [x] `/plugins/rag/settings`
   - [x] `/plugins/rag/info`
 - [x] Add icon menu buttons for `Overview`, `Settings`, `App Info`.
-- [ ] Add tabs:
+- [x] Add tabs:
   - [x] `Collections`
   - [x] `Records`
   - [x] `Chunks`
@@ -907,6 +921,102 @@ Goal: provide implementation-ready plugin blueprints for enterprise-grade extens
 - [x] End-to-end happy path: index -> query -> inspect -> export trace.
 - [x] End-to-end failure path: forced embedding failure -> dead-letter -> notification visible.
 - [x] Regression suite integrated into CI (`npm --prefix e2e/ui run test` target).
+
+---
+
+## 16) Campaign Pipelines UI Plugin (Low-Code Builder Plan)
+
+### 16.0 Product Direction (Confirmed)
+- [x] Implement as a reusable plugin/module (`campaign-pipelines`) under `/custom` plugin architecture, not ARC-hardcoded dashboard logic.
+- [x] Start with low-code schema/config builder in React (forms + JSON preview + validation), not full drag-and-drop no-code canvas.
+- [x] Keep execution/runtime logic in backend plugins/services; UI is control plane for configuration + operations.
+- [x] Preserve vendor-neutral model for multimodal inputs and creative tools (InDesign, Canva, future providers).
+
+### 16.1 UI Plugin Scope (Phase 1)
+- [x] Add plugin route `/plugins/campaign-pipelines` with section routes:
+  - [x] `/plugins/campaign-pipelines`
+  - [x] `/plugins/campaign-pipelines/settings`
+  - [x] `/plugins/campaign-pipelines/info`
+- [x] Add section navigation buttons: `Overview`, `Settings`, `Workflow`.
+- [x] `Overview` capabilities:
+  - [x] validate Stage A brief payload
+  - [x] Stage A brief editor supports `cards/json` mode
+  - [x] inspect parsed output (tier, formats, concept mode, missing fields)
+  - [x] evaluate Stage B approval signals before Stage C progression
+  - [x] Stage B signal editor supports `cards/json` mode
+  - [x] generate Stage B concept draft + feedback decision (`approve|amend`) with amend/escalation visibility
+  - [x] Stage C dispatch + execute controls for desktop-bridge stub
+  - [x] Stage C production contract supports `cards/json` mode editing
+  - [x] Stage A/B/C show inline capability schema hints sourced from `/plugin/capabilities/:pluginId`
+- [x] `Settings` capabilities:
+  - [x] load/save pipeline profile config
+  - [x] validate config before save
+  - [x] show stage/tier defaults and guardrail errors clearly
+  - [x] support `cards/json` mode for both pipeline profile config and automation worker config
+- [x] `Workflow` capabilities:
+  - [x] document Stage A-F blueprint with per-stage `automatic|manual|hybrid` mode tags
+  - [x] display stage-level dependency chips
+  - [x] display consolidated dependency inventory for orchestration readiness
+  - [x] display capability contract references (triggers/actions/settings schema) sourced from `/plugin/capabilities/:pluginId`
+- [x] Persisted campaign workflow registry:
+  - [x] `GET /plugin/campaign-pipelines/workflows`
+  - [x] `POST /plugin/campaign-pipelines/workflows`
+  - [x] `PUT /plugin/campaign-pipelines/workflows/:id`
+  - [x] `DELETE /plugin/campaign-pipelines/workflows/:id`
+  - [x] `/workflows` page reads campaign workflow list and links selected workflow to campaign pipeline profile settings
+- [x] Workflow integration bindings:
+  - [x] `GET /plugin/campaign-pipelines/workflows/:id/integrations`
+  - [x] `PUT /plugin/campaign-pipelines/workflows/:id/integrations`
+  - [x] Workflow UI panel to configure `webhook`, `notifications`, `cron`, `approval`, `rules` per workflow
+  - [x] Quick links from workflow panel to `/plugins/webhooks`, `/plugins/notifications`, `/plugins/cronjobs`, `/plugins/approval-workflows`, `/plugins/policy-engine`
+  - [x] Execution adapters dispatch to plugin-backed stores/endpoints for approval requests, notification deliveries, webhook deliveries, and cron run dispatch
+  - [x] `/workflows` includes executable enterprise sample workflows beyond campaign lifecycle (change release, incident recovery, access offboarding, compliance broadcast, vendor ingest, optimization loop)
+
+### 16.2 Stage Configuration Coverage (A-F)
+- [x] Stage A: Trello brief completeness + signal validation gate before progression, with queued Trello write-back updates.
+- [x] Stage B: tier-based concept mode (`bronze|silver` automated, `gold|platinum|diamond` manual), configurable by profile.
+- [x] Stage C: dispatch contract + desktop-bridge execution stub with rule validation and output artifacts.
+- [x] Stage D: QA review create/decision flow with amend-round tracking and manual escalation at configured tier limits.
+- [x] Stage E: distribution publish flow with Canto-style foldering, metadata tags, and Trello completion payload.
+- [x] Stage F: monitoring summary and health endpoints with pipeline-state/failure/escalation counts and connector readiness snapshot.
+
+### 16.3 Decision Tree + Rules
+- [x] Define deterministic decision tree per format class (print, social, video, layout package, etc.).
+- [x] Support policy-style outcomes for ambiguous signals/rules (`proceed|pause|ignore` and escalation target).
+- [x] Add rule conflict handling (`pause_and_request_clarification`) with actionable diagnostics.
+- [x] Keep all rules config-driven and environment-portable.
+
+### 16.4 RAG + Embedding Runtime Controls
+- [x] Support env-backed defaults for RAG settings (`RAG_*` bootstrap) with explicit UI visibility.
+- [x] Support internal/external embedding modes and provider-specific model selection.
+- [x] Document and expose `topK` with guidance in settings UI (quality/latency trade-off).
+- [x] Add health endpoints/surfaces to confirm vector store connectivity/readiness.
+
+### 16.5 Tests (Required per Section)
+- [x] API tests:
+  - [x] authz allow/deny for profile, brief validation, signals, settings, and production dispatch endpoints
+  - [x] brief parse/validation contract tests
+  - [x] signal decision tests (`proceed|pause|ignore`, conflict, unsupported type)
+  - [x] Stage B concept generation/feedback tests (approve and amend escalation path)
+  - [x] config validation tests (tier defaults, sample rates, amend limits, trigger indicators)
+  - [x] Stage C production dispatch contract + desktop-bridge execution tests
+  - [x] campaign workflows registry CRUD tests
+  - [x] capability registry list/detail authz + shape tests (`/plugin/capabilities`, `/plugin/capabilities/:pluginId`)
+- [x] UI tests:
+  - [x] section switching (`overview/settings/info`) and deep links
+  - [x] brief validation flow rendering parsed output + errors
+  - [x] Stage A brief `cards` mode validation flow
+  - [x] signal evaluation flow and decision rendering
+  - [x] Stage B signal `cards` mode evaluation flow
+  - [x] settings validation flow with error state coverage
+  - [x] settings save flow with error state coverage
+  - [x] Stage C production `cards/json` mode dispatch + execute coverage
+- [x] Playwright:
+  - [x] smoke test for plugin page and section routes
+  - [x] end-to-end happy path Stage A -> Stage B gate
+  - [x] failure path for incomplete brief and conflicting signals
+  - [x] worker config `cards` mode save flow
+  - [x] workflow runtime retry/resume controls in `/workflows` using campaign execution IDs
 
 ---
 
