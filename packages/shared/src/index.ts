@@ -5,3 +5,5 @@ export * from "./auth";
 export * from "./contracts";
 export * from "./extensions";
 export * from "./workflowContracts";
+export * from "./pluginManifest";
+export * from "./discoveryContracts";
