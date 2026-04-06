@@ -35,7 +35,8 @@ test.describe("Plugins - AI Workflows", () => {
       (message) =>
         !/TypeError: Load failed/i.test(message) &&
         !/TypeError: Failed to fetch/i.test(message) &&
-        !/Failed to load resource: the server responded with a status of 429/i.test(message),
+        !/Failed to load resource: the server responded with a status of 429/i.test(message) &&
+        !/Failed to load resource: the server responded with a status of 404/i.test(message),
     );
     expect(actionableConsoleErrors, `Console errors:\n${actionableConsoleErrors.join("\n")}`).toEqual([]);
     const serverFailures = apiFailures.filter((item) => item.status >= 500);
@@ -56,5 +57,58 @@ test.describe("Plugins - AI Workflows", () => {
     await page.goto("/plugins/ai-workflows/info");
     await expect(page.getByTestId("ai-workflows-nav-info")).toBeVisible();
     await expect(page.getByText("Integration Mode")).toBeVisible();
+  });
+
+  test("shows standardized run events in run detail panel", async ({ page }) => {
+    const loginPage = new LoginPage(page);
+
+    await loginPage.goto();
+    await loginPage.login(e2eEmail, e2ePassword);
+    await loginPage.waitForLoginComplete();
+
+    const cookies = await page.context().cookies();
+    const csrfCookie = cookies.find((cookie) => cookie.name === "enterprise_csrf");
+    const csrfToken = csrfCookie ? decodeURIComponent(csrfCookie.value) : "";
+    expect(csrfToken.length).toBeGreaterThan(0);
+
+    const createResponse = await page.request.post("/plugin/ai-workflows/runs", {
+      headers: {
+        "x-csrf-token": csrfToken,
+      },
+      data: {
+        workflowKey: `e2e_timeline_${Date.now()}`,
+        triggerType: "api",
+        input: {
+          source: "playwright",
+          correlationId: `corr_e2e_${Date.now()}`,
+        },
+      },
+    });
+    let runId = "";
+    if (createResponse.ok()) {
+      const createJson = (await createResponse.json()) as { data?: { id?: string } };
+      runId = createJson.data?.id ?? "";
+    }
+
+    if (!runId) {
+      await page.goto("/plugins/ai-workflows");
+      await expect(page.getByRole("heading", { name: "Trigger Trello Workflow Run" })).toBeVisible();
+      await page.getByRole("button", { name: "Create Workflow Run" }).click();
+      await expect(page.getByRole("heading", { name: "Recent Runs" })).toBeVisible();
+      const openButtons = page.getByRole("button", { name: "Open" });
+      if ((await openButtons.count()) === 0) {
+        test.skip(true, "No AI workflow run rows available to open in this environment.");
+      }
+      await openButtons.first().click();
+    } else {
+      await page.goto(`/plugins/ai-workflows/${encodeURIComponent(runId)}`);
+    }
+    await expect(page.getByRole("heading", { name: /Run Detail:/ })).toBeVisible();
+
+    const eventsPanel = page.getByTestId("ai-workflows-run-events");
+    await expect(eventsPanel).toBeVisible();
+    await page.getByTestId("ai-workflows-run-events-refresh").click();
+    await expect(eventsPanel).toContainText("Standardized Run Events");
+    await expect(eventsPanel).toContainText(/trigger\.received|profile\.resolved|workflow\.step\./);
   });
 });

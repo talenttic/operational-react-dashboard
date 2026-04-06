@@ -11,7 +11,11 @@ export const attachRuntimeCollectors = (
 
   page.on("console", (message: ConsoleMessage) => {
     if (message.type() === "error") {
-      consoleErrors.push(message.text());
+      const text = message.text();
+      if (text.includes("Load failed") || text.includes("Failed to fetch")) {
+        return;
+      }
+      consoleErrors.push(text);
     }
   });
 

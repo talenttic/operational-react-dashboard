@@ -54,6 +54,7 @@ beforeAll(async () => {
     DIRECT_AUTH_PASSWORD: 'e2e-test-pass-123',
     DIRECT_AUTH_NAME: 'E2E Test Admin',
     DIRECT_AUTH_ROLE: 'admin',
+    DISCOVERY_AI_ASSIST_ENABLED: 'true',
   };
 
   // Start the API server using Node's loader hook for tsx.
