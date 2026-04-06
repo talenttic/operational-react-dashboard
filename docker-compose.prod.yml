@@ -1,0 +1,30 @@
+services:
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile.api
+    ports:
+      - "4301:3001"
+    env_file:
+      - .env
+    environment:
+      API_PUBLIC_URL: "http://localhost:4301"
+      WEB_URL: "http://localhost:4373"
+    volumes:
+      - api_data:/workspace/apps/api/data
+
+  web:
+    build:
+      context: .
+      dockerfile: Dockerfile.web
+      args:
+        VITE_API_URL: http://localhost:4301
+    ports:
+      - "4373:4173"
+    env_file:
+      - .env
+    depends_on:
+      - api
+
+volumes:
+  api_data:

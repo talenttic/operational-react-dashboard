@@ -61,8 +61,8 @@ npm run dev:all
 ```
 
 Default local URLs:
-- API: `http://localhost:3001`
-- Web: `http://localhost:4173`
+- API: `http://localhost:4301`
+- Web: `http://localhost:4373`
 
 ### Step 4: Sign In
 
@@ -89,6 +89,23 @@ Run services separately if needed:
 npm run dev:api
 npm run dev:web
 ```
+
+---
+
+## Docker Compose (Quick Local Setup)
+
+```bash
+cp .env.example .env
+docker compose up
+```
+
+Default local URLs:
+- API: `http://localhost:3001`
+- Web: `http://localhost:4173`
+
+Notes:
+- The compose file uses `node:22` because the API uses `node:sqlite`.
+- Data persists in a named volume (`api_data`) under `apps/api/data`.
 
 ---
 

@@ -419,7 +419,11 @@ const emptySession = (): DiscoverySession => {
   };
 };
 
-const useDiscoveryApi = (inviteToken?: string, accessToken?: string | null) => {
+const useDiscoveryApi = (
+  inviteToken?: string,
+  accessToken?: string | null,
+  onAccessToken?: (token: string) => void,
+) => {
   const list = async (): Promise<DiscoveryListResult> => {
     if (inviteToken) {
       const response = await apiFetch(`${API_URL}/plugin/discovery-studio/invite/${encodeURIComponent(inviteToken)}`, {
@@ -912,7 +916,7 @@ const useDiscoveryApi = (inviteToken?: string, accessToken?: string | null) => {
     } catch {
       // Ignore storage errors.
     }
-    setAccessToken(json.data.accessToken);
+    onAccessToken?.(json.data.accessToken);
   };
 
   const getAiStatus = async (): Promise<boolean> => {
@@ -1206,7 +1210,10 @@ export const DiscoveryStudioPage = ({
     window.addEventListener("keydown", handler);
     return () => window.removeEventListener("keydown", handler);
   }, [activeStepId, activeSession?.steps]);
-  const api = useMemo(() => useDiscoveryApi(inviteToken, accessToken), [inviteToken, accessToken]);
+  const api = useMemo(
+    () => useDiscoveryApi(inviteToken, accessToken, setAccessToken),
+    [inviteToken, accessToken],
+  );
   const cronApi = useMemo(() => useCronApi(), []);
   const pdfApi = useMemo(() => usePdfApi(), []);
   const serverHost = resolveServerHost();

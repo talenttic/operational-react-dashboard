@@ -67,13 +67,14 @@ const emailProviderEnabled = asBoolean(
     ?.VITE_ENABLE_PLUGIN_EMAIL_PROVIDER,
   true,
 );
+const basePluginStatus: "active" | "inactive" = templateModeEnabled ? "inactive" : "active";
 
 // Project-owned plugins belong in this file so core updates can be pulled safely.
 export const customPlugins: AppPluginDefinition[] = [
   {
     id: "custom-automations",
     name: "Automations",
-    status: templateModeEnabled ? "inactive" : "active",
+    status: basePluginStatus,
     description: "Sample custom module with API plugin endpoints and manual run action.",
     resource: { name: "automations", list: "/automations" },
     route: {
@@ -84,7 +85,7 @@ export const customPlugins: AppPluginDefinition[] = [
   {
     id: "custom-incident-center",
     name: "Incident Center",
-    status: templateModeEnabled ? "inactive" : "active",
+    status: basePluginStatus,
     description: "Custom Incident Center module.",
     resource: { name: "incidentcenter", list: "/incident-center" },
     route: {
@@ -95,7 +96,7 @@ export const customPlugins: AppPluginDefinition[] = [
   {
     id: "custom-plugin-approvals",
     name: "Approvals Plugin",
-    status: templateModeEnabled ? "inactive" : "active",
+    status: basePluginStatus,
     description: "Generated plugin scaffold for Approvals.",
     resource: { name: "approvalsPlugin", list: "/plugins/approvals" },
     route: {
@@ -106,7 +107,7 @@ export const customPlugins: AppPluginDefinition[] = [
   {
     id: "custom-webhooks",
     name: "Webhooks",
-    status: templateModeEnabled ? "inactive" : "active",
+    status: basePluginStatus,
     description: "Outbound webhook endpoints and delivery tracking for activity events.",
     resource: { name: "webhooks", list: "/plugins/webhooks" },
     route: {
@@ -119,7 +120,7 @@ export const customPlugins: AppPluginDefinition[] = [
         {
           id: "email-provider",
           name: "Email Provider",
-          status: templateModeEnabled ? "inactive" : "active",
+          status: basePluginStatus,
           description: "SMTP configuration and test delivery for outbound system emails.",
           resource: { name: "emailProvider", list: "/plugins/email" },
           route: {
@@ -132,7 +133,7 @@ export const customPlugins: AppPluginDefinition[] = [
   {
     id: "custom-notifications",
     name: "Notifications",
-    status: templateModeEnabled ? "inactive" : "active",
+    status: basePluginStatus,
     description: "Notification rules and test-send controls.",
     dependencies: pluginDependencyMap["custom-notifications"],
     resource: { name: "notifications", list: "/plugins/notifications" },
@@ -144,7 +145,7 @@ export const customPlugins: AppPluginDefinition[] = [
   {
     id: "custom-notifications-settings",
     name: "Notifications Settings",
-    status: templateModeEnabled ? "inactive" : "active",
+    status: basePluginStatus,
     description: "Settings route for notification routing defaults and delivery reliability.",
     dependencies: pluginDependencyMap["custom-notifications"],
     route: {
@@ -155,7 +156,7 @@ export const customPlugins: AppPluginDefinition[] = [
   {
     id: "custom-notifications-info",
     name: "Notifications Info",
-    status: templateModeEnabled ? "inactive" : "active",
+    status: basePluginStatus,
     description: "App information route for notification integrations and usage guidance.",
     dependencies: pluginDependencyMap["custom-notifications"],
     route: {
@@ -166,7 +167,7 @@ export const customPlugins: AppPluginDefinition[] = [
   {
     id: "custom-retention",
     name: "Retention",
-    status: templateModeEnabled ? "inactive" : "active",
+    status: basePluginStatus,
     description: "Retention policies with dry-run and manual purge controls.",
     resource: { name: "retention", list: "/plugins/retention" },
     route: {
@@ -177,7 +178,7 @@ export const customPlugins: AppPluginDefinition[] = [
   {
     id: "incident-management",
     name: "Incident Management",
-    status: templateModeEnabled ? "inactive" : "active",
+    status: basePluginStatus,
     description: "Track and manage incidents with severity levels, assignments, and status tracking.",
     resource: { name: "incidentManagement", list: "/plugins/incidents" },
     route: {
@@ -188,7 +189,7 @@ export const customPlugins: AppPluginDefinition[] = [
   {
     id: "incident-management-settings",
     name: "Incident Settings",
-    status: templateModeEnabled ? "inactive" : "active",
+    status: basePluginStatus,
     description: "Settings route for incident SLA and escalation guidance.",
     dependencies: pluginDependencyMap["incident-management-detail"],
     route: {
@@ -199,7 +200,7 @@ export const customPlugins: AppPluginDefinition[] = [
   {
     id: "incident-management-info",
     name: "Incident Info",
-    status: templateModeEnabled ? "inactive" : "active",
+    status: basePluginStatus,
     description: "App info route for incident management integration and usage guidance.",
     dependencies: pluginDependencyMap["incident-management-detail"],
     route: {
@@ -210,7 +211,7 @@ export const customPlugins: AppPluginDefinition[] = [
   {
     id: "incident-management-detail",
     name: "Incident Detail",
-    status: templateModeEnabled ? "inactive" : "active",
+    status: basePluginStatus,
     description: "Direct incident detail route alias.",
     dependencies: pluginDependencyMap["incident-management-detail"],
     route: {
@@ -221,7 +222,7 @@ export const customPlugins: AppPluginDefinition[] = [
   {
     id: "approval-workflows",
     name: "Approval Workflows",
-    status: templateModeEnabled ? "inactive" : "active",
+    status: basePluginStatus,
     description: "Create and manage approval workflows with multi-step approval processes.",
     resource: { name: "approvalWorkflows", list: "/plugins/approval-workflows" },
     route: {
@@ -232,7 +233,7 @@ export const customPlugins: AppPluginDefinition[] = [
   {
     id: "approval-workflows-settings",
     name: "Approval Settings",
-    status: templateModeEnabled ? "inactive" : "active",
+    status: basePluginStatus,
     description: "Settings route for approval chains, queue behavior, and escalation defaults.",
     route: {
       path: "/plugins/approval-workflows/settings",
@@ -242,7 +243,7 @@ export const customPlugins: AppPluginDefinition[] = [
   {
     id: "approval-workflows-info",
     name: "Approval Info",
-    status: templateModeEnabled ? "inactive" : "active",
+    status: basePluginStatus,
     description: "App information route for approval integration patterns and usage guidance.",
     route: {
       path: "/plugins/approval-workflows/info",
@@ -252,7 +253,7 @@ export const customPlugins: AppPluginDefinition[] = [
   {
     id: "policy-engine",
     name: "Policy Engine",
-    status: templateModeEnabled ? "inactive" : "active",
+    status: basePluginStatus,
     description: "Policy engine with rules, gates, and evaluation capabilities for access control.",
     resource: { name: "policyEngine", list: "/plugins/policy-engine" },
     route: {
@@ -263,7 +264,7 @@ export const customPlugins: AppPluginDefinition[] = [
   {
     id: "queue-ops",
     name: "Queue Ops",
-    status: templateModeEnabled ? "inactive" : "active",
+    status: basePluginStatus,
     description: "Queue and workflow operations controls with health and failed-job recovery actions.",
     resource: { name: "queueOps", list: "/plugins/queue-ops" },
     route: {
@@ -274,7 +275,7 @@ export const customPlugins: AppPluginDefinition[] = [
   {
     id: "integration-hub",
     name: "Integration Hub",
-    status: templateModeEnabled ? "inactive" : "active",
+    status: basePluginStatus,
     description: "Connector inventory, connectivity testing, and sync diagnostics for external pipeline systems.",
     resource: { name: "integrations", list: "/plugins/integrations" },
     route: {
@@ -285,7 +286,7 @@ export const customPlugins: AppPluginDefinition[] = [
   {
     id: "ai-workflow-orchestrator",
     name: "AI Workflow Orchestrator",
-    status: templateModeEnabled ? "inactive" : "active",
+    status: basePluginStatus,
     description: "AI workflow control plane with LLM settings, brief analysis, and run orchestration.",
     dependencies: pluginDependencyMap["ai-workflow-orchestrator"],
     resource: { name: "aiWorkflows", list: "/plugins/ai-workflows" },
@@ -297,7 +298,7 @@ export const customPlugins: AppPluginDefinition[] = [
   {
     id: "ai-workflow-settings",
     name: "AI Workflow Settings",
-    status: templateModeEnabled ? "inactive" : "active",
+    status: basePluginStatus,
     description: "Settings route for AI workflow provider and guardrail configuration.",
     dependencies: pluginDependencyMap["ai-workflow-orchestrator"],
     route: {
@@ -308,7 +309,7 @@ export const customPlugins: AppPluginDefinition[] = [
   {
     id: "ai-workflow-run-detail",
     name: "AI Workflow Run Detail",
-    status: templateModeEnabled ? "inactive" : "active",
+    status: basePluginStatus,
     description: "Direct run detail route for AI workflow executions.",
     dependencies: pluginDependencyMap["ai-workflow-run-detail"],
     route: {
@@ -319,7 +320,7 @@ export const customPlugins: AppPluginDefinition[] = [
   {
     id: "ai-workflow-info",
     name: "AI Workflow Info",
-    status: templateModeEnabled ? "inactive" : "active",
+    status: basePluginStatus,
     description: "App information route for AI workflow integration patterns and usage guidance.",
     dependencies: pluginDependencyMap["ai-workflow-orchestrator"],
     route: {
@@ -330,7 +331,7 @@ export const customPlugins: AppPluginDefinition[] = [
   {
     id: "credentials-health",
     name: "Credentials Health",
-    status: templateModeEnabled ? "inactive" : "active",
+    status: basePluginStatus,
     description: "Inventory credential metadata and identify expiry/rotation risks.",
     resource: { name: "credentials", list: "/plugins/credentials" },
     route: {
@@ -341,7 +342,7 @@ export const customPlugins: AppPluginDefinition[] = [
   {
     id: "credentials-health-settings",
     name: "Credentials Settings",
-    status: templateModeEnabled ? "inactive" : "active",
+    status: basePluginStatus,
     description: "Settings route for credential rotation, ownership, and escalation defaults.",
     route: {
       path: "/plugins/credentials/settings",
@@ -351,7 +352,7 @@ export const customPlugins: AppPluginDefinition[] = [
   {
     id: "credentials-health-info",
     name: "Credentials Info",
-    status: templateModeEnabled ? "inactive" : "active",
+    status: basePluginStatus,
     description: "App information route for credential governance integrations and usage guidance.",
     route: {
       path: "/plugins/credentials/info",
@@ -361,7 +362,7 @@ export const customPlugins: AppPluginDefinition[] = [
   {
     id: "compliance-center",
     name: "Audit & Compliance Center",
-    status: templateModeEnabled ? "inactive" : "active",
+    status: basePluginStatus,
     description: "Unified audit explorer and controls dashboard with compliance exports.",
     resource: { name: "compliance", list: "/plugins/compliance" },
     route: {
@@ -372,7 +373,7 @@ export const customPlugins: AppPluginDefinition[] = [
   {
     id: "compliance-center-settings",
     name: "Compliance Settings",
-    status: templateModeEnabled ? "inactive" : "active",
+    status: basePluginStatus,
     description: "Settings route for compliance retention, export policy, and governance defaults.",
     route: {
       path: "/plugins/compliance/settings",
@@ -382,7 +383,7 @@ export const customPlugins: AppPluginDefinition[] = [
   {
     id: "compliance-center-info",
     name: "Compliance Info",
-    status: templateModeEnabled ? "inactive" : "active",
+    status: basePluginStatus,
     description: "App information route for compliance integrations and usage guidance.",
     route: {
       path: "/plugins/compliance/info",
@@ -392,7 +393,7 @@ export const customPlugins: AppPluginDefinition[] = [
   {
     id: "tenant-management",
     name: "Tenant Management",
-    status: templateModeEnabled ? "inactive" : "active",
+    status: basePluginStatus,
     description: "Tenant and environment inventory with scoped operations overview.",
     resource: { name: "tenancy", list: "/plugins/tenancy" },
     route: {
@@ -403,7 +404,7 @@ export const customPlugins: AppPluginDefinition[] = [
   {
     id: "change-management",
     name: "Change Management",
-    status: templateModeEnabled ? "inactive" : "active",
+    status: basePluginStatus,
     description: "Change request lifecycle management with maintenance window coordination.",
     resource: { name: "changeManagement", list: "/plugins/change-management" },
     route: {
@@ -414,7 +415,7 @@ export const customPlugins: AppPluginDefinition[] = [
   {
     id: "change-management-settings",
     name: "Change Settings",
-    status: templateModeEnabled ? "inactive" : "active",
+    status: basePluginStatus,
     description: "Settings route for change risk thresholds and maintenance defaults.",
     route: {
       path: "/plugins/change-management/settings",
@@ -424,7 +425,7 @@ export const customPlugins: AppPluginDefinition[] = [
   {
     id: "change-management-info",
     name: "Change Info",
-    status: templateModeEnabled ? "inactive" : "active",
+    status: basePluginStatus,
     description: "App information route for change management integration and usage guidance.",
     route: {
       path: "/plugins/change-management/info",
@@ -434,7 +435,7 @@ export const customPlugins: AppPluginDefinition[] = [
   {
     id: "cronjobs",
     name: "Cronjob Orchestrator",
-    status: templateModeEnabled ? "inactive" : "active",
+    status: basePluginStatus,
     description: "Recurring job scheduling with manual run controls and execution history.",
     resource: { name: "cronjobs", list: "/plugins/cronjobs" },
     route: {
@@ -445,7 +446,7 @@ export const customPlugins: AppPluginDefinition[] = [
   {
     id: "cronjobs-runs",
     name: "Cronjob Runs",
-    status: templateModeEnabled ? "inactive" : "active",
+    status: basePluginStatus,
     description: "Dedicated run history view for cronjob executions.",
     dependencies: pluginDependencyMap["cronjobs-runs"],
     route: {
@@ -456,7 +457,7 @@ export const customPlugins: AppPluginDefinition[] = [
   {
     id: "rag-knowledge",
     name: "RAG Knowledge",
-    status: templateModeEnabled ? "inactive" : "active",
+    status: basePluginStatus,
     description: "Retrieval and indexing control plane with health, inspection, and query workflows.",
     dependencies: pluginDependencyMap["rag-knowledge"],
     resource: { name: "rag", list: "/plugins/rag" },
@@ -468,7 +469,7 @@ export const customPlugins: AppPluginDefinition[] = [
   {
     id: "campaign-pipelines",
     name: "Campaign Pipelines",
-    status: templateModeEnabled ? "inactive" : "active",
+    status: basePluginStatus,
     description: "Low-code campaign workflow control plane for validation, gating, and stage configuration.",
     dependencies: pluginDependencyMap["campaign-pipelines"],
     resource: { name: "campaign", list: "/plugins/campaign-pipelines" },
@@ -524,7 +525,7 @@ export const customPlugins: AppPluginDefinition[] = [
   {
     id: "qa-runner",
     name: "QA Runner",
-    status: templateModeEnabled ? "inactive" : "active",
+    status: basePluginStatus,
     description: "Manual and AI-driven testing with Playwright integration.",
     resource: { name: "qa", list: "/qa" },
     route: {

@@ -38,9 +38,19 @@ npm run test -w @enterprise/web
 ```bash
 npm run build
 ```
-2. Deploy web and API using your selected topology:
-   - `docs/deployment-topology.md`
+2. Deploy web and API using your selected topology.
 3. Ensure production security settings:
    - `SESSION_COOKIE_SECURE=true`
    - TLS at ingress
    - internal-only access for `/metrics` when possible
+
+## Docker Compose (Production Baseline)
+
+```bash
+cp .env.example .env
+docker compose -f docker-compose.prod.yml up --build
+```
+
+Default local URLs:
+- API: `http://localhost:4301`
+- Web: `http://localhost:4373`

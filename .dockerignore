@@ -1,0 +1,14 @@
+node_modules
+**/node_modules
+.git
+.gitignore
+.vscode
+.DS_Store
+.env
+.env.*
+dist
+build
+.vite
+apps/api/data
+apps/api/data/backups
+coverage
