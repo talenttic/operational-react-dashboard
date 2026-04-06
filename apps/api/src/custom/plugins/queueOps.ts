@@ -4,8 +4,11 @@ import { Router } from "express";
 import { Job, Queue } from "bullmq";
 import IORedis from "ioredis";
 import type { ApiPluginContext, ApiPluginDefinition } from "../../plugins/types";
+import { emitQueueJobLifecycleEvents } from "../services/queueOpsWorkflowEvents";
+import { createSqliteWorkflowRunEventStore } from "../services/workflowRunEventStore";
 
 type QueueState = "queued" | "running" | "failed" | "completed" | "cancelled";
+type QueueLifecycleState = "queued" | "running" | "retrying" | "failed" | "dead_letter" | "completed" | "cancelled";
 
 type QueueHealth = {
   queueName: string;
@@ -20,6 +23,7 @@ type QueueJob = {
   workflowId: string;
   stepName: string;
   state: QueueState;
+  lifecycleState: QueueLifecycleState;
   attempts: number;
   maxAttempts: number;
   error: string | null;
@@ -37,9 +41,22 @@ const queueNames = [
   "canto_push",
 ] as const;
 
+const resolveQueueLifecycleState = (state: QueueState, attempts: number, maxAttempts: number): QueueLifecycleState => {
+  if (state === "failed") {
+    if (attempts >= maxAttempts) {
+      return "dead_letter";
+    }
+    if (attempts > 0) {
+      return "retrying";
+    }
+  }
+  return state;
+};
+
 interface QueueOpsStore {
   getQueueHealth: () => Promise<QueueHealth[]>;
   listJobs: (input: { queueName?: string; state?: QueueState; limit: number }) => Promise<QueueJob[]>;
+  getJobById: (id: string) => Promise<QueueJob | null>;
   setQueuePaused: (queueName: string, paused: boolean) => Promise<boolean>;
   retryJob: (id: string) => Promise<QueueJob | null>;
   addDemoJob: (input: {
@@ -54,6 +71,12 @@ interface QueueOpsStore {
 
 class SqliteQueueOpsStore implements QueueOpsStore {
   private readonly db: DatabaseSync;
+  private withLifecycle(job: Omit<QueueJob, "lifecycleState">): QueueJob {
+    return {
+      ...job,
+      lifecycleState: resolveQueueLifecycleState(job.state, Number(job.attempts), Number(job.maxAttempts)),
+    };
+  }
 
   constructor(filePath: string) {
     this.db = new DatabaseSync(filePath);
@@ -181,7 +204,34 @@ class SqliteQueueOpsStore implements QueueOpsStore {
     query += " ORDER BY updated_at DESC LIMIT ?";
     params.push(input.limit);
 
-    return this.db.prepare(query).all(...params) as QueueJob[];
+    const rows = this.db.prepare(query).all(...params) as Array<Omit<QueueJob, "lifecycleState">>;
+    return rows.map((row) => this.withLifecycle(row));
+  }
+
+  async getJobById(id: string): Promise<QueueJob | null> {
+    const job = this.db
+      .prepare(
+        `
+          SELECT
+            id,
+            queue_name AS queueName,
+            workflow_id AS workflowId,
+            step_name AS stepName,
+            state,
+            attempts,
+            max_attempts AS maxAttempts,
+            error,
+            payload,
+            created_at AS createdAt,
+            updated_at AS updatedAt,
+            next_run_at AS nextRunAt
+          FROM workflow_queue_jobs
+          WHERE id = ?
+          LIMIT 1
+        `,
+      )
+      .get(id) as Omit<QueueJob, "lifecycleState"> | undefined;
+    return job ? this.withLifecycle(job) : null;
   }
 
   async setQueuePaused(queueName: string, paused: boolean): Promise<boolean> {
@@ -223,7 +273,7 @@ class SqliteQueueOpsStore implements QueueOpsStore {
           WHERE id = ?
         `,
       )
-      .get(id) as QueueJob | undefined;
+      .get(id) as Omit<QueueJob, "lifecycleState"> | undefined;
 
     if (!job || job.state !== "failed") {
       return null;
@@ -241,7 +291,7 @@ class SqliteQueueOpsStore implements QueueOpsStore {
       )
       .run(nextAttempts, now, now, id);
 
-    return this.db
+    const retried = this.db
       .prepare(
         `
           SELECT
@@ -261,7 +311,8 @@ class SqliteQueueOpsStore implements QueueOpsStore {
           WHERE id = ?
         `,
       )
-      .get(id) as QueueJob | null;
+      .get(id) as Omit<QueueJob, "lifecycleState"> | null;
+    return retried ? this.withLifecycle(retried) : null;
   }
 
   async addDemoJob(input: {
@@ -297,7 +348,7 @@ class SqliteQueueOpsStore implements QueueOpsStore {
         input.state === "queued" ? now : null,
       );
 
-    return this.db
+    const created = this.db
       .prepare(
         `
           SELECT
@@ -317,7 +368,8 @@ class SqliteQueueOpsStore implements QueueOpsStore {
           WHERE id = ?
         `,
       )
-      .get(id) as QueueJob;
+      .get(id) as Omit<QueueJob, "lifecycleState">;
+    return this.withLifecycle(created);
   }
 }
 
@@ -365,14 +417,17 @@ class BullMqQueueOpsStore implements QueueOpsStore {
 
   private async toQueueJob(queueName: string, job: Job): Promise<QueueJob> {
     const state = this.normalizeState(await job.getState());
+    const attempts = Number(job.attemptsMade);
+    const maxAttempts = Number(job.opts.attempts ?? 1);
     return {
       id: String(job.id),
       queueName,
       workflowId: typeof job.data?.workflowId === "string" ? job.data.workflowId : "",
       stepName: typeof job.name === "string" ? job.name : "workflow_step",
       state,
-      attempts: job.attemptsMade,
-      maxAttempts: job.opts.attempts ?? 1,
+      lifecycleState: resolveQueueLifecycleState(state, attempts, maxAttempts),
+      attempts,
+      maxAttempts,
       error: job.failedReason ?? null,
       payload: JSON.stringify(job.data ?? {}),
       createdAt: new Date(job.timestamp).toISOString(),
@@ -453,6 +508,18 @@ class BullMqQueueOpsStore implements QueueOpsStore {
     return jobs.flat().sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).slice(0, input.limit);
   }
 
+  async getJobById(id: string): Promise<QueueJob | null> {
+    for (const queueName of queueNames) {
+      const queue = this.getQueue(queueName);
+      const job = await queue.getJob(id);
+      if (!job) {
+        continue;
+      }
+      return this.toQueueJob(queueName, job);
+    }
+    return null;
+  }
+
   async setQueuePaused(queueName: string, paused: boolean): Promise<boolean> {
     if (!queueNames.includes(queueName as (typeof queueNames)[number])) {
       return false;
@@ -494,11 +561,40 @@ class BullMqQueueOpsStore implements QueueOpsStore {
     error?: string | null;
   }): Promise<QueueJob> {
     const queue = this.getQueue(input.queueName);
+    let payloadValue: unknown = input.payload ?? null;
+    if (typeof payloadValue === "string") {
+      try {
+        payloadValue = JSON.parse(payloadValue) as unknown;
+      } catch {
+        payloadValue = input.payload;
+      }
+    }
+    const payloadObject =
+      payloadValue && typeof payloadValue === "object" && !Array.isArray(payloadValue)
+        ? (payloadValue as Record<string, unknown>)
+        : undefined;
+    const correlationId =
+      typeof payloadObject?.correlationId === "string" && payloadObject.correlationId.trim().length > 0
+        ? payloadObject.correlationId.trim()
+        : undefined;
+    const idempotencyKey =
+      typeof payloadObject?.idempotencyKey === "string" && payloadObject.idempotencyKey.trim().length > 0
+        ? payloadObject.idempotencyKey.trim()
+        : undefined;
+    const simulateFailure = payloadObject?.simulateFailure === true;
+    const failureMode: "retryable" | "unrecoverable" | undefined =
+      payloadObject?.failureMode === "retryable" || payloadObject?.failureMode === "unrecoverable"
+        ? payloadObject.failureMode
+        : undefined;
     const job = await queue.add(
       input.stepName,
       {
         workflowId: input.workflowId,
-        payload: input.payload ?? null,
+        correlationId,
+        idempotencyKey,
+        simulateFailure,
+        failureMode,
+        payload: payloadValue,
         seededState: input.state,
         seededError: input.error ?? null,
       },
@@ -566,9 +662,18 @@ const isQueueState = (value: string): value is QueueState => {
   );
 };
 
+const createQueueRunEventStore = (filePath: string) =>
+  createSqliteWorkflowRunEventStore({
+    db: new DatabaseSync(filePath),
+    tableName: "workflow_queue_run_events",
+    idPrefix: "queue_event",
+    reuseLastCorrelationId: true,
+  });
+
 const buildRouter = (context: ApiPluginContext) => {
   const router = Router();
   const store = getStore(context.sqlitePath);
+  const eventStore = createQueueRunEventStore(context.sqlitePath);
 
   router.get("/meta", context.guards.permission("queues:list"), (_req, res) => {
     res.json({ data: getProviderMeta() });
@@ -619,7 +724,49 @@ const buildRouter = (context: ApiPluginContext) => {
       res.status(404).json({ ok: false, error: "Failed job not found" });
       return;
     }
+    emitQueueJobLifecycleEvents({
+      job: retried,
+      source: "queue-ops.retry",
+      emitEvent: (event) => {
+        eventStore.record({
+          runId: retried.id,
+          eventType: event.eventType,
+          stepId: event.stepId,
+          payload: event.payload,
+          correlationSourceJson: retried.payload,
+        });
+      },
+    });
+    eventStore.record({
+      runId: retried.id,
+      eventType: "workflow.action.dispatched",
+      stepId: retried.stepName,
+      payload: {
+        action: "retry",
+        queueName: retried.queueName,
+        workflowId: retried.workflowId,
+        attempts: retried.attempts,
+      },
+      correlationSourceJson: retried.payload,
+    });
     res.json({ ok: true, data: retried });
+  });
+
+  router.get("/jobs/:id/events", context.guards.permission("queues:list"), async (req, res) => {
+    const id = String(req.params.id ?? "").trim();
+    if (!id) {
+      res.status(400).json({ ok: false, error: "Job id is required" });
+      return;
+    }
+    const job = await store.getJobById(id);
+    if (!job) {
+      res.status(404).json({ ok: false, error: "Queue job not found" });
+      return;
+    }
+    const limitRaw = Number(req.query.limit);
+    const limit = Number.isFinite(limitRaw) ? Math.min(Math.max(Math.floor(limitRaw), 1), 200) : 50;
+    const data = eventStore.list(job.id, limit);
+    res.json({ ok: true, data });
   });
 
   // Temporary endpoint to unblock initial integration and demos while orchestrator workers are being integrated.
@@ -644,6 +791,19 @@ const buildRouter = (context: ApiPluginContext) => {
       state,
       payload: payload ?? undefined,
       error,
+    });
+    emitQueueJobLifecycleEvents({
+      job: created,
+      source: "queue-ops.create",
+      emitEvent: (event) => {
+        eventStore.record({
+          runId: created.id,
+          eventType: event.eventType,
+          stepId: event.stepId,
+          payload: event.payload,
+          correlationSourceJson: created.payload,
+        });
+      },
     });
     res.status(201).json({ ok: true, data: created });
   });

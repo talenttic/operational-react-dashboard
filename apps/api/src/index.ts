@@ -135,6 +135,7 @@ import {
   requiredPluginIds,
 } from "@shared";
 import { emitWebhookEvent } from "./custom/plugins/webhooks";
+import { createEmailProvider } from "./custom/plugins/emailProvider";
 
 loadEnvFromKnownRoots();
 const projectRoot = resolveProjectRoot();
@@ -168,6 +169,7 @@ const isAllowedRequestOrigin = createAllowedRequestOriginChecker({
 const configStore = new SqliteConfigStore(envConfig.sqlitePath);
 const rbacStore = new SqliteRbacStore(envConfig.sqlitePath);
 const userStore = new SqliteUserStore(envConfig.sqlitePath);
+const emailProvider = createEmailProvider(envConfig.sqlitePath);
 const auditStore = new SqliteAuditStore(envConfig.sqlitePath);
 const activityAuditStore = new SqliteActivityAuditStore(envConfig.sqlitePath);
 const sessionStore = new SqliteSessionStore(envConfig.sqlitePath);
@@ -928,6 +930,317 @@ registerAuthSessionRoutes(app, {
   sendError,
 });
 
+app.get(
+  "/admin/users",
+  InputValidator.createMiddleware(schemas.listUsers),
+  requirePermission("users:list"),
+  (req, res) => {
+    const limit = Number(req.query.limit ?? 50);
+    const offset = Number(req.query.offset ?? 0);
+    const search = typeof req.query.search === "string" ? req.query.search.trim() : "";
+
+    const result = userStore.listUsers({
+      limit: Number.isFinite(limit) ? limit : 50,
+      offset: Number.isFinite(offset) ? offset : 0,
+      search,
+    });
+
+    res.json({
+      data: result.users,
+      meta: {
+        total: result.total,
+        limit: result.limit,
+        offset: result.offset,
+      },
+    });
+  },
+);
+
+app.post(
+  "/admin/users",
+  InputValidator.createMiddleware(schemas.createUser),
+  requirePermission("users:create"),
+  (req: AuthedRequest, res) => {
+    const { email, name, role, password } = req.body as {
+      email: string;
+      name: string;
+      role: "admin" | "user";
+      password: string;
+    };
+
+    try {
+      const created = userStore.createDirectUser({ email, name, role, password });
+      rbacStore.ensureUserRole(created.id, created.role);
+
+      writeAdminSuccessActivityAudit({
+        req,
+        writeActivityAudit,
+        action: "admin.user.created",
+        actor: req.authUser,
+        targetUserId: created.id,
+        targetEmail: created.email,
+        payload: {
+          role: created.role,
+          authSource: "direct",
+        },
+      });
+
+      res.status(201).json({
+        ok: true,
+        data: {
+          id: created.id,
+          email: created.email,
+          name: created.name,
+          role: created.role,
+          authSource: "direct",
+        },
+      });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "user_create_failed";
+      writeAdminFailureActivityAudit({
+        req,
+        writeActivityAudit,
+        action: "admin.user.created",
+        actor: req.authUser,
+        payload: { error: message },
+      });
+      if (message === "user_exists") {
+        sendError(res, 409, "admin_user_exists", "User already exists");
+        return;
+      }
+      sendError(res, 500, "admin_user_create_failed", "Unable to create user");
+    }
+  },
+);
+
+app.post(
+  "/admin/users/:id/password-link",
+  InputValidator.createMiddleware(schemas.createPasswordLink),
+  requirePermission("users:update"),
+  async (req: AuthedRequest, res) => {
+    const userId = String(req.params.id ?? "").trim();
+    if (!userId) {
+      sendError(res, 400, "admin_user_id_required", "User id is required");
+      return;
+    }
+
+    const sendEmail = Boolean((req.body as { sendEmail?: boolean } | undefined)?.sendEmail);
+    if (sendEmail && req.authUser) {
+      const permissions = getEffectivePermissionKeys(req.authUser.id);
+      if (!permissions.includes("email:send")) {
+        sendError(res, 403, "admin_user_password_link_forbidden", "Missing permission: email:send");
+        return;
+      }
+    }
+
+    try {
+      const result = userStore.createPasswordResetToken(userId, 60);
+      if (!result) {
+        sendError(res, 404, "admin_user_not_found", "User not found");
+        return;
+      }
+      const url = `${envConfig.webUrl}/reset-password?token=${encodeURIComponent(result.token)}`;
+
+      if (sendEmail) {
+        try {
+          await emailProvider.sendPasswordResetLink({ to: result.user.email, url });
+        } catch (sendErr) {
+          const message = sendErr instanceof Error ? sendErr.message : "email_send_failed";
+          writeAdminFailureActivityAudit({
+            req,
+            writeActivityAudit,
+            action: "admin.user.password_link",
+            actor: req.authUser,
+            payload: { error: message },
+          });
+          sendError(res, 400, "admin_user_password_link_email_failed", "Unable to send password reset email");
+          return;
+        }
+      }
+
+      writeAdminSuccessActivityAudit({
+        req,
+        writeActivityAudit,
+        action: "admin.user.password_link",
+        actor: req.authUser,
+        targetUserId: result.user.id,
+        targetEmail: result.user.email,
+        payload: { expiresAt: result.expiresAt, emailed: sendEmail },
+      });
+
+      res.json({ ok: true, data: { url, expiresAt: result.expiresAt } });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "password_link_failed";
+      if (message === "password_not_allowed") {
+        sendError(res, 400, "admin_user_password_not_allowed", "Password reset not allowed for this user");
+        return;
+      }
+      writeAdminFailureActivityAudit({
+        req,
+        writeActivityAudit,
+        action: "admin.user.password_link",
+        actor: req.authUser,
+        payload: { error: message },
+      });
+      sendError(res, 500, "admin_user_password_link_failed", "Unable to generate password reset link");
+    }
+  },
+);
+
+app.put(
+  "/admin/users/:id",
+  InputValidator.createMiddleware(schemas.updateUser),
+  requirePermission("users:update"),
+  (req: AuthedRequest, res) => {
+    const userId = String(req.params.id ?? "").trim();
+    const { name, role, password } = req.body as {
+      name?: string;
+      role?: "admin" | "user";
+      password?: string;
+    };
+
+    if (!name && !role && !password) {
+      sendError(res, 400, "admin_user_update_empty", "No updates provided");
+      return;
+    }
+
+    try {
+      const updated = userStore.updateUserById(userId, { name, role, password });
+      if (!updated) {
+        sendError(res, 404, "admin_user_not_found", "User not found");
+        return;
+      }
+
+      if (password) {
+        writeAdminSuccessActivityAudit({
+          req,
+          writeActivityAudit,
+          action: "admin.user.password_reset",
+          actor: req.authUser,
+          targetUserId: updated.id,
+          targetEmail: updated.email,
+          payload: { reason: "admin_reset" },
+        });
+      }
+
+      if (name || role) {
+        writeAdminSuccessActivityAudit({
+          req,
+          writeActivityAudit,
+          action: "admin.user.updated",
+          actor: req.authUser,
+          targetUserId: updated.id,
+          targetEmail: updated.email,
+          payload: { name: updated.name, role: updated.role },
+        });
+      }
+
+      res.json({ ok: true, data: updated });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "user_update_failed";
+      if (message === "password_not_allowed") {
+        sendError(res, 400, "admin_user_password_not_allowed", "Password reset not allowed for this user");
+        return;
+      }
+      writeAdminFailureActivityAudit({
+        req,
+        writeActivityAudit,
+        action: "admin.user.updated",
+        actor: req.authUser,
+        payload: { error: message },
+      });
+      sendError(res, 500, "admin_user_update_failed", "Unable to update user");
+    }
+  },
+);
+
+app.delete("/admin/users/:id", requirePermission("users:delete"), (req: AuthedRequest, res) => {
+  const userId = String(req.params.id ?? "").trim();
+  if (!userId) {
+    sendError(res, 400, "admin_user_id_required", "User id is required");
+    return;
+  }
+  if (req.authUser?.id === userId) {
+    sendError(res, 400, "admin_user_self_delete", "Cannot delete the current user");
+    return;
+  }
+
+  const existing = userStore.getUserById(userId);
+  if (!existing) {
+    sendError(res, 404, "admin_user_not_found", "User not found");
+    return;
+  }
+
+  const deleted = userStore.deleteUserById(userId);
+  if (!deleted) {
+    sendError(res, 404, "admin_user_not_found", "User not found");
+    return;
+  }
+
+  rbacStore.clearUserRoles(userId);
+  sessionStore.revokeUserSessions(userId, "admin_user_delete");
+
+  writeAdminSuccessActivityAudit({
+    req,
+    writeActivityAudit,
+    action: "admin.user.deleted",
+    actor: req.authUser,
+    targetUserId: existing.id,
+    targetEmail: existing.email,
+    payload: { role: existing.role, authSource: existing.authSource },
+  });
+
+  res.json({ ok: true });
+});
+
+app.post("/auth/password-reset", InputValidator.createMiddleware(schemas.passwordReset), (req, res) => {
+  const { token, password } = req.body as { token: string; password: string };
+
+  try {
+    const updated = userStore.consumePasswordResetToken(token, password);
+    sessionStore.revokeUserSessions(updated.id, "password_reset");
+    writeActivityAudit(req, {
+      category: "auth",
+      action: "auth.password_reset",
+      status: "success",
+      actor: updated,
+      targetUserId: updated.id,
+      targetEmail: updated.email,
+      payload: { method: "link" },
+    });
+    res.json({ ok: true });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "password_reset_failed";
+    writeActivityAudit(req, {
+      category: "auth",
+      action: "auth.password_reset",
+      status: "failure",
+      payload: { error: message },
+    });
+    if (message === "token_invalid") {
+      sendError(res, 400, "password_reset_token_invalid", "Password reset token is invalid");
+      return;
+    }
+    if (message === "token_used") {
+      sendError(res, 400, "password_reset_token_used", "Password reset token has already been used");
+      return;
+    }
+    if (message === "token_expired") {
+      sendError(res, 400, "password_reset_token_expired", "Password reset token has expired");
+      return;
+    }
+    if (message === "password_not_allowed") {
+      sendError(res, 400, "password_reset_not_allowed", "Password reset not allowed for this user");
+      return;
+    }
+    if (message === "user_not_found") {
+      sendError(res, 404, "password_reset_user_not_found", "User not found");
+      return;
+    }
+    sendError(res, 500, "password_reset_failed", "Unable to reset password");
+  }
+});
+
 app.get("/rbac/roles", rbacCacheMiddleware, requirePermission("rbac.roles:list"), (_req, res) => {
   handleRbacRolesList({
     res,
@@ -1073,6 +1386,7 @@ registerApiPlugins({
   app,
   pluginContext: {
     sqlitePath: envConfig.sqlitePath,
+    resolveRuntimeConfig,
     guards: createApiGuardTemplate({
       requireAuth,
       requireAdmin,

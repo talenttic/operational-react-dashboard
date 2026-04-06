@@ -1,4 +1,5 @@
 import type { Express, RequestHandler } from "express";
+import type { RuntimePublicConfig } from "@shared";
 import type {
   ApiGuardTemplate,
   BodyValidator,
@@ -7,6 +8,7 @@ import type {
 
 export interface ApiPluginContext {
   sqlitePath: string;
+  resolveRuntimeConfig: () => RuntimePublicConfig;
   guards: ApiGuardTemplate;
   requireAuth: RequestHandler;
   requireAdmin: RequestHandler;

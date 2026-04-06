@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHmac } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -7,6 +8,8 @@ import { after, before, test } from "node:test";
 import type { AddressInfo } from "node:net";
 import type { Server } from "node:http";
 import { DatabaseSync } from "node:sqlite";
+import mysql from "mysql2/promise";
+import { Client as PgClient } from "pg";
 import { SqliteUserStore } from "./users";
 import { SqliteRbacStore } from "./rbac";
 import {
@@ -26,6 +29,10 @@ let sqlitePath = "";
 const asJson = async <T>(response: Response): Promise<T> => {
   return (await response.json()) as T;
 };
+
+const SAFE_IDENTIFIER_PATTERN = /^[A-Za-z_][A-Za-z0-9_]*$/;
+
+const isSafeIdentifier = (value: string): boolean => SAFE_IDENTIFIER_PATTERN.test(value);
 
 before(async () => {
   tempDir = mkdtempSync(path.join(os.tmpdir(), "enterprise-api-test-"));
@@ -1558,6 +1565,1146 @@ test("queue-ops retry endpoint allows admin and requeues failed jobs", async () 
   assert.equal(retryJson.data.id, created.data.id);
   assert.equal(retryJson.data.state, "queued");
   assert.equal(retryJson.data.attempts, 1);
+
+  const eventsResponse = await fetch(`${baseUrl}/plugin/queue-ops/jobs/${encodeURIComponent(created.data.id)}/events?limit=100`, {
+    headers: { Authorization: `Bearer ${adminToken}` },
+  });
+  assert.equal(eventsResponse.status, 200);
+  const eventsJson = await asJson<{
+    ok: boolean;
+    data: Array<{ eventType: string; stepId: string | null; payload: Record<string, unknown> }>;
+  }>(eventsResponse);
+  assert.equal(eventsJson.ok, true);
+
+  const chronological = [...eventsJson.data].reverse();
+  const indexBy = (eventType: string, predicate?: (event: { payload: Record<string, unknown>; stepId: string | null }) => boolean): number =>
+    chronological.findIndex((event) => event.eventType === eventType && (predicate ? predicate(event) : true));
+  const indexAfter = (
+    start: number,
+    eventType: string,
+    predicate?: (event: { payload: Record<string, unknown>; stepId: string | null }) => boolean,
+  ): number => {
+    if (start < 0) {
+      return -1;
+    }
+    const relative = chronological
+      .slice(start + 1)
+      .findIndex((event) => event.eventType === eventType && (predicate ? predicate(event) : true));
+    return relative < 0 ? -1 : start + 1 + relative;
+  };
+
+  const retryTriggerReceivedIndex = indexBy("trigger.received", (event) => event.payload.source === "queue-ops.retry");
+  const retryTriggerNormalizedIndex = indexAfter(
+    retryTriggerReceivedIndex,
+    "trigger.normalized",
+    (event) => event.payload.queueName === "ai_processing",
+  );
+  const retryProfileResolvedIndex = indexAfter(
+    retryTriggerNormalizedIndex,
+    "profile.resolved",
+    (event) => event.payload.profileId === "queue:ai_processing",
+  );
+  const retryStepStartedIndex = indexAfter(
+    retryProfileResolvedIndex,
+    "workflow.step.started",
+    (event) => event.stepId === "assess",
+  );
+  const retryActionDispatchedIndex = indexAfter(
+    retryStepStartedIndex,
+    "workflow.action.dispatched",
+    (event) => event.stepId === "assess",
+  );
+
+  assert.ok(retryTriggerReceivedIndex >= 0);
+  assert.ok(retryTriggerNormalizedIndex > retryTriggerReceivedIndex);
+  assert.ok(retryProfileResolvedIndex > retryTriggerNormalizedIndex);
+  assert.ok(retryStepStartedIndex > retryProfileResolvedIndex);
+  assert.ok(retryActionDispatchedIndex > retryStepStartedIndex);
+});
+
+test("workflow-interop callbacks reject invalid signature and normalize n8n callback status and run id", async () => {
+  const adminToken = await loginDirect("admin@test.local", "test-pass-123");
+  const suffix = `${Date.now()}`;
+  const profileName = `n8n-signed-${suffix}`;
+  const callbackSecret = `secret-${suffix}`;
+
+  const createProfile = await fetch(`${baseUrl}/plugin/workflow-interop/providers`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${adminToken}`,
+    },
+    body: JSON.stringify({
+      name: profileName,
+      webhookUrl: "https://n8n.example.test/webhook/refine",
+      secret: callbackSecret,
+    }),
+  });
+  assert.equal(createProfile.status, 201);
+  const createdProfile = await asJson<{ data: { id: string } }>(createProfile);
+
+  const dispatch = await fetch(`${baseUrl}/plugin/workflow-interop/dispatch`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${adminToken}`,
+    },
+    body: JSON.stringify({
+      providerProfileId: createdProfile.data.id,
+      eventType: "incident.created",
+      payload: { source: "integration-test" },
+    }),
+  });
+  assert.equal(dispatch.status, 202);
+  const dispatched = await asJson<{ data: { id: string } }>(dispatch);
+  const dispatchId = dispatched.data.id;
+
+  const invalidCallback = await fetch(
+    `${baseUrl}/plugin/workflow-interop/callbacks/${encodeURIComponent(createdProfile.data.id)}`,
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        dispatchId,
+        status: "completed",
+        timestamp: Date.now(),
+        signature: "deadbeef",
+      }),
+    },
+  );
+  assert.equal(invalidCallback.status, 401);
+
+  const providerRunId = `run-${suffix}`;
+  const runningCheckpoint = "queued-by-provider";
+  const runningStatus = "running";
+  const runningTimestamp = Date.now();
+  const runningSignatureMaterial = `${runningTimestamp}.${dispatchId}.${runningStatus}.${providerRunId}.${runningCheckpoint}`;
+  const runningSignature = createHmac("sha256", callbackSecret).update(runningSignatureMaterial).digest("hex");
+
+  const runningCallback = await fetch(
+    `${baseUrl}/plugin/workflow-interop/callbacks/${encodeURIComponent(createdProfile.data.id)}`,
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "x-interop-timestamp": String(runningTimestamp),
+        "x-interop-signature": runningSignature,
+      },
+      body: JSON.stringify({
+        dispatchId,
+        status: runningStatus,
+        executionId: providerRunId,
+        checkpoint: runningCheckpoint,
+      }),
+    },
+  );
+  assert.equal(runningCallback.status, 200);
+  const runningJson = await asJson<{ data: { dispatch: { status: string } } }>(runningCallback);
+  assert.equal(runningJson.data.dispatch.status, "running");
+
+  const completeCheckpoint = "done";
+  const completeStatus = "success";
+  const completeTimestamp = Date.now();
+  const completeSignatureMaterial = `${completeTimestamp}.${dispatchId}.${completeStatus}.${providerRunId}.${completeCheckpoint}`;
+  const completeSignature = createHmac("sha256", callbackSecret)
+    .update(completeSignatureMaterial)
+    .digest("hex");
+
+  const completeCallback = await fetch(
+    `${baseUrl}/plugin/workflow-interop/callbacks/${encodeURIComponent(createdProfile.data.id)}`,
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "x-interop-timestamp": String(completeTimestamp),
+        "x-interop-signature": completeSignature,
+      },
+      body: JSON.stringify({
+        dispatchId,
+        status: completeStatus,
+        executionId: providerRunId,
+        checkpoint: completeCheckpoint,
+      }),
+    },
+  );
+  assert.equal(completeCallback.status, 200);
+  const completeJson = await asJson<{ data: { dispatch: { status: string } } }>(completeCallback);
+  assert.equal(completeJson.data.dispatch.status, "completed");
+
+  const callbackEvents = await fetch(
+    `${baseUrl}/plugin/workflow-interop/callbacks/${encodeURIComponent(createdProfile.data.id)}/events?limit=10`,
+    {
+      headers: { Authorization: `Bearer ${adminToken}` },
+    },
+  );
+  assert.equal(callbackEvents.status, 200);
+  const callbackEventsJson = await asJson<{
+    data: Array<{ dispatchId: string; signatureValid: boolean; status: string; providerRunId: string | null }>;
+  }>(callbackEvents);
+  assert.ok(callbackEventsJson.data.some((item) => item.dispatchId === dispatchId && item.signatureValid === false));
+  assert.ok(
+    callbackEventsJson.data.some(
+      (item) =>
+        item.dispatchId === dispatchId &&
+        item.signatureValid === true &&
+        item.status === "running" &&
+        item.providerRunId === providerRunId,
+    ),
+  );
+  assert.ok(
+    callbackEventsJson.data.some(
+      (item) =>
+        item.dispatchId === dispatchId &&
+        item.signatureValid === true &&
+        item.status === "completed" &&
+        item.providerRunId === providerRunId,
+    ),
+  );
+});
+
+test("workflow-interop dispatch supports idempotency key dedup and persists dead-letter operator actions", async () => {
+  const adminToken = await loginDirect("admin@test.local", "test-pass-123");
+  const suffix = `${Date.now()}`;
+  const callbackSecret = `interop-secret-${suffix}`;
+
+  const createProvider = await fetch(`${baseUrl}/plugin/workflow-interop/providers`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${adminToken}`,
+    },
+    body: JSON.stringify({
+      name: `n8n-idempotent-${suffix}`,
+      webhookUrl: "https://n8n.example.test/webhook/interop",
+      secret: callbackSecret,
+    }),
+  });
+  assert.equal(createProvider.status, 201);
+  const providerJson = await asJson<{ data: { id: string } }>(createProvider);
+  const providerId = providerJson.data.id;
+
+  const idempotencyKey = `idem-${suffix}`;
+  const firstDispatch = await fetch(`${baseUrl}/plugin/workflow-interop/dispatch`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${adminToken}`,
+    },
+    body: JSON.stringify({
+      providerProfileId: providerId,
+      eventType: "qa.trigger",
+      correlationId: `corr-${suffix}`,
+      idempotencyKey,
+      payload: { foo: "bar" },
+    }),
+  });
+  assert.equal(firstDispatch.status, 202);
+  const firstDispatchJson = await asJson<{ data: { id: string } }>(firstDispatch);
+  const dispatchId = firstDispatchJson.data.id;
+
+  const secondDispatch = await fetch(`${baseUrl}/plugin/workflow-interop/dispatch`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${adminToken}`,
+    },
+    body: JSON.stringify({
+      providerProfileId: providerId,
+      eventType: "qa.trigger",
+      correlationId: `corr-${suffix}`,
+      idempotencyKey,
+      payload: { foo: "bar" },
+    }),
+  });
+  assert.equal(secondDispatch.status, 200);
+  const secondDispatchJson = await asJson<{
+    data: { id: string };
+    meta: { deduplicated: boolean; idempotencyKey: string };
+  }>(secondDispatch);
+  assert.equal(secondDispatchJson.data.id, dispatchId);
+  assert.equal(secondDispatchJson.meta.deduplicated, true);
+  assert.equal(secondDispatchJson.meta.idempotencyKey, idempotencyKey);
+
+  const callbackStatus = "dead_letter";
+  const callbackTimestamp = Date.now();
+  const callbackMaterial = `${callbackTimestamp}.${dispatchId}.${callbackStatus}..`;
+  const callbackSignature = createHmac("sha256", callbackSecret).update(callbackMaterial).digest("hex");
+  const deadLetterCallback = await fetch(
+    `${baseUrl}/plugin/workflow-interop/callbacks/${encodeURIComponent(providerId)}`,
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "x-interop-timestamp": String(callbackTimestamp),
+        "x-interop-signature": callbackSignature,
+      },
+      body: JSON.stringify({
+        dispatchId,
+        status: callbackStatus,
+        providerRunId: "",
+        checkpoint: "",
+      }),
+    },
+  );
+  assert.equal(deadLetterCallback.status, 200);
+
+  const requeue = await fetch(
+    `${baseUrl}/plugin/workflow-interop/dead-letters/${encodeURIComponent(dispatchId)}/requeue`,
+    {
+      method: "POST",
+      headers: { Authorization: `Bearer ${adminToken}` },
+    },
+  );
+  assert.equal(requeue.status, 202);
+
+  const deadLetterRow = withSqlite((db) =>
+    db
+      .prepare(
+        `
+          SELECT operator_actions_json AS operatorActionsJson
+          FROM interop_dead_letters
+          WHERE dispatch_id = ?
+        `,
+      )
+      .get(dispatchId) as { operatorActionsJson: string } | undefined,
+  );
+  assert.ok(deadLetterRow);
+  const actions = JSON.parse(deadLetterRow?.operatorActionsJson ?? "[]") as Array<{ action?: string }>;
+  assert.ok(actions.some((item) => item.action === "requeue"));
+});
+
+test("workflow-interop dispatch list supports correlation status execution and time filters", async () => {
+  const adminToken = await loginDirect("admin@test.local", "test-pass-123");
+  const suffix = `${Date.now()}`;
+  const callbackSecret = `interop-filter-secret-${suffix}`;
+
+  const createProvider = await fetch(`${baseUrl}/plugin/workflow-interop/providers`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${adminToken}`,
+    },
+    body: JSON.stringify({
+      name: `n8n-filter-${suffix}`,
+      webhookUrl: "https://n8n.example.test/webhook/filter",
+      secret: callbackSecret,
+    }),
+  });
+  assert.equal(createProvider.status, 201);
+  const providerJson = await asJson<{ data: { id: string } }>(createProvider);
+  const providerId = providerJson.data.id;
+
+  const dispatchA = await fetch(`${baseUrl}/plugin/workflow-interop/dispatch`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${adminToken}` },
+    body: JSON.stringify({
+      providerProfileId: providerId,
+      eventType: "filters.test",
+      correlationId: `corr-filter-a-${suffix}`,
+      payload: { seq: "a" },
+    }),
+  });
+  assert.equal(dispatchA.status, 202);
+  const dispatchAJson = await asJson<{ data: { id: string } }>(dispatchA);
+
+  const dispatchB = await fetch(`${baseUrl}/plugin/workflow-interop/dispatch`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${adminToken}` },
+    body: JSON.stringify({
+      providerProfileId: providerId,
+      eventType: "filters.test",
+      correlationId: `corr-filter-b-${suffix}`,
+      payload: { seq: "b" },
+    }),
+  });
+  assert.equal(dispatchB.status, 202);
+  const dispatchBJson = await asJson<{ data: { id: string } }>(dispatchB);
+
+  const callbackStatus = "completed";
+  const callbackTimestamp = Date.now();
+  const providerRunId = `exec-${suffix}`;
+  const callbackMaterial = `${callbackTimestamp}.${dispatchAJson.data.id}.${callbackStatus}.${providerRunId}.done`;
+  const callbackSignature = createHmac("sha256", callbackSecret).update(callbackMaterial).digest("hex");
+  const callback = await fetch(
+    `${baseUrl}/plugin/workflow-interop/callbacks/${encodeURIComponent(providerId)}`,
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "x-interop-timestamp": String(callbackTimestamp),
+        "x-interop-signature": callbackSignature,
+      },
+      body: JSON.stringify({
+        dispatchId: dispatchAJson.data.id,
+        status: callbackStatus,
+        providerRunId,
+        checkpoint: "done",
+      }),
+    },
+  );
+  assert.equal(callback.status, 200);
+
+  const byCorrelation = await fetch(
+    `${baseUrl}/plugin/workflow-interop/dispatches?correlationId=${encodeURIComponent(`corr-filter-a-${suffix}`)}&limit=20`,
+    { headers: { Authorization: `Bearer ${adminToken}` } },
+  );
+  assert.equal(byCorrelation.status, 200);
+  const byCorrelationJson = await asJson<{ data: Array<{ id: string }> }>(byCorrelation);
+  assert.ok(byCorrelationJson.data.some((item) => item.id === dispatchAJson.data.id));
+  assert.ok(!byCorrelationJson.data.some((item) => item.id === dispatchBJson.data.id));
+
+  const byStatus = await fetch(`${baseUrl}/plugin/workflow-interop/dispatches?status=completed&limit=20`, {
+    headers: { Authorization: `Bearer ${adminToken}` },
+  });
+  assert.equal(byStatus.status, 200);
+  const byStatusJson = await asJson<{ data: Array<{ id: string; status: string }> }>(byStatus);
+  assert.ok(byStatusJson.data.some((item) => item.id === dispatchAJson.data.id && item.status === "completed"));
+
+  const byExecution = await fetch(
+    `${baseUrl}/plugin/workflow-interop/dispatches?executionId=${encodeURIComponent(providerRunId)}&limit=20`,
+    { headers: { Authorization: `Bearer ${adminToken}` } },
+  );
+  assert.equal(byExecution.status, 200);
+  const byExecutionJson = await asJson<{ data: Array<{ id: string }> }>(byExecution);
+  assert.ok(byExecutionJson.data.some((item) => item.id === dispatchAJson.data.id));
+  assert.ok(!byExecutionJson.data.some((item) => item.id === dispatchBJson.data.id));
+});
+
+test("workflow-interop retry scheduler re-dispatches due failed items with bounded concurrency", async () => {
+  const adminToken = await loginDirect("admin@test.local", "test-pass-123");
+  const suffix = `${Date.now()}`;
+  const callbackSecret = `interop-retry-secret-${suffix}`;
+
+  const createProvider = await fetch(`${baseUrl}/plugin/workflow-interop/providers`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${adminToken}`,
+    },
+    body: JSON.stringify({
+      name: `n8n-retry-${suffix}`,
+      webhookUrl: "https://n8n.example.test/webhook/retry",
+      secret: callbackSecret,
+    }),
+  });
+  assert.equal(createProvider.status, 201);
+  const providerJson = await asJson<{ data: { id: string } }>(createProvider);
+  const providerId = providerJson.data.id;
+
+  const dispatch = await fetch(`${baseUrl}/plugin/workflow-interop/dispatch`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${adminToken}` },
+    body: JSON.stringify({
+      providerProfileId: providerId,
+      eventType: "retry.scheduler.test",
+      correlationId: `corr-retry-${suffix}`,
+      maxAttempts: 4,
+      payload: { flow: "retry-scheduler" },
+    }),
+  });
+  assert.equal(dispatch.status, 202);
+  const dispatchJson = await asJson<{ data: { id: string } }>(dispatch);
+  const dispatchId = dispatchJson.data.id;
+
+  const failedStatus = "failed";
+  const callbackTimestamp = Date.now();
+  const callbackMaterial = `${callbackTimestamp}.${dispatchId}.${failedStatus}..`;
+  const callbackSignature = createHmac("sha256", callbackSecret).update(callbackMaterial).digest("hex");
+  const failedCallback = await fetch(
+    `${baseUrl}/plugin/workflow-interop/callbacks/${encodeURIComponent(providerId)}`,
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "x-interop-timestamp": String(callbackTimestamp),
+        "x-interop-signature": callbackSignature,
+      },
+      body: JSON.stringify({
+        dispatchId,
+        status: failedStatus,
+        providerRunId: "",
+        checkpoint: "",
+      }),
+    },
+  );
+  assert.equal(failedCallback.status, 200);
+
+  withSqlite((db) => {
+    db.prepare("UPDATE interop_dispatches SET next_retry_at = ? WHERE id = ?")
+      .run("1970-01-01T00:00:00.000Z", dispatchId);
+  });
+
+  const runRetryDue = await fetch(`${baseUrl}/plugin/workflow-interop/dispatches/retry-due`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${adminToken}` },
+    body: JSON.stringify({ limit: 10, concurrency: 2 }),
+  });
+  assert.equal(runRetryDue.status, 200);
+  const runRetryDueJson = await asJson<{
+    ok: boolean;
+    data: { processed: number; retried: number; deadLettered: number; skipped: number };
+    meta: { concurrency: number };
+  }>(runRetryDue);
+  assert.equal(runRetryDueJson.ok, true);
+  assert.equal(runRetryDueJson.data.retried >= 1, true);
+  assert.equal(runRetryDueJson.meta.concurrency, 2);
+
+  const dispatchDetail = await fetch(
+    `${baseUrl}/plugin/workflow-interop/dispatches/${encodeURIComponent(dispatchId)}`,
+    {
+      headers: { Authorization: `Bearer ${adminToken}` },
+    },
+  );
+  assert.equal(dispatchDetail.status, 200);
+  const dispatchDetailJson = await asJson<{
+    data: { status: string; attempts: number };
+  }>(dispatchDetail);
+  assert.equal(dispatchDetailJson.data.status, "dispatched");
+  assert.equal(dispatchDetailJson.data.attempts >= 2, true);
+});
+
+test("workflow-interop dispatch sends outbound webhook with configured api_key auth mode", async () => {
+  const adminToken = await loginDirect("admin@test.local", "test-pass-123");
+  const suffix = `${Date.now()}`;
+  const originalMode = process.env.INTEROP_OUTBOUND_DELIVERY_MODE;
+  const previousFetch = globalThis.fetch;
+  let capturedHeaders: Headers | null = null;
+  let capturedBody = "";
+
+  process.env.INTEROP_OUTBOUND_DELIVERY_MODE = "http";
+  globalThis.fetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+    const requestUrl = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+    if (requestUrl.includes("/webhook/outbound-test")) {
+      capturedHeaders = new Headers(init?.headers);
+      capturedBody = String(init?.body ?? "");
+      return new Response(JSON.stringify({ ok: true }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    }
+    return previousFetch(input as RequestInfo, init);
+  };
+
+  try {
+    const createProvider = await fetch(`${baseUrl}/plugin/workflow-interop/providers`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${adminToken}`,
+      },
+      body: JSON.stringify({
+        name: `n8n-outbound-${suffix}`,
+        webhookUrl: "https://n8n.example.test/webhook/outbound-test",
+        secret: `api-key-${suffix}`,
+        authMode: "api_key",
+        authHeaderName: "x-n8n-api-key",
+      }),
+    });
+    assert.equal(createProvider.status, 201);
+    const providerJson = await asJson<{ data: { id: string } }>(createProvider);
+
+    const dispatch = await fetch(`${baseUrl}/plugin/workflow-interop/dispatch`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${adminToken}`,
+      },
+      body: JSON.stringify({
+        providerProfileId: providerJson.data.id,
+        eventType: "outbound.auth.test",
+        correlationId: `corr-outbound-${suffix}`,
+        payload: { hello: "world" },
+      }),
+    });
+    assert.equal(dispatch.status, 202);
+    const dispatchJson = await asJson<{ data: { id: string; status: string } }>(dispatch);
+    assert.equal(dispatchJson.data.status, "dispatched");
+
+    assert.ok(capturedHeaders);
+    const outboundHeaders = capturedHeaders as Headers;
+    assert.equal(outboundHeaders.get("x-n8n-api-key"), `api-key-${suffix}`);
+    assert.equal(outboundHeaders.get("authorization"), null);
+    const outboundPayload = JSON.parse(capturedBody) as {
+      triggerType?: string;
+      correlationId?: string;
+      executionId?: string;
+      payload?: { hello?: string };
+    };
+    assert.equal(outboundPayload.triggerType, "outbound.auth.test");
+    assert.equal(outboundPayload.correlationId, `corr-outbound-${suffix}`);
+    assert.equal(outboundPayload.executionId, dispatchJson.data.id);
+    assert.equal(outboundPayload.payload?.hello, "world");
+  } finally {
+    globalThis.fetch = previousFetch;
+    process.env.INTEROP_OUTBOUND_DELIVERY_MODE = originalMode;
+  }
+});
+
+test("workflow-interop outbound circuit breaker short-circuits repeated provider failures", async () => {
+  const adminToken = await loginDirect("admin@test.local", "test-pass-123");
+  const suffix = `${Date.now()}`;
+  const originalMode = process.env.INTEROP_OUTBOUND_DELIVERY_MODE;
+  const originalThreshold = process.env.INTEROP_OUTBOUND_CIRCUIT_FAILURE_THRESHOLD;
+  const originalOpenMs = process.env.INTEROP_OUTBOUND_CIRCUIT_OPEN_MS;
+  const previousFetch = globalThis.fetch;
+  let outboundFetchCalls = 0;
+
+  process.env.INTEROP_OUTBOUND_DELIVERY_MODE = "http";
+  process.env.INTEROP_OUTBOUND_CIRCUIT_FAILURE_THRESHOLD = "1";
+  process.env.INTEROP_OUTBOUND_CIRCUIT_OPEN_MS = "60000";
+  globalThis.fetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+    const requestUrl = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+    if (requestUrl.includes("/webhook/circuit-test")) {
+      outboundFetchCalls += 1;
+      return new Response(JSON.stringify({ ok: false }), {
+        status: 503,
+        headers: { "Content-Type": "application/json" },
+      });
+    }
+    return previousFetch(input as RequestInfo, init);
+  };
+
+  try {
+    const createProvider = await fetch(`${baseUrl}/plugin/workflow-interop/providers`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${adminToken}`,
+      },
+      body: JSON.stringify({
+        name: `n8n-circuit-${suffix}`,
+        webhookUrl: "https://n8n.example.test/webhook/circuit-test",
+      }),
+    });
+    assert.equal(createProvider.status, 201);
+    const providerJson = await asJson<{ data: { id: string } }>(createProvider);
+
+    const firstDispatch = await fetch(`${baseUrl}/plugin/workflow-interop/dispatch`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${adminToken}`,
+      },
+      body: JSON.stringify({
+        providerProfileId: providerJson.data.id,
+        eventType: "outbound.circuit.test",
+        correlationId: `corr-circuit-a-${suffix}`,
+        payload: { attempt: 1 },
+      }),
+    });
+    assert.equal(firstDispatch.status, 202);
+    const firstDispatchJson = await asJson<{ data: { status: string; lastError: string | null } }>(firstDispatch);
+    assert.equal(firstDispatchJson.data.status, "failed");
+    assert.equal(firstDispatchJson.data.lastError, "provider_http_503");
+    assert.equal(outboundFetchCalls, 1);
+
+    const secondDispatch = await fetch(`${baseUrl}/plugin/workflow-interop/dispatch`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${adminToken}`,
+      },
+      body: JSON.stringify({
+        providerProfileId: providerJson.data.id,
+        eventType: "outbound.circuit.test",
+        correlationId: `corr-circuit-b-${suffix}`,
+        payload: { attempt: 2 },
+      }),
+    });
+    assert.equal(secondDispatch.status, 202);
+    const secondDispatchJson = await asJson<{ data: { status: string; lastError: string | null } }>(secondDispatch);
+    assert.equal(secondDispatchJson.data.status, "failed");
+    assert.equal(secondDispatchJson.data.lastError, "provider_unavailable:circuit_open");
+    assert.equal(outboundFetchCalls, 1);
+  } finally {
+    globalThis.fetch = previousFetch;
+    process.env.INTEROP_OUTBOUND_DELIVERY_MODE = originalMode;
+    process.env.INTEROP_OUTBOUND_CIRCUIT_FAILURE_THRESHOLD = originalThreshold;
+    process.env.INTEROP_OUTBOUND_CIRCUIT_OPEN_MS = originalOpenMs;
+  }
+});
+
+test("api-gateway-manager policy, subscription, and route-test flows work for admin", async () => {
+  const adminToken = await loginDirect("admin@test.local", "test-pass-123");
+  const suffix = `${Date.now()}`;
+
+  const createProvider = await fetch(`${baseUrl}/plugin/api-gateway-manager/providers`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${adminToken}`,
+    },
+    body: JSON.stringify({
+      name: `APIGW-${suffix}`,
+      provider: "azure-apim",
+      baseUrl: "https://gateway.example.test",
+      authType: "bearer",
+      secret: `token-${suffix}`,
+    }),
+  });
+  assert.equal(createProvider.status, 201);
+  const providerJson = await asJson<{ data: { id: string } }>(createProvider);
+
+  const providerSecretRow = withSqlite((db) =>
+    db
+      .prepare(
+        `
+          SELECT encrypted_secret AS encryptedSecret
+          FROM apigw_provider_profiles
+          WHERE id = ?
+        `,
+      )
+      .get(providerJson.data.id) as { encryptedSecret: string | null } | undefined,
+  );
+  assert.ok(providerSecretRow?.encryptedSecret);
+  assert.notEqual(providerSecretRow?.encryptedSecret, `token-${suffix}`);
+  assert.ok((providerSecretRow?.encryptedSecret ?? "").includes(":"));
+
+  const providerTest = await fetch(
+    `${baseUrl}/plugin/api-gateway-manager/providers/${encodeURIComponent(providerJson.data.id)}/test`,
+    {
+      method: "POST",
+      headers: { Authorization: `Bearer ${adminToken}` },
+    },
+  );
+  assert.equal(providerTest.status, 200);
+  const providerTestJson = await asJson<{
+    ok: boolean;
+    data: { adapter: string; capabilities: { provider: string; supports: { publish: boolean } } };
+  }>(providerTest);
+  assert.equal(providerTestJson.ok, true);
+  assert.equal(providerTestJson.data.adapter, "azure-apim");
+  assert.equal(providerTestJson.data.capabilities.provider, "azure-apim");
+  assert.equal(providerTestJson.data.capabilities.supports.publish, true);
+
+  const capabilityMatrix = await fetch(`${baseUrl}/plugin/api-gateway-manager/providers/capabilities`, {
+    headers: { Authorization: `Bearer ${adminToken}` },
+  });
+  assert.equal(capabilityMatrix.status, 200);
+  const capabilityMatrixJson = await asJson<{
+    data: Array<{ provider: string; supports: { routeTest: boolean; deployments: boolean } }>;
+  }>(capabilityMatrix);
+  assert.ok(
+    capabilityMatrixJson.data.some(
+      (item) => item.provider === "azure-apim" && item.supports.routeTest === true && item.supports.deployments === true,
+    ),
+  );
+
+  const providersList = await fetch(`${baseUrl}/plugin/api-gateway-manager/providers`, {
+    headers: { Authorization: `Bearer ${adminToken}` },
+  });
+  assert.equal(providersList.status, 200);
+  const providersListJson = await asJson<{
+    data: Array<{ id: string; capabilities?: { provider: string; supports: { operations: boolean } } }>;
+  }>(providersList);
+  assert.ok(
+    providersListJson.data.some(
+      (item) =>
+        item.id === providerJson.data.id &&
+        item.capabilities?.provider === "azure-apim" &&
+        item.capabilities.supports.operations === true,
+    ),
+  );
+
+  const createApi = await fetch(`${baseUrl}/plugin/api-gateway-manager/apis`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${adminToken}`,
+    },
+    body: JSON.stringify({
+      providerProfileId: providerJson.data.id,
+      name: `orders-${suffix}`,
+      path: "/orders",
+      version: "v1",
+    }),
+  });
+  assert.equal(createApi.status, 201);
+  const apiJson = await asJson<{ data: { id: string } }>(createApi);
+  const apiId = apiJson.data.id;
+
+  const createApiSecond = await fetch(`${baseUrl}/plugin/api-gateway-manager/apis`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${adminToken}`,
+    },
+    body: JSON.stringify({
+      providerProfileId: providerJson.data.id,
+      name: `billing-${suffix}`,
+      path: "/billing",
+      version: "v2",
+      lifecycle: "retired",
+    }),
+  });
+  assert.equal(createApiSecond.status, 201);
+
+  const filteredApis = await fetch(
+    `${baseUrl}/plugin/api-gateway-manager/apis?providerProfileId=${encodeURIComponent(providerJson.data.id)}&q=${encodeURIComponent(`orders-${suffix}`)}&lifecycle=draft&sortBy=name&sortDir=asc&limit=1&offset=0`,
+    {
+      headers: { Authorization: `Bearer ${adminToken}` },
+    },
+  );
+  assert.equal(filteredApis.status, 200);
+  const filteredApisJson = await asJson<{
+    data: Array<{ id: string; name: string; lifecycle: string }>;
+    meta: { total: number; limit: number; offset: number; sortBy: string; sortDir: string };
+  }>(filteredApis);
+  assert.equal(filteredApisJson.meta.limit, 1);
+  assert.equal(filteredApisJson.meta.offset, 0);
+  assert.equal(filteredApisJson.meta.sortBy, "name");
+  assert.equal(filteredApisJson.meta.sortDir, "asc");
+  assert.equal(filteredApisJson.meta.total >= 1, true);
+  assert.equal(filteredApisJson.data.length, 1);
+  assert.equal(filteredApisJson.data[0]?.id, apiId);
+  assert.equal(filteredApisJson.data[0]?.lifecycle, "draft");
+
+  const updateApi = await fetch(`${baseUrl}/plugin/api-gateway-manager/apis/${encodeURIComponent(apiId)}`, {
+    method: "PUT",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${adminToken}`,
+    },
+    body: JSON.stringify({
+      name: `orders-${suffix}-updated`,
+      lifecycle: "retired",
+    }),
+  });
+  assert.equal(updateApi.status, 200);
+
+  const upsertPolicy = await fetch(`${baseUrl}/plugin/api-gateway-manager/apis/${encodeURIComponent(apiId)}/policies`, {
+    method: "PUT",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${adminToken}`,
+    },
+    body: JSON.stringify({
+      name: "rate-limit",
+      scope: "api",
+      config: { requestsPerMinute: 120 },
+    }),
+  });
+  assert.equal(upsertPolicy.status, 200);
+
+  const listPolicies = await fetch(`${baseUrl}/plugin/api-gateway-manager/apis/${encodeURIComponent(apiId)}/policies`, {
+    headers: { Authorization: `Bearer ${adminToken}` },
+  });
+  assert.equal(listPolicies.status, 200);
+  const policiesJson = await asJson<{ data: Array<{ name: string; scope: string }> }>(listPolicies);
+  assert.ok(policiesJson.data.some((item) => item.name === "rate-limit" && item.scope === "api"));
+
+  const createSubscription = await fetch(`${baseUrl}/plugin/api-gateway-manager/subscriptions`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${adminToken}`,
+    },
+    body: JSON.stringify({
+      providerProfileId: providerJson.data.id,
+      apiId,
+      name: `sub-${suffix}`,
+    }),
+  });
+  assert.equal(createSubscription.status, 201);
+
+  const listSubscriptions = await fetch(`${baseUrl}/plugin/api-gateway-manager/subscriptions`, {
+    headers: { Authorization: `Bearer ${adminToken}` },
+  });
+  assert.equal(listSubscriptions.status, 200);
+  const subscriptionsJson = await asJson<{ data: Array<{ apiId: string; name: string }> }>(listSubscriptions);
+  assert.ok(subscriptionsJson.data.some((item) => item.apiId === apiId && item.name === `sub-${suffix}`));
+
+  const routeTest = await fetch(`${baseUrl}/plugin/api-gateway-manager/routes/test`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${adminToken}`,
+    },
+    body: JSON.stringify({
+      apiId,
+      method: "GET",
+      path: "/orders/123",
+    }),
+  });
+  assert.equal(routeTest.status, 200);
+  const routeJson = await asJson<{ data: { success: boolean } }>(routeTest);
+  assert.equal(routeJson.data.success, true);
+
+  const publishIdempotencyKey = `publish-${suffix}`;
+  const publish = await fetch(`${baseUrl}/plugin/api-gateway-manager/apis/${encodeURIComponent(apiId)}/publish`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${adminToken}`,
+    },
+    body: JSON.stringify({ note: "integration publish", idempotencyKey: publishIdempotencyKey }),
+  });
+  assert.equal(publish.status, 202);
+  const publishJson = await asJson<{ meta: { publishEvent: { id: string }; idempotencyKey: string } }>(publish);
+  assert.equal(publishJson.meta.idempotencyKey, publishIdempotencyKey);
+
+  const publishDuplicate = await fetch(`${baseUrl}/plugin/api-gateway-manager/apis/${encodeURIComponent(apiId)}/publish`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${adminToken}`,
+      "x-idempotency-key": publishIdempotencyKey,
+    },
+    body: JSON.stringify({ note: "integration publish duplicate" }),
+  });
+  assert.equal(publishDuplicate.status, 200);
+  const publishDuplicateJson = await asJson<{
+    meta: { deduplicated: boolean; publishEvent: { id: string }; idempotencyKey: string };
+  }>(publishDuplicate);
+  assert.equal(publishDuplicateJson.meta.deduplicated, true);
+  assert.equal(publishDuplicateJson.meta.idempotencyKey, publishIdempotencyKey);
+  assert.equal(publishDuplicateJson.meta.publishEvent.id, publishJson.meta.publishEvent.id);
+
+  const importOpenApi = await fetch(`${baseUrl}/plugin/api-gateway-manager/apis/import-openapi`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${adminToken}`,
+    },
+    body: JSON.stringify({
+      providerProfileId: providerJson.data.id,
+      name: `imported-${suffix}`,
+      path: "/imported-orders",
+      openapi: {
+        openapi: "3.0.0",
+        info: { title: "Imported Orders", version: "1.0.0" },
+        paths: {
+          "/imported-orders": {
+            get: { responses: { "200": { description: "ok" } } },
+          },
+        },
+      },
+    }),
+  });
+  assert.equal(importOpenApi.status, 201);
+
+  const updateProvider = await fetch(
+    `${baseUrl}/plugin/api-gateway-manager/providers/${encodeURIComponent(providerJson.data.id)}`,
+    {
+      method: "PUT",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${adminToken}`,
+      },
+      body: JSON.stringify({
+        name: `APIGW-${suffix}-updated`,
+        baseUrl: "https://gateway.updated.test",
+        authType: "api_key",
+        secret: `token-updated-${suffix}`,
+      }),
+    },
+  );
+  assert.equal(updateProvider.status, 200);
+
+  const deleteApi = await fetch(`${baseUrl}/plugin/api-gateway-manager/apis/${encodeURIComponent(apiId)}`, {
+    method: "DELETE",
+    headers: { Authorization: `Bearer ${adminToken}` },
+  });
+  assert.equal(deleteApi.status, 200);
+
+  const deleteProvider = await fetch(
+    `${baseUrl}/plugin/api-gateway-manager/providers/${encodeURIComponent(providerJson.data.id)}`,
+    {
+      method: "DELETE",
+      headers: { Authorization: `Bearer ${adminToken}` },
+    },
+  );
+  assert.equal(deleteProvider.status, 200);
+
+  const auditActions = withSqlite((db) =>
+    db
+      .prepare(
+        `
+          SELECT action, payload
+          FROM activity_audit_logs
+          WHERE action IN (
+            'apigw.connection.created',
+            'apigw.connection.tested',
+            'apigw.policy.updated',
+            'apigw.api.published',
+            'apigw.route.tested',
+            'apigw.api.imported'
+          )
+          ORDER BY timestamp DESC
+          LIMIT 200
+        `,
+      )
+      .all() as Array<{ action: string; payload: string }>,
+  );
+  const matchedActions = auditActions
+    .map((row) => {
+      try {
+        return {
+          action: row.action,
+          payload: JSON.parse(row.payload) as Record<string, unknown>,
+        };
+      } catch {
+        return null;
+      }
+    })
+    .filter((row): row is { action: string; payload: Record<string, unknown> } => row !== null)
+    .filter((row) => String(row.payload.providerProfileId ?? "") === providerJson.data.id)
+    .map((row) => row.action);
+
+  assert.ok(matchedActions.includes("apigw.connection.created"));
+  assert.ok(matchedActions.includes("apigw.connection.tested"));
+  assert.ok(matchedActions.includes("apigw.policy.updated"));
+  assert.ok(matchedActions.includes("apigw.api.published"));
+  assert.ok(matchedActions.includes("apigw.route.tested"));
+  assert.ok(matchedActions.includes("apigw.api.imported"));
+});
+
+test("api-gateway-manager endpoints enforce apigw permission gates for non-admin operator", async () => {
+  const adminToken = await loginDirect("admin@test.local", "test-pass-123");
+  const operatorToken = await loginDirect("operator@test.local", "operator-pass-123");
+  const suffix = `${Date.now()}`;
+
+  const createProvider = await fetch(`${baseUrl}/plugin/api-gateway-manager/providers`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${adminToken}`,
+    },
+    body: JSON.stringify({
+      name: `apigw-authz-${suffix}`,
+      provider: "azure-apim",
+      baseUrl: "https://authz.gateway.example.test",
+      authType: "none",
+    }),
+  });
+  assert.equal(createProvider.status, 201);
+  const providerJson = await asJson<{ data: { id: string } }>(createProvider);
+
+  const createApi = await fetch(`${baseUrl}/plugin/api-gateway-manager/apis`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${adminToken}`,
+    },
+    body: JSON.stringify({
+      providerProfileId: providerJson.data.id,
+      name: `apigw-authz-api-${suffix}`,
+      path: "/authz",
+      version: "v1",
+    }),
+  });
+  assert.equal(createApi.status, 201);
+  const apiJson = await asJson<{ data: { id: string } }>(createApi);
+
+  const listDenied = await fetch(`${baseUrl}/plugin/api-gateway-manager/providers`, {
+    headers: { Authorization: `Bearer ${operatorToken}` },
+  });
+  assert.equal(listDenied.status, 403);
+
+  const readDenied = await fetch(
+    `${baseUrl}/plugin/api-gateway-manager/apis/${encodeURIComponent(apiJson.data.id)}/policies`,
+    { headers: { Authorization: `Bearer ${operatorToken}` } },
+  );
+  assert.equal(readDenied.status, 403);
+
+  const createDenied = await fetch(`${baseUrl}/plugin/api-gateway-manager/providers`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${operatorToken}`,
+    },
+    body: JSON.stringify({
+      name: "denied-provider",
+      provider: "azure-apim",
+      baseUrl: "https://denied.example.test",
+      authType: "none",
+    }),
+  });
+  assert.equal(createDenied.status, 403);
+
+  const updateDenied = await fetch(
+    `${baseUrl}/plugin/api-gateway-manager/providers/${encodeURIComponent(providerJson.data.id)}`,
+    {
+      method: "PUT",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${operatorToken}`,
+      },
+      body: JSON.stringify({ name: "denied-update" }),
+    },
+  );
+  assert.equal(updateDenied.status, 403);
+
+  const deleteDenied = await fetch(
+    `${baseUrl}/plugin/api-gateway-manager/providers/${encodeURIComponent(providerJson.data.id)}`,
+    {
+      method: "DELETE",
+      headers: { Authorization: `Bearer ${operatorToken}` },
+    },
+  );
+  assert.equal(deleteDenied.status, 403);
+
+  const publishDenied = await fetch(
+    `${baseUrl}/plugin/api-gateway-manager/apis/${encodeURIComponent(apiJson.data.id)}/publish`,
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${operatorToken}`,
+      },
+      body: JSON.stringify({ note: "denied publish" }),
+    },
+  );
+  assert.equal(publishDenied.status, 403);
+
+  const testDenied = await fetch(
+    `${baseUrl}/plugin/api-gateway-manager/providers/${encodeURIComponent(providerJson.data.id)}/test`,
+    {
+      method: "POST",
+      headers: { Authorization: `Bearer ${operatorToken}` },
+    },
+  );
+  assert.equal(testDenied.status, 403);
+});
+
+test("api-gateway-manager list responses keep stable contract shape", async () => {
+  const adminToken = await loginDirect("admin@test.local", "test-pass-123");
+
+  const providers = await fetch(`${baseUrl}/plugin/api-gateway-manager/providers`, {
+    headers: { Authorization: `Bearer ${adminToken}` },
+  });
+  assert.equal(providers.status, 200);
+  const providersJson = await asJson<{
+    data: Array<{
+      id: string;
+      provider: string;
+      capabilities?: { provider: string; maturity: string; supports: Record<string, boolean> };
+    }>;
+    meta?: { capabilityMatrix?: Array<{ provider: string; supports: Record<string, boolean> }> };
+  }>(providers);
+  assert.equal(Array.isArray(providersJson.data), true);
+  if (providersJson.data.length > 0) {
+    assert.equal(typeof providersJson.data[0]?.id, "string");
+    assert.equal(typeof providersJson.data[0]?.provider, "string");
+  }
+  assert.equal(Array.isArray(providersJson.meta?.capabilityMatrix ?? []), true);
+
+  const apis = await fetch(`${baseUrl}/plugin/api-gateway-manager/apis?limit=10&offset=0`, {
+    headers: { Authorization: `Bearer ${adminToken}` },
+  });
+  assert.equal(apis.status, 200);
+  const apisJson = await asJson<{
+    data: Array<{ id: string; providerProfileId: string; name: string; lifecycle: string }>;
+    meta: { total: number; limit: number; offset: number; sortBy: string; sortDir: string };
+  }>(apis);
+  assert.equal(Array.isArray(apisJson.data), true);
+  assert.equal(typeof apisJson.meta.total, "number");
+  assert.equal(typeof apisJson.meta.limit, "number");
+  assert.equal(typeof apisJson.meta.offset, "number");
+  assert.equal(typeof apisJson.meta.sortBy, "string");
+  assert.equal(typeof apisJson.meta.sortDir, "string");
 });
 
 test("rag plugin initializes baseline schema tables", async () => {
@@ -4021,16 +5168,50 @@ test("campaign workflow execution uses integration bindings and returns determin
   assert.equal(historyJson.ok, true);
   assert.equal(historyJson.data.length >= 2, true);
 
-  const events = await fetch(`${baseUrl}/plugin/campaign-pipelines/workflows/arc_campaign_stage_a_f/events?limit=20`, {
+  const events = await fetch(`${baseUrl}/plugin/campaign-pipelines/workflows/arc_campaign_stage_a_f/events?limit=100`, {
     headers: { Authorization: `Bearer ${adminToken}` },
   });
   assert.equal(events.status, 200);
-  const eventsJson = await asJson<{ ok: boolean; data: Array<{ eventType: string }> }>(events);
+  const eventsJson = await asJson<{ ok: boolean; data: Array<{ eventType: string; payload: Record<string, unknown> }> }>(events);
   assert.equal(eventsJson.ok, true);
   assert.equal(eventsJson.data.length > 0, true);
   assert.equal(eventsJson.data.some((item) => item.eventType === "workflow.execution.created"), true);
   assert.equal(eventsJson.data.some((item) => item.eventType === "workflow.execution.step"), true);
   assert.equal(eventsJson.data.some((item) => item.eventType === "workflow.execution.action"), true);
+  assert.equal(eventsJson.data.some((item) => item.eventType === "trigger.received"), true);
+  assert.equal(eventsJson.data.some((item) => item.eventType === "workflow.run.paused"), true);
+
+  const pausedExecutionEvents = [...eventsJson.data]
+    .reverse()
+    .filter((event) => String(event.payload.executionId ?? "") === pausedJson.data.id);
+  assert.equal(
+    pausedExecutionEvents.every((event) => typeof event.payload.correlationId === "string" && String(event.payload.correlationId).length > 0),
+    true,
+  );
+  const pausedTimelineIndexes = pausedExecutionEvents.map((event) => Number(event.payload.timelineIndex ?? 0));
+  assert.equal(pausedTimelineIndexes.every((value) => Number.isInteger(value) && value > 0), true);
+  for (let index = 1; index < pausedTimelineIndexes.length; index += 1) {
+    assert.equal(pausedTimelineIndexes[index]! > pausedTimelineIndexes[index - 1]!, true);
+  }
+  const pausedIndexBy = (eventType: string): number =>
+    pausedExecutionEvents.findIndex((event) => event.eventType === eventType);
+  const pausedTriggerReceivedIndex = pausedIndexBy("trigger.received");
+  const pausedTriggerNormalizedIndex = pausedIndexBy("trigger.normalized");
+  const pausedProfileResolvedIndex = pausedIndexBy("profile.resolved");
+  const pausedStepStartedIndex = pausedIndexBy("workflow.step.started");
+  const pausedStepPausedIndex = pausedIndexBy("workflow.step.paused");
+  const pausedRunPausedIndex = pausedIndexBy("workflow.run.paused");
+
+  assert.ok(pausedTriggerReceivedIndex >= 0);
+  assert.ok(pausedTriggerNormalizedIndex > pausedTriggerReceivedIndex);
+  assert.ok(pausedProfileResolvedIndex > pausedTriggerNormalizedIndex);
+  assert.ok(pausedStepStartedIndex > pausedProfileResolvedIndex);
+  assert.ok(pausedStepPausedIndex > pausedStepStartedIndex);
+  assert.ok(pausedRunPausedIndex > pausedStepPausedIndex);
+  const pausedPolicyEvaluatedIndex = pausedIndexBy("policy.evaluated");
+  const pausedApprovalRequiredIndex = pausedIndexBy("approval.required");
+  assert.ok(pausedPolicyEvaluatedIndex < 0 || pausedPolicyEvaluatedIndex > pausedStepStartedIndex);
+  assert.ok(pausedApprovalRequiredIndex < 0 || pausedApprovalRequiredIndex > pausedStepStartedIndex);
 
   const pausedExecutionId = pausedJson.data.id;
   assert.equal(typeof pausedExecutionId, "string");
@@ -4053,6 +5234,106 @@ test("campaign workflow execution uses integration bindings and returns determin
   assert.notEqual(resumeJson.data.id, pausedExecutionId);
   assert.equal(resumeJson.data.payload.retryOfExecutionId, pausedExecutionId);
   assert.equal(resumeJson.data.payload.retryMode, "resume");
+});
+
+test("campaign interop dispatch/callback contract enforces correlation and reconciles callback timeline", async () => {
+  const adminToken = await loginDirect("admin@test.local", "test-pass-123");
+  const missingCorrelation = await fetch(`${baseUrl}/plugin/campaign-pipelines/interop/executors/n8n/dispatch`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${adminToken}`,
+    },
+    body: JSON.stringify({
+      workflowId: "arc_campaign_stage_a_f",
+      triggerType: "manual",
+      payload: {},
+      dispatchPayload: { workflow: "n8n-workflow-1" },
+    }),
+  });
+  assert.equal(missingCorrelation.status, 400);
+
+  const correlationId = `corr-interop-${Date.now()}`;
+  const dispatch = await fetch(`${baseUrl}/plugin/campaign-pipelines/interop/executors/n8n/dispatch`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${adminToken}`,
+    },
+    body: JSON.stringify({
+      workflowId: "arc_campaign_stage_a_f",
+      triggerType: "manual",
+      correlationId,
+      payload: { approvalDecision: "approve" },
+      dispatchPayload: { workflow: "n8n-workflow-1", runMode: "prod" },
+    }),
+  });
+  assert.equal(dispatch.status, 202);
+  const dispatchJson = await asJson<{
+    ok: boolean;
+    data: {
+      execution: { id: string; workflowId: string; payload: { correlationId: string } };
+      interopDispatch: { dispatchId: string; callback: { endpoint: string } };
+    };
+  }>(dispatch);
+  assert.equal(dispatchJson.ok, true);
+  assert.equal(dispatchJson.data.execution.payload.correlationId, correlationId);
+  assert.equal(typeof dispatchJson.data.interopDispatch.dispatchId, "string");
+  assert.equal(String(dispatchJson.data.interopDispatch.callback.endpoint).includes("/interop/executors/n8n/callback"), true);
+
+  const callbackMismatch = await fetch(`${baseUrl}/plugin/campaign-pipelines/interop/executors/n8n/callback`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${adminToken}`,
+    },
+    body: JSON.stringify({
+      executionId: dispatchJson.data.execution.id,
+      correlationId: `${correlationId}-mismatch`,
+      callbackStatus: "succeeded",
+      callbackEventType: "n8n.run.completed",
+      callbackPayload: { status: "ok" },
+    }),
+  });
+  assert.equal(callbackMismatch.status, 409);
+
+  const callback = await fetch(`${baseUrl}/plugin/campaign-pipelines/interop/executors/n8n/callback`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${adminToken}`,
+    },
+    body: JSON.stringify({
+      executionId: dispatchJson.data.execution.id,
+      correlationId,
+      callbackStatus: "succeeded",
+      callbackEventType: "n8n.run.completed",
+      callbackPayload: { status: "ok", artifactUrl: "https://n8n.example/runs/1" },
+    }),
+  });
+  assert.equal(callback.status, 200);
+  const callbackJson = await asJson<{ ok: boolean; data: { executionId: string; correlationId: string } }>(callback);
+  assert.equal(callbackJson.ok, true);
+  assert.equal(callbackJson.data.executionId, dispatchJson.data.execution.id);
+  assert.equal(callbackJson.data.correlationId, correlationId);
+
+  const events = await fetch(`${baseUrl}/plugin/campaign-pipelines/workflows/arc_campaign_stage_a_f/events?limit=200`, {
+    headers: { Authorization: `Bearer ${adminToken}` },
+  });
+  assert.equal(events.status, 200);
+  const eventsJson = await asJson<{ ok: boolean; data: Array<{ eventType: string; payload: Record<string, unknown> }> }>(events);
+  assert.equal(eventsJson.ok, true);
+  const executionEvents = [...eventsJson.data]
+    .reverse()
+    .filter((event) => String(event.payload.executionId ?? "") === dispatchJson.data.execution.id);
+  assert.equal(executionEvents.some((event) => event.eventType === "workflow.interop.dispatch.requested"), true);
+  assert.equal(executionEvents.some((event) => event.eventType === "workflow.interop.callback.reconciled"), true);
+  assert.equal(
+    executionEvents.some(
+      (event) => event.eventType === "workflow.run.completed" && String(event.payload.source ?? "") === "external-orchestrator-callback",
+    ),
+    true,
+  );
 });
 
 test("campaign connector test bench endpoints validate connectivity and trello preview payload", async () => {
@@ -6011,6 +7292,93 @@ test("ai brief analysis validates missing fields and trello trigger stores analy
   assert.equal(input.briefAnalysis?.nextStage, "stage_b_ready");
 });
 
+test("ai workflows dispatch emits standardized guardrail and dispatch step sequence", async () => {
+  const adminToken = await loginDirect("admin@test.local", "test-pass-123");
+
+  const trigger = await fetch(`${baseUrl}/plugin/ai-workflows/triggers/trello`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${adminToken}` },
+    body: JSON.stringify({
+      boardId: "arc-board",
+      cardId: `card-sequence-${Date.now()}`,
+      instruction: "dispatch-ready workflow",
+      analyzeBrief: false,
+      brief: {
+        campaignName: "ARC Dispatch Sequence",
+        campaignObjective: "Validate event ordering",
+        dates: "2026-05-10",
+        targetAudience: "Operators",
+        locations: ["Leeds"],
+        keyMessaging: "Sequence test",
+        ctas: ["Run"],
+        assetTier: "silver",
+        requiredFormats: ["a4_poster"],
+        deadlines: "2026-05-01",
+      },
+    }),
+  });
+  assert.equal(trigger.status, 201);
+  const triggerJson = await asJson<{ ok: boolean; data: { id: string } }>(trigger);
+  assert.equal(triggerJson.ok, true);
+
+  const runId = triggerJson.data.id;
+  const dispatch = await fetch(`${baseUrl}/plugin/ai-workflows/runs/${encodeURIComponent(runId)}/dispatch`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${adminToken}` },
+    body: JSON.stringify({
+      targetSystem: "canto",
+      endpoint: "/assets",
+      maxAttempts: 1,
+      decision: {
+        action: "sync_asset",
+        destination: "canto",
+        confidence: 0.92,
+        rationale: "deterministic safe dispatch",
+        requiresHumanApproval: false,
+      },
+      payload: {
+        production: false,
+        destructive: false,
+      },
+    }),
+  });
+  assert.equal(dispatch.status, 201);
+
+  const eventsResponse = await fetch(`${baseUrl}/plugin/ai-workflows/runs/${encodeURIComponent(runId)}/events?limit=100`, {
+    headers: { Authorization: `Bearer ${adminToken}` },
+  });
+  assert.equal(eventsResponse.status, 200);
+  const eventsJson = await asJson<{
+    ok: boolean;
+    data: Array<{ eventType: string; stepId: string | null; createdAt: string }>;
+  }>(eventsResponse);
+  assert.equal(eventsJson.ok, true);
+
+  const chronological = [...eventsJson.data].reverse();
+  const indexBy = (eventType: string, stepId?: string): number =>
+    chronological.findIndex((event) => event.eventType === eventType && (stepId ? event.stepId === stepId : true));
+
+  const triggerReceivedIndex = indexBy("trigger.received");
+  const triggerNormalizedIndex = indexBy("trigger.normalized");
+  const profileResolvedIndex = indexBy("profile.resolved");
+  const guardrailsStartedIndex = indexBy("workflow.step.started", "dispatch_guardrails");
+  const policyEvaluatedIndex = indexBy("policy.evaluated", "dispatch_guardrails");
+  const guardrailsCompletedIndex = indexBy("workflow.step.completed", "dispatch_guardrails");
+  const dispatchStartedIndex = indexBy("workflow.step.started", "dispatch");
+  const actionDispatchedIndex = indexBy("workflow.action.dispatched", "dispatch");
+  const dispatchCompletedIndex = indexBy("workflow.step.completed", "dispatch");
+
+  assert.ok(triggerReceivedIndex >= 0);
+  assert.ok(triggerNormalizedIndex > triggerReceivedIndex);
+  assert.ok(profileResolvedIndex > triggerNormalizedIndex);
+  assert.ok(guardrailsStartedIndex > profileResolvedIndex);
+  assert.ok(policyEvaluatedIndex > guardrailsStartedIndex);
+  assert.ok(guardrailsCompletedIndex > policyEvaluatedIndex);
+  assert.ok(dispatchStartedIndex > guardrailsCompletedIndex);
+  assert.ok(actionDispatchedIndex > dispatchStartedIndex);
+  assert.ok(dispatchCompletedIndex > actionDispatchedIndex);
+});
+
 test("capabilities registry denies unauthenticated request", async () => {
   const response = await fetch(`${baseUrl}/plugin/capabilities`);
   assert.equal(response.status, 401);
@@ -6058,4 +7426,878 @@ test("capabilities registry lists workflow-capable plugin descriptors for operat
     headers: { Authorization: `Bearer ${operatorToken}` },
   });
   assert.equal(missing.status, 404);
+});
+
+test("database explorer rows endpoint supports server-side filter and emits connector lifecycle audits", async () => {
+  const adminToken = await loginDirect("admin@test.local", "test-pass-123");
+  const dbFilePath = path.join(tempDir, `database-explorer-${Date.now()}.sqlite`);
+  const sourceDb = new DatabaseSync(dbFilePath);
+  sourceDb.exec(`
+    CREATE TABLE contacts (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      name TEXT NOT NULL,
+      email TEXT NOT NULL
+    );
+  `);
+  sourceDb.close();
+
+  const createConnector = await fetch(`${baseUrl}/plugin/database-explorer/connectors`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${adminToken}` },
+    body: JSON.stringify({
+      name: "SQLite Contacts",
+      engine: "sqlite",
+      path: dbFilePath,
+    }),
+  });
+  assert.equal(createConnector.status, 201);
+  const createJson = await asJson<{ ok: boolean; data: { id: string } }>(createConnector);
+  assert.equal(createJson.ok, true);
+  const connectorId = createJson.data.id;
+
+  const connectorTest = await fetch(
+    `${baseUrl}/plugin/database-explorer/connectors/${encodeURIComponent(connectorId)}/test`,
+    {
+      method: "POST",
+      headers: { Authorization: `Bearer ${adminToken}` },
+    },
+  );
+  assert.equal(connectorTest.status, 200);
+
+  const updateConnector = await fetch(
+    `${baseUrl}/plugin/database-explorer/connectors/${encodeURIComponent(connectorId)}`,
+    {
+      method: "PUT",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({ name: "SQLite Contacts Updated" }),
+    },
+  );
+  assert.equal(updateConnector.status, 200);
+
+  for (const row of [
+    { name: "Alice", email: "alice@company.local" },
+    { name: "Bob", email: "bob@company.local" },
+    { name: "Charlie", email: "charlie@company.local" },
+  ]) {
+    const createRow = await fetch(
+      `${baseUrl}/plugin/database-explorer/connectors/${encodeURIComponent(connectorId)}/tables/contacts/rows?schema=main`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${adminToken}` },
+        body: JSON.stringify({ values: row }),
+      },
+    );
+    assert.equal(createRow.status, 201);
+  }
+
+  const filteredRows = await fetch(
+    `${baseUrl}/plugin/database-explorer/connectors/${encodeURIComponent(connectorId)}/tables/contacts/rows?schema=main&limit=20&offset=0&sortBy=id&sortDir=asc&filter=alice`,
+    {
+      headers: { Authorization: `Bearer ${adminToken}` },
+    },
+  );
+  assert.equal(filteredRows.status, 200);
+  const filteredJson = await asJson<{
+    data: { rows: Array<{ name: string; email: string }>; total: number };
+  }>(filteredRows);
+  assert.equal(filteredJson.data.total, 1);
+  assert.equal(filteredJson.data.rows.length, 1);
+  assert.equal(filteredJson.data.rows[0]?.name, "Alice");
+
+  const deleteConnector = await fetch(
+    `${baseUrl}/plugin/database-explorer/connectors/${encodeURIComponent(connectorId)}`,
+    {
+      method: "DELETE",
+      headers: { Authorization: `Bearer ${adminToken}` },
+    },
+  );
+  assert.equal(deleteConnector.status, 200);
+
+  const auditRows = withSqlite((db) =>
+    db
+      .prepare(
+        `
+          SELECT action, payload
+          FROM activity_audit_logs
+          WHERE action IN (
+            'db.connector.created',
+            'db.connector.updated',
+            'db.connector.tested',
+            'db.connector.deleted'
+          )
+          ORDER BY timestamp DESC
+        `,
+      )
+      .all() as Array<{ action: string; payload: string }>,
+  );
+
+  const connectorActions = auditRows
+    .map((row) => {
+      try {
+        return {
+          action: row.action,
+          payload: JSON.parse(row.payload) as Record<string, unknown>,
+        };
+      } catch {
+        return null;
+      }
+    })
+    .filter((row): row is { action: string; payload: Record<string, unknown> } => row !== null)
+    .filter((row) => String(row.payload.connectorId ?? "") === connectorId)
+    .map((row) => row.action);
+
+  assert.ok(connectorActions.includes("db.connector.created"));
+  assert.ok(connectorActions.includes("db.connector.updated"));
+  assert.ok(connectorActions.includes("db.connector.tested"));
+  assert.ok(connectorActions.includes("db.connector.deleted"));
+});
+
+test("database explorer row mutations are rate limited per actor+connector", async () => {
+  const adminToken = await loginDirect("admin@test.local", "test-pass-123");
+  const dbFilePath = path.join(tempDir, `database-explorer-rate-limit-${Date.now()}.sqlite`);
+  const sourceDb = new DatabaseSync(dbFilePath);
+  sourceDb.exec(`
+    CREATE TABLE events (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      value TEXT NOT NULL
+    );
+  `);
+  sourceDb.close();
+
+  const createConnector = await fetch(`${baseUrl}/plugin/database-explorer/connectors`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${adminToken}` },
+    body: JSON.stringify({
+      name: "SQLite Rate Limit",
+      engine: "sqlite",
+      path: dbFilePath,
+    }),
+  });
+  assert.equal(createConnector.status, 201);
+  const createJson = await asJson<{ data: { id: string } }>(createConnector);
+  const connectorId = createJson.data.id;
+
+  let rateLimited = false;
+  for (let index = 0; index < 50; index += 1) {
+    const createRow = await fetch(
+      `${baseUrl}/plugin/database-explorer/connectors/${encodeURIComponent(connectorId)}/tables/events/rows?schema=main`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${adminToken}` },
+        body: JSON.stringify({ values: { value: `event-${index}` } }),
+      },
+    );
+    if (createRow.status === 429) {
+      rateLimited = true;
+      break;
+    }
+    assert.equal(createRow.status, 201);
+  }
+  assert.equal(rateLimited, true);
+});
+
+test("database explorer sqlite connector supports CRUD lifecycle", async () => {
+  const adminToken = await loginDirect("admin@test.local", "test-pass-123");
+  const dbFilePath = path.join(tempDir, `database-explorer-sqlite-crud-${Date.now()}.sqlite`);
+  const sourceDb = new DatabaseSync(dbFilePath);
+  sourceDb.exec(`
+    CREATE TABLE contacts (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      name TEXT NOT NULL,
+      email TEXT NOT NULL
+    );
+  `);
+  sourceDb.close();
+
+  const createConnector = await fetch(`${baseUrl}/plugin/database-explorer/connectors`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${adminToken}` },
+    body: JSON.stringify({
+      name: "SQLite CRUD",
+      engine: "sqlite",
+      path: dbFilePath,
+    }),
+  });
+  assert.equal(createConnector.status, 201);
+  const connectorJson = await asJson<{ data: { id: string } }>(createConnector);
+  const connectorId = connectorJson.data.id;
+
+  const testConnector = await fetch(
+    `${baseUrl}/plugin/database-explorer/connectors/${encodeURIComponent(connectorId)}/test`,
+    {
+      method: "POST",
+      headers: { Authorization: `Bearer ${adminToken}` },
+    },
+  );
+  assert.equal(testConnector.status, 200);
+
+  const createRow = await fetch(
+    `${baseUrl}/plugin/database-explorer/connectors/${encodeURIComponent(connectorId)}/tables/contacts/rows?schema=main`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({ values: { name: "Alice", email: "alice@local" } }),
+    },
+  );
+  assert.equal(createRow.status, 201);
+
+  const listRows = await fetch(
+    `${baseUrl}/plugin/database-explorer/connectors/${encodeURIComponent(connectorId)}/tables/contacts/rows?schema=main&limit=10&offset=0`,
+    {
+      headers: { Authorization: `Bearer ${adminToken}` },
+    },
+  );
+  assert.equal(listRows.status, 200);
+  const listJson = await asJson<{ data: { rows: Array<{ id: number; name: string }> } }>(listRows);
+  const rowId = listJson.data.rows[0]?.id ?? 0;
+  assert.equal(listJson.data.rows[0]?.name, "Alice");
+
+  const updateRow = await fetch(
+    `${baseUrl}/plugin/database-explorer/connectors/${encodeURIComponent(connectorId)}/tables/contacts/rows/${encodeURIComponent(String(rowId))}?schema=main`,
+    {
+      method: "PUT",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({ values: { name: "Alice Updated" } }),
+    },
+  );
+  assert.equal(updateRow.status, 200);
+
+  const deleteRow = await fetch(
+    `${baseUrl}/plugin/database-explorer/connectors/${encodeURIComponent(connectorId)}/tables/contacts/rows/${encodeURIComponent(String(rowId))}?schema=main`,
+    {
+      method: "DELETE",
+      headers: { Authorization: `Bearer ${adminToken}` },
+    },
+  );
+  assert.equal(deleteRow.status, 200);
+
+  const deleteConnector = await fetch(
+    `${baseUrl}/plugin/database-explorer/connectors/${encodeURIComponent(connectorId)}`,
+    {
+      method: "DELETE",
+      headers: { Authorization: `Bearer ${adminToken}` },
+    },
+  );
+  assert.equal(deleteConnector.status, 200);
+});
+
+test("database explorer responses keep stable contract shape", async () => {
+  const adminToken = await loginDirect("admin@test.local", "test-pass-123");
+  const dbFilePath = path.join(tempDir, `database-explorer-contract-${Date.now()}.sqlite`);
+  const sourceDb = new DatabaseSync(dbFilePath);
+  sourceDb.exec(`
+    CREATE TABLE contacts (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      name TEXT NOT NULL,
+      email TEXT NOT NULL
+    );
+  `);
+  sourceDb.close();
+
+  const createConnector = await fetch(`${baseUrl}/plugin/database-explorer/connectors`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${adminToken}` },
+    body: JSON.stringify({
+      name: "SQLite Contract",
+      engine: "sqlite",
+      path: dbFilePath,
+    }),
+  });
+  assert.equal(createConnector.status, 201);
+  const connectorJson = await asJson<{ data: { id: string } }>(createConnector);
+  const connectorId = connectorJson.data.id;
+
+  const schemas = await fetch(
+    `${baseUrl}/plugin/database-explorer/connectors/${encodeURIComponent(connectorId)}/schemas`,
+    { headers: { Authorization: `Bearer ${adminToken}` } },
+  );
+  assert.equal(schemas.status, 200);
+  const schemasJson = await asJson<{ data: string[] }>(schemas);
+  assert.equal(Array.isArray(schemasJson.data), true);
+
+  const tables = await fetch(
+    `${baseUrl}/plugin/database-explorer/connectors/${encodeURIComponent(connectorId)}/tables?schema=main`,
+    { headers: { Authorization: `Bearer ${adminToken}` } },
+  );
+  assert.equal(tables.status, 200);
+  const tablesJson = await asJson<{ data: { schema: string; tables: string[] } }>(tables);
+  assert.equal(typeof tablesJson.data.schema, "string");
+  assert.equal(Array.isArray(tablesJson.data.tables), true);
+
+  const columns = await fetch(
+    `${baseUrl}/plugin/database-explorer/connectors/${encodeURIComponent(connectorId)}/tables/contacts/columns?schema=main`,
+    { headers: { Authorization: `Bearer ${adminToken}` } },
+  );
+  assert.equal(columns.status, 200);
+  const columnsJson = await asJson<{ data: { schema: string; table: string; columns: Array<{ name: string; type: string }> } }>(columns);
+  assert.equal(columnsJson.data.table, "contacts");
+  assert.equal(Array.isArray(columnsJson.data.columns), true);
+  assert.equal(typeof columnsJson.data.columns[0]?.name, "string");
+  assert.equal(typeof columnsJson.data.columns[0]?.type, "string");
+
+  const rows = await fetch(
+    `${baseUrl}/plugin/database-explorer/connectors/${encodeURIComponent(connectorId)}/tables/contacts/rows?schema=main&limit=10&offset=0`,
+    { headers: { Authorization: `Bearer ${adminToken}` } },
+  );
+  assert.equal(rows.status, 200);
+  const rowsJson = await asJson<{ data: { schema: string; table: string; rows: Array<Record<string, unknown>>; total: number; limit: number; offset: number } }>(rows);
+  assert.equal(rowsJson.data.table, "contacts");
+  assert.equal(Array.isArray(rowsJson.data.rows), true);
+  assert.equal(typeof rowsJson.data.total, "number");
+  assert.equal(typeof rowsJson.data.limit, "number");
+  assert.equal(typeof rowsJson.data.offset, "number");
+
+  const invalidColumns = await fetch(
+    `${baseUrl}/plugin/database-explorer/connectors/${encodeURIComponent(connectorId)}/tables/invalid-table/columns?schema=main`,
+    { headers: { Authorization: `Bearer ${adminToken}` } },
+  );
+  assert.equal(invalidColumns.status, 400);
+  const invalidColumnsJson = await asJson<{ ok: boolean; errorInfo?: { code?: string } }>(invalidColumns);
+  assert.equal(invalidColumnsJson.ok, false);
+  assert.equal(invalidColumnsJson.errorInfo?.code, "db_columns_invalid");
+});
+
+test(
+  "database explorer mysql connector supports CRUD lifecycle",
+  {
+    skip: !process.env.E2E_MYSQL_HOST ||
+      !process.env.E2E_MYSQL_USER ||
+      !process.env.E2E_MYSQL_DB ||
+      !isSafeIdentifier(process.env.E2E_MYSQL_DB),
+  },
+  async () => {
+    const adminToken = await loginDirect("admin@test.local", "test-pass-123");
+    const tableName = `dbex_contacts_${Date.now()}`;
+    const mysqlConfig = {
+      host: process.env.E2E_MYSQL_HOST ?? "",
+      port: Number(process.env.E2E_MYSQL_PORT ?? 3306),
+      user: process.env.E2E_MYSQL_USER ?? "",
+      password: process.env.E2E_MYSQL_PASSWORD ?? "",
+      database: process.env.E2E_MYSQL_DB ?? "",
+      ssl: process.env.E2E_MYSQL_SSL === "require" ? {} : undefined,
+    };
+
+    const connection = await mysql.createConnection(mysqlConfig);
+    try {
+      await connection.query(
+        `CREATE TABLE ${tableName} (id INT AUTO_INCREMENT PRIMARY KEY, name VARCHAR(255) NOT NULL, email VARCHAR(255) NOT NULL)`,
+      );
+
+      const createConnector = await fetch(`${baseUrl}/plugin/database-explorer/connectors`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${adminToken}` },
+        body: JSON.stringify({
+          name: "MySQL CRUD",
+          engine: "mysql",
+          host: mysqlConfig.host,
+          port: mysqlConfig.port,
+          databaseName: mysqlConfig.database,
+          username: mysqlConfig.user,
+          password: mysqlConfig.password,
+          sslMode: process.env.E2E_MYSQL_SSL === "require" ? "require" : "disable",
+        }),
+      });
+      assert.equal(createConnector.status, 201);
+      const connectorJson = await asJson<{ data: { id: string } }>(createConnector);
+      const connectorId = connectorJson.data.id;
+
+      const testConnector = await fetch(
+        `${baseUrl}/plugin/database-explorer/connectors/${encodeURIComponent(connectorId)}/test`,
+        {
+          method: "POST",
+          headers: { Authorization: `Bearer ${adminToken}` },
+        },
+      );
+      assert.equal(testConnector.status, 200);
+
+      const listTables = await fetch(
+        `${baseUrl}/plugin/database-explorer/connectors/${encodeURIComponent(connectorId)}/tables?schema=${encodeURIComponent(mysqlConfig.database)}`,
+        { headers: { Authorization: `Bearer ${adminToken}` } },
+      );
+      assert.equal(listTables.status, 200);
+
+      const createRow = await fetch(
+        `${baseUrl}/plugin/database-explorer/connectors/${encodeURIComponent(connectorId)}/tables/${encodeURIComponent(tableName)}/rows?schema=${encodeURIComponent(mysqlConfig.database)}`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Authorization: `Bearer ${adminToken}` },
+          body: JSON.stringify({ values: { name: "Alice", email: "alice@local" } }),
+        },
+      );
+      assert.equal(createRow.status, 201);
+
+      const listRows = await fetch(
+        `${baseUrl}/plugin/database-explorer/connectors/${encodeURIComponent(connectorId)}/tables/${encodeURIComponent(tableName)}/rows?schema=${encodeURIComponent(mysqlConfig.database)}&limit=10&offset=0`,
+        { headers: { Authorization: `Bearer ${adminToken}` } },
+      );
+      assert.equal(listRows.status, 200);
+      const listJson = await asJson<{ data: { rows: Array<{ id: number; name: string }> } }>(listRows);
+      const rowId = listJson.data.rows[0]?.id ?? 0;
+      assert.equal(listJson.data.rows[0]?.name, "Alice");
+
+      const updateRow = await fetch(
+        `${baseUrl}/plugin/database-explorer/connectors/${encodeURIComponent(connectorId)}/tables/${encodeURIComponent(tableName)}/rows/${encodeURIComponent(String(rowId))}?schema=${encodeURIComponent(mysqlConfig.database)}`,
+        {
+          method: "PUT",
+          headers: { "Content-Type": "application/json", Authorization: `Bearer ${adminToken}` },
+          body: JSON.stringify({ values: { name: "Alice Updated" } }),
+        },
+      );
+      assert.equal(updateRow.status, 200);
+
+      const deleteRow = await fetch(
+        `${baseUrl}/plugin/database-explorer/connectors/${encodeURIComponent(connectorId)}/tables/${encodeURIComponent(tableName)}/rows/${encodeURIComponent(String(rowId))}?schema=${encodeURIComponent(mysqlConfig.database)}`,
+        {
+          method: "DELETE",
+          headers: { Authorization: `Bearer ${adminToken}` },
+        },
+      );
+      assert.equal(deleteRow.status, 200);
+
+      const deleteConnector = await fetch(
+        `${baseUrl}/plugin/database-explorer/connectors/${encodeURIComponent(connectorId)}`,
+        {
+          method: "DELETE",
+          headers: { Authorization: `Bearer ${adminToken}` },
+        },
+      );
+      assert.equal(deleteConnector.status, 200);
+    } finally {
+      try {
+        await connection.query(`DROP TABLE IF EXISTS ${tableName}`);
+      } finally {
+        await connection.end();
+      }
+    }
+  },
+);
+
+test(
+  "database explorer postgres connector supports CRUD lifecycle",
+  {
+    skip: !process.env.E2E_PG_HOST ||
+      !process.env.E2E_PG_USER ||
+      !process.env.E2E_PG_DB,
+  },
+  async () => {
+    const adminToken = await loginDirect("admin@test.local", "test-pass-123");
+    const tableName = `dbex_contacts_${Date.now()}`;
+    const pgClient = new PgClient({
+      host: process.env.E2E_PG_HOST ?? "",
+      port: Number(process.env.E2E_PG_PORT ?? 5432),
+      user: process.env.E2E_PG_USER ?? "",
+      password: process.env.E2E_PG_PASSWORD ?? "",
+      database: process.env.E2E_PG_DB ?? "",
+      ssl: process.env.E2E_PG_SSL === "require" ? { rejectUnauthorized: false } : undefined,
+    });
+
+    await pgClient.connect();
+    try {
+      await pgClient.query(
+        `CREATE TABLE ${tableName} (id SERIAL PRIMARY KEY, name TEXT NOT NULL, email TEXT NOT NULL)`,
+      );
+
+      const createConnector = await fetch(`${baseUrl}/plugin/database-explorer/connectors`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${adminToken}` },
+        body: JSON.stringify({
+          name: "Postgres CRUD",
+          engine: "postgres",
+          host: process.env.E2E_PG_HOST ?? "",
+          port: Number(process.env.E2E_PG_PORT ?? 5432),
+          databaseName: process.env.E2E_PG_DB ?? "",
+          username: process.env.E2E_PG_USER ?? "",
+          password: process.env.E2E_PG_PASSWORD ?? "",
+          sslMode: process.env.E2E_PG_SSL === "require" ? "require" : "disable",
+        }),
+      });
+      assert.equal(createConnector.status, 201);
+      const connectorJson = await asJson<{ data: { id: string } }>(createConnector);
+      const connectorId = connectorJson.data.id;
+
+      const testConnector = await fetch(
+        `${baseUrl}/plugin/database-explorer/connectors/${encodeURIComponent(connectorId)}/test`,
+        {
+          method: "POST",
+          headers: { Authorization: `Bearer ${adminToken}` },
+        },
+      );
+      assert.equal(testConnector.status, 200);
+
+      const createRow = await fetch(
+        `${baseUrl}/plugin/database-explorer/connectors/${encodeURIComponent(connectorId)}/tables/${encodeURIComponent(tableName)}/rows?schema=public`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Authorization: `Bearer ${adminToken}` },
+          body: JSON.stringify({ values: { name: "Alice", email: "alice@local" } }),
+        },
+      );
+      assert.equal(createRow.status, 201);
+
+      const listRows = await fetch(
+        `${baseUrl}/plugin/database-explorer/connectors/${encodeURIComponent(connectorId)}/tables/${encodeURIComponent(tableName)}/rows?schema=public&limit=10&offset=0`,
+        { headers: { Authorization: `Bearer ${adminToken}` } },
+      );
+      assert.equal(listRows.status, 200);
+      const listJson = await asJson<{ data: { rows: Array<{ id: number; name: string }> } }>(listRows);
+      const rowId = listJson.data.rows[0]?.id ?? 0;
+      assert.equal(listJson.data.rows[0]?.name, "Alice");
+
+      const updateRow = await fetch(
+        `${baseUrl}/plugin/database-explorer/connectors/${encodeURIComponent(connectorId)}/tables/${encodeURIComponent(tableName)}/rows/${encodeURIComponent(String(rowId))}?schema=public`,
+        {
+          method: "PUT",
+          headers: { "Content-Type": "application/json", Authorization: `Bearer ${adminToken}` },
+          body: JSON.stringify({ values: { name: "Alice Updated" } }),
+        },
+      );
+      assert.equal(updateRow.status, 200);
+
+      const deleteRow = await fetch(
+        `${baseUrl}/plugin/database-explorer/connectors/${encodeURIComponent(connectorId)}/tables/${encodeURIComponent(tableName)}/rows/${encodeURIComponent(String(rowId))}?schema=public`,
+        {
+          method: "DELETE",
+          headers: { Authorization: `Bearer ${adminToken}` },
+        },
+      );
+      assert.equal(deleteRow.status, 200);
+
+      const deleteConnector = await fetch(
+        `${baseUrl}/plugin/database-explorer/connectors/${encodeURIComponent(connectorId)}`,
+        {
+          method: "DELETE",
+          headers: { Authorization: `Bearer ${adminToken}` },
+        },
+      );
+      assert.equal(deleteConnector.status, 200);
+    } finally {
+      try {
+        await pgClient.query(`DROP TABLE IF EXISTS ${tableName}`);
+      } finally {
+        await pgClient.end();
+      }
+    }
+  },
+);
+
+test(
+  "database explorer error codes are consistent across mysql and postgres",
+  {
+    skip: !process.env.E2E_MYSQL_HOST ||
+      !process.env.E2E_MYSQL_USER ||
+      !process.env.E2E_MYSQL_DB ||
+      !isSafeIdentifier(process.env.E2E_MYSQL_DB) ||
+      !process.env.E2E_PG_HOST ||
+      !process.env.E2E_PG_USER ||
+      !process.env.E2E_PG_DB,
+  },
+  async () => {
+    const adminToken = await loginDirect("admin@test.local", "test-pass-123");
+
+    const mysqlConnector = await fetch(`${baseUrl}/plugin/database-explorer/connectors`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({
+        name: "MySQL Contract",
+        engine: "mysql",
+        host: process.env.E2E_MYSQL_HOST ?? "",
+        port: Number(process.env.E2E_MYSQL_PORT ?? 3306),
+        databaseName: process.env.E2E_MYSQL_DB ?? "",
+        username: process.env.E2E_MYSQL_USER ?? "",
+        password: process.env.E2E_MYSQL_PASSWORD ?? "",
+        sslMode: process.env.E2E_MYSQL_SSL === "require" ? "require" : "disable",
+      }),
+    });
+    assert.equal(mysqlConnector.status, 201);
+    const mysqlJson = await asJson<{ data: { id: string } }>(mysqlConnector);
+
+    const pgConnector = await fetch(`${baseUrl}/plugin/database-explorer/connectors`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({
+        name: "Postgres Contract",
+        engine: "postgres",
+        host: process.env.E2E_PG_HOST ?? "",
+        port: Number(process.env.E2E_PG_PORT ?? 5432),
+        databaseName: process.env.E2E_PG_DB ?? "",
+        username: process.env.E2E_PG_USER ?? "",
+        password: process.env.E2E_PG_PASSWORD ?? "",
+        sslMode: process.env.E2E_PG_SSL === "require" ? "require" : "disable",
+      }),
+    });
+    assert.equal(pgConnector.status, 201);
+    const pgJson = await asJson<{ data: { id: string } }>(pgConnector);
+
+    const mysqlInvalid = await fetch(
+      `${baseUrl}/plugin/database-explorer/connectors/${encodeURIComponent(mysqlJson.data.id)}/tables/invalid-table/columns?schema=${encodeURIComponent(process.env.E2E_MYSQL_DB ?? "")}`,
+      { headers: { Authorization: `Bearer ${adminToken}` } },
+    );
+    assert.equal(mysqlInvalid.status, 400);
+    const mysqlInvalidJson = await asJson<{ ok: boolean; errorInfo?: { code?: string } }>(mysqlInvalid);
+    assert.equal(mysqlInvalidJson.ok, false);
+    assert.equal(mysqlInvalidJson.errorInfo?.code, "db_columns_invalid");
+
+    const pgInvalid = await fetch(
+      `${baseUrl}/plugin/database-explorer/connectors/${encodeURIComponent(pgJson.data.id)}/tables/invalid-table/columns?schema=public`,
+      { headers: { Authorization: `Bearer ${adminToken}` } },
+    );
+    assert.equal(pgInvalid.status, 400);
+    const pgInvalidJson = await asJson<{ ok: boolean; errorInfo?: { code?: string } }>(pgInvalid);
+    assert.equal(pgInvalidJson.ok, false);
+    assert.equal(pgInvalidJson.errorInfo?.code, "db_columns_invalid");
+  },
+);
+
+test("admin user management endpoints support create, update, and delete", async () => {
+  const adminToken = await loginDirect("admin@test.local", "test-pass-123");
+  const suffix = Date.now();
+  const email = `user-${suffix}@test.local`;
+
+  const createUser = await fetch(`${baseUrl}/admin/users`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${adminToken}` },
+    body: JSON.stringify({
+      email,
+      name: "Test User",
+      role: "user",
+      password: "temp-pass-123!",
+    }),
+  });
+  assert.equal(createUser.status, 201);
+  const createJson = await asJson<{ data: { id: string; email: string } }>(createUser);
+
+  const listUsers = await fetch(
+    `${baseUrl}/admin/users?limit=10&offset=0&search=${encodeURIComponent(email)}`,
+    {
+      headers: { Authorization: `Bearer ${adminToken}` },
+    },
+  );
+  assert.equal(listUsers.status, 200);
+  const listJson = await asJson<{ data: Array<{ id: string; email: string }> }>(listUsers);
+  assert.ok(listJson.data.some((user) => user.email === email));
+
+  const updateUser = await fetch(`${baseUrl}/admin/users/${encodeURIComponent(createJson.data.id)}`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${adminToken}` },
+    body: JSON.stringify({ name: "Updated User", password: "new-pass-123!" }),
+  });
+  assert.equal(updateUser.status, 200);
+
+  const deleteUser = await fetch(`${baseUrl}/admin/users/${encodeURIComponent(createJson.data.id)}`, {
+    method: "DELETE",
+    headers: { Authorization: `Bearer ${adminToken}` },
+  });
+  assert.equal(deleteUser.status, 200);
+});
+
+test("admin password reset link flow resets direct user password", async () => {
+  const adminToken = await loginDirect("admin@test.local", "test-pass-123");
+  const suffix = Date.now();
+  const email = `reset-${suffix}@test.local`;
+
+  const createUser = await fetch(`${baseUrl}/admin/users`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${adminToken}` },
+    body: JSON.stringify({
+      email,
+      name: "Reset User",
+      role: "user",
+      password: "temp-pass-123!",
+    }),
+  });
+  assert.equal(createUser.status, 201);
+  const createJson = await asJson<{ data: { id: string } }>(createUser);
+
+  const linkResponse = await fetch(
+    `${baseUrl}/admin/users/${encodeURIComponent(createJson.data.id)}/password-link`,
+    {
+      method: "POST",
+      headers: { Authorization: `Bearer ${adminToken}` },
+    },
+  );
+  assert.equal(linkResponse.status, 200);
+  const linkJson = await asJson<{ data: { url: string } }>(linkResponse);
+  const token = new URL(linkJson.data.url).searchParams.get("token");
+  assert.ok(token);
+
+  const resetResponse = await fetch(`${baseUrl}/auth/password-reset`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ token, password: "new-pass-456!" }),
+  });
+  assert.equal(resetResponse.status, 200);
+
+  const loginToken = await loginDirect(email, "new-pass-456!");
+  assert.ok(loginToken);
+});
+
+test("admin user management endpoints deny operator without users permissions", async () => {
+  const operatorToken = await loginDirect("operator@test.local", "operator-pass-123");
+
+  const listDenied = await fetch(`${baseUrl}/admin/users`, {
+    headers: { Authorization: `Bearer ${operatorToken}` },
+  });
+  assert.equal(listDenied.status, 403);
+
+  const createDenied = await fetch(`${baseUrl}/admin/users`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${operatorToken}` },
+    body: JSON.stringify({
+      email: "denied@test.local",
+      name: "Denied User",
+      role: "user",
+      password: "denied-pass-123!",
+    }),
+  });
+  assert.equal(createDenied.status, 403);
+
+  const updateDenied = await fetch(`${baseUrl}/admin/users/user_denied`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${operatorToken}` },
+    body: JSON.stringify({ name: "Denied" }),
+  });
+  assert.equal(updateDenied.status, 403);
+
+  const deleteDenied = await fetch(`${baseUrl}/admin/users/user_denied`, {
+    method: "DELETE",
+    headers: { Authorization: `Bearer ${operatorToken}` },
+  });
+  assert.equal(deleteDenied.status, 403);
+});
+
+test("database explorer endpoints enforce db permission gates for non-admin operator", async () => {
+  const adminToken = await loginDirect("admin@test.local", "test-pass-123");
+  const operatorToken = await loginDirect("operator@test.local", "operator-pass-123");
+  const dbFilePath = path.join(tempDir, `database-explorer-authz-${Date.now()}.sqlite`);
+  const sourceDb = new DatabaseSync(dbFilePath);
+  sourceDb.exec(`
+    CREATE TABLE contacts (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      name TEXT NOT NULL,
+      email TEXT NOT NULL
+    );
+  `);
+  sourceDb.close();
+
+  const createConnector = await fetch(`${baseUrl}/plugin/database-explorer/connectors`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${adminToken}` },
+    body: JSON.stringify({
+      name: "SQLite Authz",
+      engine: "sqlite",
+      path: dbFilePath,
+    }),
+  });
+  assert.equal(createConnector.status, 201);
+  const createJson = await asJson<{ data: { id: string } }>(createConnector);
+  const connectorId = createJson.data.id;
+
+  const listDenied = await fetch(`${baseUrl}/plugin/database-explorer/connectors`, {
+    headers: { Authorization: `Bearer ${operatorToken}` },
+  });
+  assert.equal(listDenied.status, 403);
+
+  const createDenied = await fetch(`${baseUrl}/plugin/database-explorer/connectors`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${operatorToken}` },
+    body: JSON.stringify({ name: "Denied", engine: "sqlite", path: dbFilePath }),
+  });
+  assert.equal(createDenied.status, 403);
+
+  const updateDenied = await fetch(
+    `${baseUrl}/plugin/database-explorer/connectors/${encodeURIComponent(connectorId)}`,
+    {
+      method: "PUT",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${operatorToken}` },
+      body: JSON.stringify({ name: "Denied Update" }),
+    },
+  );
+  assert.equal(updateDenied.status, 403);
+
+  const deleteDenied = await fetch(
+    `${baseUrl}/plugin/database-explorer/connectors/${encodeURIComponent(connectorId)}`,
+    {
+      method: "DELETE",
+      headers: { Authorization: `Bearer ${operatorToken}` },
+    },
+  );
+  assert.equal(deleteDenied.status, 403);
+
+  const testDenied = await fetch(
+    `${baseUrl}/plugin/database-explorer/connectors/${encodeURIComponent(connectorId)}/test`,
+    {
+      method: "POST",
+      headers: { Authorization: `Bearer ${operatorToken}` },
+    },
+  );
+  assert.equal(testDenied.status, 403);
+
+  const schemasDenied = await fetch(
+    `${baseUrl}/plugin/database-explorer/connectors/${encodeURIComponent(connectorId)}/schemas`,
+    {
+      headers: { Authorization: `Bearer ${operatorToken}` },
+    },
+  );
+  assert.equal(schemasDenied.status, 403);
+
+  const tablesDenied = await fetch(
+    `${baseUrl}/plugin/database-explorer/connectors/${encodeURIComponent(connectorId)}/tables?schema=main`,
+    {
+      headers: { Authorization: `Bearer ${operatorToken}` },
+    },
+  );
+  assert.equal(tablesDenied.status, 403);
+
+  const columnsDenied = await fetch(
+    `${baseUrl}/plugin/database-explorer/connectors/${encodeURIComponent(connectorId)}/tables/contacts/columns?schema=main`,
+    {
+      headers: { Authorization: `Bearer ${operatorToken}` },
+    },
+  );
+  assert.equal(columnsDenied.status, 403);
+
+  const rowsDenied = await fetch(
+    `${baseUrl}/plugin/database-explorer/connectors/${encodeURIComponent(connectorId)}/tables/contacts/rows?schema=main`,
+    {
+      headers: { Authorization: `Bearer ${operatorToken}` },
+    },
+  );
+  assert.equal(rowsDenied.status, 403);
+
+  const createRowDenied = await fetch(
+    `${baseUrl}/plugin/database-explorer/connectors/${encodeURIComponent(connectorId)}/tables/contacts/rows?schema=main`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${operatorToken}` },
+      body: JSON.stringify({ values: { name: "Denied", email: "denied@local" } }),
+    },
+  );
+  assert.equal(createRowDenied.status, 403);
+
+  const updateRowDenied = await fetch(
+    `${baseUrl}/plugin/database-explorer/connectors/${encodeURIComponent(connectorId)}/tables/contacts/rows/1?schema=main`,
+    {
+      method: "PUT",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${operatorToken}` },
+      body: JSON.stringify({ values: { name: "Denied" } }),
+    },
+  );
+  assert.equal(updateRowDenied.status, 403);
+
+  const deleteRowDenied = await fetch(
+    `${baseUrl}/plugin/database-explorer/connectors/${encodeURIComponent(connectorId)}/tables/contacts/rows/1?schema=main`,
+    {
+      method: "DELETE",
+      headers: { Authorization: `Bearer ${operatorToken}` },
+    },
+  );
+  assert.equal(deleteRowDenied.status, 403);
+
+  const auditDenied = await fetch(
+    `${baseUrl}/plugin/database-explorer/connectors/${encodeURIComponent(connectorId)}/audit-events`,
+    {
+      headers: { Authorization: `Bearer ${operatorToken}` },
+    },
+  );
+  assert.equal(auditDenied.status, 403);
 });

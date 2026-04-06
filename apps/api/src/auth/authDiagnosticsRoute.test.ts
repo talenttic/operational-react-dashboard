@@ -31,6 +31,10 @@ test("handleAuthDiagnosticsRead builds diagnostics from runtime/env inputs and r
         rbacAudit: "RBAC Audit",
       },
     },
+    discovery: {
+      allowClientSessionCreation: false,
+      aiAssistEnabled: false,
+    },
     oidc: { discoveryUrl: "", clientId: "" },
     saml: { entryPoint: "", entityId: "" },
   };

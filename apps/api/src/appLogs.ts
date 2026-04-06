@@ -77,6 +77,7 @@ export class SqliteAppLogStore {
 
   constructor(filePath: string) {
     this.db = new DatabaseSync(filePath);
+    this.db.exec("PRAGMA busy_timeout = 5000;");
     this.db.exec(`
       CREATE TABLE IF NOT EXISTS app_logs (
         id TEXT PRIMARY KEY,

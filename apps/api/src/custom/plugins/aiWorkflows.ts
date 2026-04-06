@@ -1,8 +1,15 @@
 import { randomUUID } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 import { Router } from "express";
-import type { WorkflowRunStatus as SharedWorkflowRunStatus } from "@shared";
+import { getWorkflowRunTerminalEventType } from "@shared";
+import type { WorkflowRunEventType, WorkflowRunStatus as SharedWorkflowRunStatus } from "@shared";
 import type { ApiPluginContext, ApiPluginDefinition } from "../../plugins/types";
+import {
+  createSqliteWorkflowRunEventStore,
+  type WorkflowRunEventRecord,
+  type WorkflowRunEventStore,
+} from "../services/workflowRunEventStore";
+import { createWorkflowStepExecutor } from "../services/workflowStepExecutor";
 
 type WorkflowRunStatus = SharedWorkflowRunStatus | "queued" | "requires_review";
 type WorkflowStepStatus = "queued" | "running" | "completed" | "failed" | "skipped";
@@ -479,6 +486,7 @@ const parseDecisionPayload = (
 
 class SqliteAiWorkflowsStore {
   private readonly db: DatabaseSync;
+  private readonly runEventStore: WorkflowRunEventStore;
 
   constructor(filePath: string) {
     this.db = new DatabaseSync(filePath);
@@ -566,7 +574,25 @@ class SqliteAiWorkflowsStore {
         settings_json TEXT NOT NULL,
         updated_at TEXT NOT NULL
       );
+
+      CREATE TABLE IF NOT EXISTS ai_workflow_run_events (
+        id TEXT PRIMARY KEY,
+        run_id TEXT NOT NULL,
+        correlation_id TEXT NOT NULL,
+        event_type TEXT NOT NULL,
+        step_id TEXT,
+        payload_json TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        FOREIGN KEY (run_id) REFERENCES workflow_runs(id) ON DELETE CASCADE
+      );
+      CREATE INDEX IF NOT EXISTS idx_ai_workflow_run_events_run_id
+        ON ai_workflow_run_events(run_id, created_at DESC);
     `);
+    this.runEventStore = createSqliteWorkflowRunEventStore({
+      db: this.db,
+      tableName: "ai_workflow_run_events",
+      idPrefix: "wf_event",
+    });
     this.ensureDispatchColumns();
   }
 
@@ -632,6 +658,26 @@ class SqliteAiWorkflowsStore {
     } catch {
       // Logging is non-critical to workflow execution.
     }
+  }
+
+  recordRunEvent(input: {
+    runId: string;
+    correlationId: string;
+    eventType: WorkflowRunEventType;
+    stepId?: string | null;
+    payload: Record<string, unknown>;
+  }) {
+    this.runEventStore.record({
+      runId: input.runId,
+      correlationId: input.correlationId,
+      eventType: input.eventType,
+      stepId: input.stepId,
+      payload: input.payload,
+    });
+  }
+
+  listRunEvents(runId: string, limit: number): WorkflowRunEventRecord[] {
+    return this.runEventStore.list(runId, limit);
   }
 
   recordDispatchGuardrailStep(runId: string, context: DispatchGuardrailContext) {
@@ -1248,6 +1294,51 @@ class SqliteAiWorkflowsStore {
         status: created.status,
       },
     });
+    this.recordRunEvent({
+      runId: created.id,
+      correlationId: created.correlationId,
+      eventType: "trigger.received",
+      payload: {
+        triggerType: created.triggerType,
+        workflowKey: created.workflowKey,
+      },
+    });
+    this.recordRunEvent({
+      runId: created.id,
+      correlationId: created.correlationId,
+      eventType: "trigger.normalized",
+      payload: {
+        input: JSON.parse(created.inputJson) as unknown,
+      },
+    });
+    this.recordRunEvent({
+      runId: created.id,
+      correlationId: created.correlationId,
+      eventType: "profile.resolved",
+      payload: {
+        workflowKey: created.workflowKey,
+        profileId: "ai_workflows_default",
+      },
+    });
+    this.recordRunEvent({
+      runId: created.id,
+      correlationId: created.correlationId,
+      eventType: "workflow.step.started",
+      stepId: "brief.assess",
+      payload: {
+        status: created.status,
+      },
+    });
+    this.recordRunEvent({
+      runId: created.id,
+      correlationId: created.correlationId,
+      eventType: "workflow.step.completed",
+      stepId: "brief.assess",
+      payload: {
+        decision,
+        status: created.status,
+      },
+    });
 
     return created;
   }
@@ -1327,6 +1418,30 @@ class SqliteAiWorkflowsStore {
         dispatch.updatedAt,
         dispatch.dispatchedAt,
       );
+    const dispatchStep = createWorkflowStepExecutor({
+      stepId: "dispatch",
+      emitEvent: (event) => {
+        this.recordRunEvent({
+          runId: dispatch.runId,
+          correlationId: run.correlationId,
+          eventType: event.eventType,
+          stepId: event.stepId,
+          payload: event.payload,
+        });
+      },
+    });
+    dispatchStep.start({
+      dispatchId: dispatch.id,
+      targetSystem: dispatch.targetSystem,
+      endpoint: dispatch.endpoint,
+    });
+    dispatchStep.actionDispatched({
+      dispatchId: dispatch.id,
+      targetSystem: dispatch.targetSystem,
+      endpoint: dispatch.endpoint,
+      attempts: dispatch.attempts,
+      maxAttempts: dispatch.maxAttempts,
+    });
 
     return this.attemptDispatch(dispatch.id);
   }
@@ -1385,6 +1500,25 @@ class SqliteAiWorkflowsStore {
           dispatchId,
         );
       const failedDispatch = this.getDispatch(dispatchId);
+      const dispatchStep = createWorkflowStepExecutor({
+        stepId: "dispatch",
+        emitEvent: (event) => {
+          this.recordRunEvent({
+            runId: dispatch.runId,
+            correlationId,
+            eventType: event.eventType,
+            stepId: event.stepId,
+            payload: event.payload,
+          });
+        },
+      });
+      dispatchStep.finish(exhausted ? "failed" : "paused", {
+        dispatchId: dispatch.id,
+        status: exhausted ? "dead_letter" : "failed",
+        attempts,
+        maxAttempts,
+        nextRetryAt,
+      });
       this.recordWorkflowEvent({
         runId: dispatch.runId,
         correlationId,
@@ -1427,6 +1561,24 @@ class SqliteAiWorkflowsStore {
       );
 
     const successDispatch = this.getDispatch(dispatchId);
+    const dispatchStep = createWorkflowStepExecutor({
+      stepId: "dispatch",
+      emitEvent: (event) => {
+        this.recordRunEvent({
+          runId: dispatch.runId,
+          correlationId,
+          eventType: event.eventType,
+          stepId: event.stepId,
+          payload: event.payload,
+        });
+      },
+    });
+    dispatchStep.complete({
+      dispatchId: dispatch.id,
+      targetSystem: dispatch.targetSystem,
+      endpoint: dispatch.endpoint,
+      attempts,
+    });
     this.recordWorkflowEvent({
       runId: dispatch.runId,
       correlationId,
@@ -1459,7 +1611,18 @@ class SqliteAiWorkflowsStore {
       )
       .run(status, now, status, now, runId);
 
-    return this.getRun(runId);
+    const updated = this.getRun(runId);
+    if (updated && (status === "completed" || status === "failed" || status === "paused")) {
+      this.recordRunEvent({
+        runId: updated.id,
+        correlationId: updated.correlationId,
+        eventType: getWorkflowRunTerminalEventType(status),
+        payload: {
+          status,
+        },
+      });
+    }
+    return updated;
   }
 
   getSettings(): AiWorkflowSettings {
@@ -1702,6 +1865,19 @@ const buildRouter = (context: ApiPluginContext) => {
     res.json({ ok: true, data: updated });
   });
 
+  router.get("/runs/:id/events", context.guards.permission("aiworkflows:list"), (req, res) => {
+    const id = String(req.params.id ?? "").trim();
+    const run = store.getRun(id);
+    if (!run) {
+      res.status(404).json({ ok: false, error: "Workflow run not found" });
+      return;
+    }
+    const limitRaw = Number(req.query.limit);
+    const limit = Number.isFinite(limitRaw) ? Math.min(Math.max(Math.floor(limitRaw), 1), 200) : 50;
+    const data = store.listRunEvents(id, limit);
+    res.json({ ok: true, data });
+  });
+
   router.post("/runs/:id/replay", context.guards.permission("aiworkflows:replay"), (req, res) => {
     const id = String(req.params.id ?? "").trim();
     const replayed = store.replayRun(id);
@@ -1774,6 +1950,29 @@ const buildRouter = (context: ApiPluginContext) => {
     }
 
     const policyDecision = store.evaluateDispatchPolicy(run, targetSystem);
+    const dispatchGuardrailsStep = createWorkflowStepExecutor({
+      stepId: "dispatch_guardrails",
+      emitEvent: (event) => {
+        store.recordRunEvent({
+          runId: run.id,
+          correlationId: run.correlationId,
+          eventType: event.eventType,
+          stepId: event.stepId,
+          payload: event.payload,
+        });
+      },
+    });
+    dispatchGuardrailsStep.start({
+      targetSystem,
+      endpoint,
+    });
+    dispatchGuardrailsStep.emit({
+      eventType: "policy.evaluated",
+      payload: {
+        outcome: policyDecision.outcome,
+        matchedRuleIds: policyDecision.matchedRuleIds,
+      },
+    });
     const payloadObject = req.body?.payload ?? {};
     const highRiskDetected = isHighRiskDispatch({
       targetSystem,
@@ -1802,6 +2001,11 @@ const buildRouter = (context: ApiPluginContext) => {
     });
 
     if (policyDecision.outcome === "deny") {
+      dispatchGuardrailsStep.fail({
+        reason: "policy_deny",
+        outcome: policyDecision.outcome,
+        matchedRuleIds: policyDecision.matchedRuleIds,
+      });
       store.recordPolicyBlock(run, targetSystem, policyDecision);
       res.status(403).json({
         ok: false,
@@ -1812,6 +2016,22 @@ const buildRouter = (context: ApiPluginContext) => {
     }
     if (requiresApproval) {
       if (!approvalRequestId || !store.hasApprovedDispatchRequest({ approvalRequestId, runId, targetSystem })) {
+        store.recordRunEvent({
+          runId: run.id,
+          correlationId: run.correlationId,
+          eventType: "approval.required",
+          stepId: "dispatch_guardrails",
+          payload: {
+            approvalRequestId,
+            reason:
+              policyDecision.outcome === "require_approval" ? "policy_require_approval" : "high_risk_action",
+          },
+        });
+        dispatchGuardrailsStep.pause({
+          reason:
+            policyDecision.outcome === "require_approval" ? "policy_require_approval" : "high_risk_action",
+          approvalRequestId,
+        });
         store.recordPolicyBlock(run, targetSystem, policyDecision);
         res.status(202).json({
           ok: false,
@@ -1827,6 +2047,11 @@ const buildRouter = (context: ApiPluginContext) => {
         return;
       }
     }
+    dispatchGuardrailsStep.complete({
+      outcome: policyDecision.outcome,
+      requiresApproval,
+      approvalRequestId,
+    });
 
     const maxAttemptsRaw = Number(req.body?.maxAttempts);
     const maxAttempts = Number.isFinite(maxAttemptsRaw) ? Math.min(Math.max(Math.floor(maxAttemptsRaw), 1), 10) : 3;

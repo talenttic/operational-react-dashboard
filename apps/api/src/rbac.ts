@@ -38,6 +38,10 @@ const permissionSeedKeys = [
   "settings:list",
   "settings:update",
   "admin:list",
+  "users:list",
+  "users:create",
+  "users:update",
+  "users:delete",
   "auth.sessions:list",
   "auth.sessions:update",
   "audit.activity:list",
@@ -60,6 +64,29 @@ const permissionSeedKeys = [
   "integrations:list",
   "integrations:update",
   "integrations:test",
+  "db.connectors:list",
+  "db.connectors:create",
+  "db.connectors:update",
+  "db.connectors:delete",
+  "db.connectors:test",
+  "db.explorer:list",
+  "db.explorer:read",
+  "db.explorer:create",
+  "db.explorer:update",
+  "db.explorer:delete",
+  "apigw:list",
+  "apigw:read",
+  "apigw:create",
+  "apigw:update",
+  "apigw:delete",
+  "apigw:publish",
+  "apigw:test",
+  "interop:list",
+  "interop:read",
+  "interop:dispatch",
+  "interop:retry",
+  "interop:replay",
+  "interop:admin",
   "credentials:list",
   "credentials:update",
   "compliance:list",
@@ -94,6 +121,15 @@ const permissionSeedKeys = [
   "campaign:list",
   "campaign:create",
   "campaign:update",
+  "discovery:list",
+  "discovery:read",
+  "discovery:create",
+  "discovery:update",
+  "discovery:delete",
+  "discovery:comment",
+  "discovery:invite",
+  "pdf:render",
+  "pdf:read",
   "qa:list",
   "qa:execute",
   "qa:evidence",
@@ -107,6 +143,9 @@ const permissionSeedKeys = [
   "incidents:assign",
   "incidents:resolve",
   "incidents:comment",
+  "email.settings:list",
+  "email.settings:update",
+  "email:send",
   "rbac.roles:list",
   "rbac.roles:create",
   "rbac.roles:update",
@@ -135,6 +174,7 @@ export class SqliteRbacStore {
 
   constructor(filePath: string) {
     this.db = new DatabaseSync(filePath);
+    this.db.exec("PRAGMA busy_timeout = 5000;");
     this.db.exec(`
       CREATE TABLE IF NOT EXISTS roles (
         id TEXT PRIMARY KEY,
@@ -407,6 +447,10 @@ export class SqliteRbacStore {
         )
         .run(userId, role.id, new Date().toISOString());
     }
+  }
+
+  clearUserRoles(userId: string) {
+    this.db.prepare("DELETE FROM user_roles WHERE user_id = ?").run(userId);
   }
 
   ensureUserRole(userId: string, roleName: string) {

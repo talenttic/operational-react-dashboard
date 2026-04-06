@@ -321,6 +321,11 @@ class SqliteWebhookStore {
     return row ? this.mapEndpointRow(row) : null;
   }
 
+  deleteEndpoint(id: string): boolean {
+    const result = this.db.prepare("DELETE FROM webhook_endpoints WHERE id = ?").run(id);
+    return result.changes > 0;
+  }
+
   createDelivery(input: {
     endpoint: WebhookEndpointRecord;
     eventName: string;
@@ -836,6 +841,21 @@ const buildWebhooksRouter = (context: ApiPluginContext) => {
     const limit = Number.isFinite(limitRaw) ? limitRaw : 100;
     const data = webhookStore?.listDeliveries({ endpointId, limit }) ?? [];
     res.json({ data });
+  });
+
+  router.delete("/endpoints/:id", context.guards.permission("webhooks:update"), (req, res) => {
+    const id = String(req.params.id ?? "").trim();
+    if (!id) {
+      res.status(400).json({ error: "Endpoint id is required" });
+      return;
+    }
+    const endpoint = webhookStore?.findEndpointById(id) ?? null;
+    if (!endpoint) {
+      res.status(404).json({ error: "Webhook endpoint not found" });
+      return;
+    }
+    webhookStore?.deleteEndpoint(id);
+    res.json({ ok: true, data: { id, deleted: true } });
   });
 
   router.post("/test", context.guards.permission("webhooks:update"), (req, res) => {

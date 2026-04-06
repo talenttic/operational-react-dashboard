@@ -489,7 +489,7 @@ class ApprovalWorkflowsService {
       const approversSet = new Set(workflow.approvers);
       const decisionsMap = new Map(decisions.map(d => [d.approverId, d.decision]));
 
-      let newStatus = request.status;
+      let newStatus: ApprovalRequest["status"] = request.status;
       let approvedAt = request.approvedAt;
       let rejectedAt = request.rejectedAt;
 
@@ -690,7 +690,7 @@ const buildApprovalWorkflowsRouter = (context: ApiPluginContext) => {
     "/workflows/:id",
     approvalCacheMiddleware,
     context.guards.permission("approvals:read"),
-    async (req, res) => {
+    async (req: any, res) => {
       const workflow = await approvalService.getWorkflow(req.params.id);
       if (!workflow) {
         return res.status(404).json({ ok: false, error: "Workflow not found" });
@@ -849,7 +849,7 @@ const buildApprovalWorkflowsRouter = (context: ApiPluginContext) => {
     "/requests/:id",
     approvalCacheMiddleware,
     context.guards.permission("approvals:read"),
-    async (req, res) => {
+    async (req: any, res) => {
       const request = await approvalService.getRequest(req.params.id);
       if (!request) {
         return res.status(404).json({ ok: false, error: "Request not found" });
@@ -905,7 +905,7 @@ const buildApprovalWorkflowsRouter = (context: ApiPluginContext) => {
     "/requests/:id/decisions",
     approvalCacheMiddleware,
     context.guards.permission("approvals:read"),
-    async (req, res) => {
+    async (req: any, res) => {
       const decisions = await approvalService.getDecisions(req.params.id);
       res.json({ ok: true, data: decisions });
     },
@@ -916,7 +916,7 @@ const buildApprovalWorkflowsRouter = (context: ApiPluginContext) => {
     "/notifications",
     approvalCacheMiddleware,
     context.guards.permission("approvals:read"),
-    async (req, res) => {
+    async (req: any, res) => {
       const user = req.authUser as AppUser;
       const limit = Math.min(100, Math.max(1, parseInt(req.query.limit as string) || 50));
       const offset = Math.max(0, parseInt(req.query.offset as string) || 0);

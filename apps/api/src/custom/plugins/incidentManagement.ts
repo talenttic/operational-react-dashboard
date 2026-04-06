@@ -640,7 +640,7 @@ const buildIncidentManagementRouter = (context: ApiPluginContext) => {
     "/incidents/:id",
     incidentCacheMiddleware,
     context.guards.permission("incidents:read"),
-    (req, res) => {
+    (req: any, res) => {
       const incident = incidentService.getIncident(req.params.id);
       if (!incident) {
         return res.status(404).json({ ok: false, error: "Incident not found" });
@@ -821,7 +821,7 @@ const buildIncidentManagementRouter = (context: ApiPluginContext) => {
     "/incidents/:id/comments",
     incidentCacheMiddleware,
     context.guards.permission("incidents:read"),
-    (req, res) => {
+    (req: any, res) => {
       const limit = Math.min(100, Math.max(1, parseInt(req.query.limit as string) || 50));
       const offset = Math.max(0, parseInt(req.query.offset as string) || 0);
       const comments = incidentService.getComments(req.params.id, limit, offset);
@@ -834,7 +834,7 @@ const buildIncidentManagementRouter = (context: ApiPluginContext) => {
     "/incidents/:id/assignments",
     incidentCacheMiddleware,
     context.guards.permission("incidents:read"),
-    (req, res) => {
+    (req: any, res) => {
       const assignments = incidentService.getAssignments(req.params.id);
       res.json({ ok: true, data: assignments });
     },
@@ -845,7 +845,7 @@ const buildIncidentManagementRouter = (context: ApiPluginContext) => {
     "/incidents/:id/status-changes",
     incidentCacheMiddleware,
     context.guards.permission("incidents:read"),
-    (req, res) => {
+    (req: any, res) => {
       const statusChanges = incidentService.getStatusChanges(req.params.id);
       res.json({ ok: true, data: statusChanges });
     },

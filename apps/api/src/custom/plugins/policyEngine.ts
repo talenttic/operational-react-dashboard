@@ -928,7 +928,7 @@ const buildPolicyEngineRouter = (context: ApiPluginContext) => {
     "/rules/:id",
     policyCacheMiddleware,
     context.guards.permission("policies:read"),
-    (req, res) => {
+    (req: any, res) => {
       const rule = policyService.getRule(req.params.id);
       if (!rule) {
         return res.status(404).json({ ok: false, error: "Policy rule not found" });
@@ -1241,7 +1241,7 @@ const buildPolicyEngineRouter = (context: ApiPluginContext) => {
     "/gates/:id",
     policyCacheMiddleware,
     context.guards.permission("policies:read"),
-    (req, res) => {
+    (req: any, res) => {
       const gate = policyService.getGate(req.params.id);
       if (!gate) {
         return res.status(404).json({ ok: false, error: "Policy gate not found" });

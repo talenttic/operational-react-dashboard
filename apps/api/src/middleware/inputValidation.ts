@@ -301,6 +301,12 @@ export const commonRules = {
     required: true,
     enum: ["admin", "user", "viewer"],
   },
+
+  userRole: {
+    type: "string" as const,
+    required: true,
+    enum: ["admin", "user"],
+  },
   
   id: {
     type: "string" as const,
@@ -339,6 +345,13 @@ export const commonRules = {
     required: true,
     pattern: /^[a-zA-Z0-9:_-]+$/,
     maxLength: 100,
+  },
+  
+  resetToken: {
+    type: "string" as const,
+    required: true,
+    minLength: 20,
+    maxLength: 256,
   },
   
   subjectType: {
@@ -521,6 +534,65 @@ export const schemas = {
         items: commonRules.role,
         maxLength: 10,
       },
+    },
+  },
+
+  listUsers: {
+    query: {
+      limit: commonRules.limit,
+      offset: commonRules.offset,
+      search: {
+        type: "string" as const,
+        maxLength: 120,
+      },
+    },
+  },
+
+  createUser: {
+    body: {
+      email: commonRules.email,
+      name: commonRules.name,
+      role: commonRules.userRole,
+      password: commonRules.password,
+    },
+  },
+
+  updateUser: {
+    params: {
+      id: commonRules.id,
+    },
+    body: {
+      name: {
+        ...commonRules.name,
+        required: false,
+      },
+      role: {
+        ...commonRules.userRole,
+        required: false,
+      },
+      password: {
+        ...commonRules.password,
+        required: false,
+      },
+    },
+  },
+
+  createPasswordLink: {
+    params: {
+      id: commonRules.id,
+    },
+    body: {
+      sendEmail: {
+        type: "boolean" as const,
+        required: false,
+      },
+    },
+  },
+
+  passwordReset: {
+    body: {
+      token: commonRules.resetToken,
+      password: commonRules.password,
     },
   },
   

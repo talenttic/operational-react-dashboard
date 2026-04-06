@@ -53,6 +53,17 @@ export const applyRuntimeConfigPatch = (
         rbacAudit: patch.branding?.navLabels?.rbacAudit ?? base.branding.navLabels.rbacAudit,
       },
     },
+    discovery: {
+      allowClientSessionCreation:
+        patch.discovery?.allowClientSessionCreation ?? base.discovery.allowClientSessionCreation,
+      aiAssistEnabled: patch.discovery?.aiAssistEnabled ?? base.discovery.aiAssistEnabled,
+      verificationCodeLength:
+        patch.discovery?.verificationCodeLength ?? base.discovery.verificationCodeLength,
+      verificationMaxAttempts:
+        patch.discovery?.verificationMaxAttempts ?? base.discovery.verificationMaxAttempts,
+      verificationLockMinutes:
+        patch.discovery?.verificationLockMinutes ?? base.discovery.verificationLockMinutes,
+    },
     oidc: {
       discoveryUrl: patch.oidc?.discoveryUrl ?? base.oidc.discoveryUrl,
       clientId: patch.oidc?.clientId ?? base.oidc.clientId,
@@ -141,6 +152,31 @@ export const sanitizeRuntimeConfigPatch = (input: unknown): RuntimeConfigPatch =
     }
   }
 
+  if (source.discovery && typeof source.discovery === "object") {
+    patch.discovery = {};
+    if (typeof source.discovery.allowClientSessionCreation === "boolean") {
+      patch.discovery.allowClientSessionCreation = source.discovery.allowClientSessionCreation;
+    }
+    if (typeof source.discovery.aiAssistEnabled === "boolean") {
+      patch.discovery.aiAssistEnabled = source.discovery.aiAssistEnabled;
+    }
+    if (typeof source.discovery.verificationCodeLength === "number" && Number.isFinite(source.discovery.verificationCodeLength)) {
+      patch.discovery.verificationCodeLength = source.discovery.verificationCodeLength;
+    }
+    if (
+      typeof source.discovery.verificationMaxAttempts === "number" &&
+      Number.isFinite(source.discovery.verificationMaxAttempts)
+    ) {
+      patch.discovery.verificationMaxAttempts = source.discovery.verificationMaxAttempts;
+    }
+    if (
+      typeof source.discovery.verificationLockMinutes === "number" &&
+      Number.isFinite(source.discovery.verificationLockMinutes)
+    ) {
+      patch.discovery.verificationLockMinutes = source.discovery.verificationLockMinutes;
+    }
+  }
+
   if (source.oidc && typeof source.oidc === "object") {
     patch.oidc = {};
 
@@ -199,6 +235,10 @@ export const mergeRuntimeConfigPatches = (
         ...currentPatch.branding?.navLabels,
         ...patch.branding?.navLabels,
       },
+    },
+    discovery: {
+      ...currentPatch.discovery,
+      ...patch.discovery,
     },
     oidc: {
       ...currentPatch.oidc,

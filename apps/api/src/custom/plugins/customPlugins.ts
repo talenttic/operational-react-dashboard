@@ -20,6 +20,12 @@ import { qaRunnerApiPlugin } from "./qaRunner";
 import { ragApiPlugin } from "./rag";
 import { campaignPipelinesApiPlugin } from "./campaignPipelines";
 import { capabilitiesRegistryApiPlugin } from "./capabilitiesRegistry";
+import { databaseExplorerApiPlugin } from "./databaseExplorer";
+import { apiGatewayManagerApiPlugin } from "./apiGatewayManager";
+import { workflowInteropApiPlugin } from "./workflowInterop";
+import { discoveryStudioApiPlugin } from "./discoveryStudio";
+import { emailProviderApiPlugin } from "./emailProvider";
+import { pdfGeneratorApiPlugin } from "./pdfGenerator";
 
 const asBoolean = (value: string | undefined, fallback: boolean): boolean => {
   if (value === undefined) {
@@ -29,31 +35,40 @@ const asBoolean = (value: string | undefined, fallback: boolean): boolean => {
   return normalized === "1" || normalized === "true" || normalized === "yes";
 };
 
-const templateModeEnabled = asBoolean(process.env.TEMPLATE_MODE, false);
+const databaseExplorerEnabled = asBoolean(process.env.ENABLE_PLUGIN_DATABASE_EXPLORER, true);
+const apiGatewayManagerEnabled = asBoolean(process.env.ENABLE_PLUGIN_API_GATEWAY_MANAGER, true);
+const workflowInteropEnabled = asBoolean(process.env.ENABLE_PLUGIN_WORKFLOW_INTEROP, true);
+const discoveryStudioEnabled = asBoolean(process.env.ENABLE_PLUGIN_DISCOVERY_STUDIO, true);
+const emailProviderEnabled = asBoolean(process.env.ENABLE_PLUGIN_EMAIL_PROVIDER, true);
+const pdfGeneratorEnabled = asBoolean(process.env.ENABLE_PLUGIN_PDF_GENERATOR, true);
 
 // Project-owned API plugins belong in this file so core updates can be pulled safely.
-export const customApiPlugins: ApiPluginDefinition[] = templateModeEnabled
-  ? []
-  : [
-      automationsApiPlugin,
-      incidentCenterApiPlugin,
-      approvalsPluginApiPlugin,
-      webhooksApiPlugin,
-      notificationsApiPlugin,
-      retentionApiPlugin,
-      incidentManagementApiPlugin,
-      approvalWorkflowsApiPlugin,
-      policyEngineApiPlugin,
-      queueOpsApiPlugin,
-      integrationHubApiPlugin,
-      aiWorkflowsApiPlugin,
-      credentialsHealthApiPlugin,
-      complianceCenterApiPlugin,
-      changeManagementApiPlugin,
-      tenancyApiPlugin,
-      cronjobsApiPlugin,
-      ragApiPlugin,
-      campaignPipelinesApiPlugin,
-      capabilitiesRegistryApiPlugin,
-      qaRunnerApiPlugin,
-    ];
+export const customApiPlugins: ApiPluginDefinition[] = [
+  automationsApiPlugin,
+  incidentCenterApiPlugin,
+  approvalsPluginApiPlugin,
+  webhooksApiPlugin,
+  notificationsApiPlugin,
+  retentionApiPlugin,
+  incidentManagementApiPlugin,
+  approvalWorkflowsApiPlugin,
+  policyEngineApiPlugin,
+  queueOpsApiPlugin,
+  integrationHubApiPlugin,
+  aiWorkflowsApiPlugin,
+  credentialsHealthApiPlugin,
+  complianceCenterApiPlugin,
+  changeManagementApiPlugin,
+  tenancyApiPlugin,
+  cronjobsApiPlugin,
+  ragApiPlugin,
+  campaignPipelinesApiPlugin,
+  ...(pdfGeneratorEnabled ? [pdfGeneratorApiPlugin] : []),
+  capabilitiesRegistryApiPlugin,
+  qaRunnerApiPlugin,
+  ...(databaseExplorerEnabled ? [databaseExplorerApiPlugin] : []),
+  ...(apiGatewayManagerEnabled ? [apiGatewayManagerApiPlugin] : []),
+  ...(workflowInteropEnabled ? [workflowInteropApiPlugin] : []),
+  ...(discoveryStudioEnabled ? [discoveryStudioApiPlugin] : []),
+  ...(emailProviderEnabled ? [emailProviderApiPlugin] : []),
+];

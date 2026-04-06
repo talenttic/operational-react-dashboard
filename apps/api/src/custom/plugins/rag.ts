@@ -914,20 +914,23 @@ class RagStore {
           if (!scope.recordId && !scope.collectionId) {
             return { deleted: 0 };
           }
-          const rows = scope.recordId
-            ? (this.db
-                .prepare(`SELECT id FROM rag_chunks WHERE record_id = ?`)
-                .all(scope.recordId) as Array<{ id: string }>)
-            : (this.db
-                .prepare(
-                  `
-                    SELECT c.id AS id
-                    FROM rag_chunks c
-                    INNER JOIN rag_records r ON r.id = c.record_id
-                    WHERE r.collection_id = ?
-                  `,
-                )
-                .all(scope.collectionId) as Array<{ id: string }>);
+          let rows: Array<{ id: string }> = [];
+          if (scope.recordId) {
+            rows = this.db
+              .prepare(`SELECT id FROM rag_chunks WHERE record_id = ?`)
+              .all(scope.recordId) as Array<{ id: string }>;
+          } else if (scope.collectionId) {
+            rows = this.db
+              .prepare(
+                `
+                  SELECT c.id AS id
+                  FROM rag_chunks c
+                  INNER JOIN rag_records r ON r.id = c.record_id
+                  WHERE r.collection_id = ?
+                `,
+              )
+              .all(scope.collectionId) as Array<{ id: string }>;
+          }
           if (rows.length === 0) {
             return { deleted: 0 };
           }
@@ -1614,7 +1617,8 @@ class RagStore {
     if (!connector) {
       return { ok: false, code: "connector_not_found", message: "Connector not found" };
     }
-    if (connector.provider !== "canto" && connector.provider !== "indesign") {
+    const provider = connector.provider;
+    if (provider !== "canto" && provider !== "indesign") {
       return {
         ok: false,
         code: "connector_provider_unsupported",
@@ -1628,7 +1632,14 @@ class RagStore {
         message: "Connector must be connected before RAG ingestion",
       };
     }
-    return { ok: true, connector, adapter: connectorAdapters[connector.provider] };
+    return {
+      ok: true,
+      connector: {
+        ...connector,
+        provider,
+      },
+      adapter: connectorAdapters[provider],
+    };
   }
 
   private ensureConnectorCollection(provider: "canto" | "indesign"): string {
@@ -3564,34 +3575,36 @@ const buildRouter = (context: ApiPluginContext) => {
         ? req.body.collectionId.trim()
         : null;
     const cleanupAfter = asBoolean(req.body?.cleanupAfter, false);
-    const rawFixtures = Array.isArray(req.body?.fixtures) ? req.body.fixtures : [];
+    const rawFixtures: unknown[] = Array.isArray(req.body?.fixtures) ? req.body.fixtures : [];
     const fixtures: RagEmbeddingTestInput[] = rawFixtures
-      .map((item, index) => {
-        const idRaw = typeof item?.id === "string" && item.id.trim().length > 0 ? item.id.trim() : `fixture_${index + 1}`;
+      .map((item: unknown, index: number) => {
+        const fixture = item && typeof item === "object" ? (item as Record<string, unknown>) : {};
+        const idRaw =
+          typeof fixture.id === "string" && fixture.id.trim().length > 0 ? fixture.id.trim() : `fixture_${index + 1}`;
         const sourceRefRaw =
-          typeof item?.sourceRef === "string" && item.sourceRef.trim().length > 0
-            ? item.sourceRef.trim()
+          typeof fixture.sourceRef === "string" && fixture.sourceRef.trim().length > 0
+            ? fixture.sourceRef.trim()
             : `embedding-test:fixture-${index + 1}-${correlationId}.txt`;
         const sourceTypeRaw =
-          typeof item?.sourceType === "string" && item.sourceType.trim().length > 0
-            ? item.sourceType.trim()
+          typeof fixture.sourceType === "string" && fixture.sourceType.trim().length > 0
+            ? fixture.sourceType.trim()
             : "manual:fixture";
         const mimeTypeRaw =
-          typeof item?.mimeType === "string" && item.mimeType.trim().length > 0
-            ? item.mimeType.trim()
+          typeof fixture.mimeType === "string" && fixture.mimeType.trim().length > 0
+            ? fixture.mimeType.trim()
             : "application/octet-stream";
         const titleRaw =
-          typeof item?.title === "string" && item.title.trim().length > 0 ? item.title.trim() : null;
+          typeof fixture.title === "string" && fixture.title.trim().length > 0 ? fixture.title.trim() : null;
         const contentHintRaw =
-          typeof item?.contentHint === "string" && item.contentHint.trim().length > 0
-            ? item.contentHint.trim()
+          typeof fixture.contentHint === "string" && fixture.contentHint.trim().length > 0
+            ? fixture.contentHint.trim()
             : null;
         return {
           id: idRaw,
           sourceRef: sourceRefRaw,
           sourceType: sourceTypeRaw,
           mimeType: mimeTypeRaw,
-          assetClass: parseAssetClass(item?.assetClass),
+          assetClass: parseAssetClass(fixture.assetClass),
           title: titleRaw,
           contentHint: contentHintRaw,
         };
