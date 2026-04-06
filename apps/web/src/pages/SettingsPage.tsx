@@ -18,6 +18,27 @@ export const SettingsPage = () => {
   const [message, setMessage] = useState("");
   const [isImporting, setIsImporting] = useState(false);
 
+  const clampNumber = (value: number, min: number, max: number) =>
+    Math.max(min, Math.min(max, Math.floor(value)));
+
+  const updateDiscoveryNumber = (
+    key: "verificationCodeLength" | "verificationMaxAttempts" | "verificationLockMinutes",
+    value: number,
+    min: number,
+    max: number,
+  ) =>
+    setConfig((prev: RuntimeAdminConfig | null) =>
+      prev
+        ? {
+            ...prev,
+            discovery: {
+              ...prev.discovery,
+              [key]: clampNumber(value, min, max),
+            },
+          }
+        : prev,
+    );
+
   const buildConfigUrl = (profile: string) =>
     `${API_URL}/config/admin?profile=${encodeURIComponent(profile)}`;
 
@@ -57,6 +78,7 @@ export const SettingsPage = () => {
       databaseProvider: config.databaseProvider,
       authProviders: config.authProviders,
       branding: config.branding,
+      discovery: config.discovery,
       oidc: config.oidc,
       saml: config.saml,
     };
@@ -337,6 +359,93 @@ export const SettingsPage = () => {
                     <span className="capitalize text-ink-900 dark:text-white">{provider}</span>
                   </label>
                 ))}
+              </div>
+            </div>
+
+            <div className="rounded-2xl border border-surface-200 bg-white/70 p-4 dark:border-slate-700 dark:bg-slate-950/30">
+              <h3 className="text-sm font-semibold uppercase tracking-wide text-ink-500 dark:text-slate-400">
+                Discovery Studio
+              </h3>
+              <label className="mt-3 flex items-start gap-3 text-sm text-ink-800 dark:text-slate-200">
+                <input
+                  type="checkbox"
+                  checked={config.discovery.allowClientSessionCreation}
+                  onChange={(event) =>
+                    setConfig((prev: RuntimeAdminConfig | null) =>
+                      prev
+                        ? {
+                            ...prev,
+                            discovery: {
+                              ...prev.discovery,
+                              allowClientSessionCreation: event.target.checked,
+                            },
+                          }
+                        : prev,
+                    )
+                  }
+                  data-testid="discovery-settings-allow-client-session-creation"
+                  className="mt-1 h-4 w-4 rounded border-slate-300 text-brand-600 focus:ring-brand-500"
+                />
+                <span>
+                  Allow clients to create discovery sessions from invite links.
+                  <span className="mt-1 block text-xs text-ink-500 dark:text-slate-400">
+                    When disabled, invitees can only resume sessions created in the admin dashboard.
+                  </span>
+                </span>
+              </label>
+              <div className="mt-4 grid gap-4 text-sm text-ink-800 dark:text-slate-200 sm:grid-cols-3">
+                <label className="block">
+                  Verification code length
+                  <input
+                    type="number"
+                    min={4}
+                    max={8}
+                    step={1}
+                    value={config.discovery.verificationCodeLength}
+                    onChange={(event) =>
+                      updateDiscoveryNumber("verificationCodeLength", Number(event.target.value), 4, 8)
+                    }
+                    data-testid="discovery-settings-verification-code-length"
+                    className="mt-1 w-full rounded-xl border-surface-200 bg-white text-ink-900 focus:border-brand-500 focus:ring-brand-500 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                  />
+                  <span className="mt-1 block text-xs text-ink-500 dark:text-slate-400">4 to 8 digits.</span>
+                </label>
+                <label className="block">
+                  Max verification attempts
+                  <input
+                    type="number"
+                    min={3}
+                    max={10}
+                    step={1}
+                    value={config.discovery.verificationMaxAttempts}
+                    onChange={(event) =>
+                      updateDiscoveryNumber("verificationMaxAttempts", Number(event.target.value), 3, 10)
+                    }
+                    data-testid="discovery-settings-verification-max-attempts"
+                    className="mt-1 w-full rounded-xl border-surface-200 bg-white text-ink-900 focus:border-brand-500 focus:ring-brand-500 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                  />
+                  <span className="mt-1 block text-xs text-ink-500 dark:text-slate-400">
+                    Lock after this many failed codes.
+                  </span>
+                </label>
+                <label className="block">
+                  Lockout duration (minutes)
+                  <input
+                    type="number"
+                    min={1}
+                    max={60}
+                    step={1}
+                    value={config.discovery.verificationLockMinutes}
+                    onChange={(event) =>
+                      updateDiscoveryNumber("verificationLockMinutes", Number(event.target.value), 1, 60)
+                    }
+                    data-testid="discovery-settings-verification-lock-minutes"
+                    className="mt-1 w-full rounded-xl border-surface-200 bg-white text-ink-900 focus:border-brand-500 focus:ring-brand-500 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                  />
+                  <span className="mt-1 block text-xs text-ink-500 dark:text-slate-400">
+                    How long invite verification is paused.
+                  </span>
+                </label>
               </div>
             </div>
 

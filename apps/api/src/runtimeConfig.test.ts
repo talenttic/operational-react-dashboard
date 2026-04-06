@@ -36,6 +36,13 @@ const baseConfig: RuntimePublicConfig = {
       rbacAudit: "RBAC Audit",
     },
   },
+  discovery: {
+    allowClientSessionCreation: false,
+    aiAssistEnabled: false,
+    verificationCodeLength: 6,
+    verificationMaxAttempts: 5,
+    verificationLockMinutes: 10,
+  },
   oidc: {
     discoveryUrl: "",
     clientId: "",
@@ -75,6 +82,14 @@ test("sanitizeRuntimeConfigPatch keeps only allowed runtime config patch fields"
       },
       ignored: "x",
     },
+    discovery: {
+      allowClientSessionCreation: true,
+      aiAssistEnabled: true,
+      verificationCodeLength: 7,
+      verificationMaxAttempts: 6,
+      verificationLockMinutes: 12,
+      ignored: "x",
+    },
     oidc: {
       discoveryUrl: "https://issuer/.well-known/openid-configuration",
       clientId: "client-id",
@@ -102,6 +117,13 @@ test("sanitizeRuntimeConfigPatch keeps only allowed runtime config patch fields"
         dashboard: "Home",
         logs: "Events",
       },
+    },
+    discovery: {
+      allowClientSessionCreation: true,
+      aiAssistEnabled: true,
+      verificationCodeLength: 7,
+      verificationMaxAttempts: 6,
+      verificationLockMinutes: 12,
     },
     oidc: {
       discoveryUrl: "https://issuer/.well-known/openid-configuration",

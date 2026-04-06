@@ -5,7 +5,7 @@ import routerBindings, {
   UnsavedChangesNotifier,
 } from "@refinedev/react-router-v6";
 import { type CSSProperties, type ReactNode, useEffect, useMemo, useState } from "react";
-import { matchPath, NavLink, Navigate, Route, Routes, useLocation } from "react-router-dom";
+import { Link, matchPath, NavLink, Navigate, Route, Routes, useLocation, useNavigate, useParams } from "react-router-dom";
 import { createLogEvent, type BrandingConfig, type PluginStatus, type RuntimePublicConfig } from "@shared";
 import { useLogStore } from "../logging/LogStore";
 import { buildDataProvider } from "../providers/buildDataProvider";
@@ -17,16 +17,23 @@ import type { AppPluginDefinition } from "../plugins/types";
 import { getSession } from "../auth/session";
 import { apiFetch } from "../auth/apiFetch";
 import { LoginPage } from "../pages/LoginPage";
+import { PasswordResetPage } from "../pages/PasswordResetPage";
 import { SettingsPage } from "../pages/SettingsPage";
 import { AdminPage } from "../pages/AdminPage";
+import { UserManagementPanel } from "../components/UserManagementPanel";
 import { SystemPage } from "../pages/SystemPage";
 import { RbacPage } from "../pages/RbacPage";
 import { RbacAuditPage } from "../pages/RbacAuditPage";
 import { AuthDiagnosticsPage } from "../pages/AuthDiagnosticsPage";
 import { StakeholderDocsPage } from "../pages/StakeholderDocsPage";
+import { DeveloperDocsPage } from "../pages/DeveloperDocsPage";
+import { DeveloperExamplesPage } from "../pages/DeveloperExamplesPage";
 import { ManualOnlyTestingPage } from "../pages/ManualTestingPage";
 import { AiTestingPage } from "../pages/AiTestingPage";
 import { ThemeToggle } from "../theme/ThemeToggle";
+import { DiscoveryStudioPage } from "../custom/pages/DiscoveryStudioPage";
+import { DiscoveryPrivacyPage } from "../custom/pages/DiscoveryPrivacyPage";
+import { DiscoveryLogoutPage } from "../custom/pages/DiscoveryLogoutPage";
 
 const DashboardIcon = () => (
   <svg viewBox="0 0 24 24" aria-hidden="true" className="h-5 w-5 fill-current">
@@ -55,6 +62,17 @@ const SettingsIcon = () => (
 const AdminIcon = () => (
   <svg viewBox="0 0 24 24" aria-hidden="true" className="h-5 w-5 fill-current">
     <path d="M12 2.5a.75.75 0 0 1 .67.41l2.18 4.4 4.85.7a.75.75 0 0 1 .42 1.28l-3.51 3.42.83 4.83a.75.75 0 0 1-1.09.79L12 16.03l-4.35 2.3a.75.75 0 0 1-1.09-.8l.83-4.82-3.51-3.42a.75.75 0 0 1 .42-1.28l4.85-.7 2.18-4.4A.75.75 0 0 1 12 2.5Z" />
+  </svg>
+);
+
+const StarIcon = ({ filled = false }: { filled?: boolean }) => (
+  <svg viewBox="0 0 24 24" aria-hidden="true" className="h-4 w-4">
+    <path
+      d="M12 2.5a.75.75 0 0 1 .67.41l2.18 4.4 4.85.7a.75.75 0 0 1 .42 1.28l-3.51 3.42.83 4.83a.75.75 0 0 1-1.09.79L12 16.03l-4.35 2.3a.75.75 0 0 1-1.09-.8l.83-4.82-3.51-3.42a.75.75 0 0 1 .42-1.28l4.85-.7 2.18-4.4A.75.75 0 0 1 12 2.5Z"
+      fill={filled ? "currentColor" : "none"}
+      stroke="currentColor"
+      strokeWidth="1.5"
+    />
   </svg>
 );
 
@@ -276,27 +294,53 @@ const aiTestingDocsEnabled =
 type ModuleNavItem = { label: string; to: string; icon: ReactNode };
 type PluginNavSection = { title: string; items: ModuleNavItem[] };
 
+type PinnedNavItem = { label: string; to: string };
+
+const PINNED_NAV_KEY = "admin_sidebar_pins";
+const SIDEBAR_OVERFLOW_KEY = "admin_sidebar_overflow";
+const OVERFLOW_VISIBLE_COUNT = 6;
+const MAX_PINNED_ITEMS = 6;
+
 const getPluginNavMeta = (plugin: AppPluginDefinition): { section: string; icon: ReactNode } => {
   const id = plugin.id;
-  if (id.includes("rag")) return { section: "AI & Knowledge", icon: <SparkIcon /> };
-  if (id.includes("ai-workflow")) return { section: "AI & Knowledge", icon: <SparkIcon /> };
+  if (id.includes("discovery-studio")) return { section: "Studios", icon: <SparkIcon /> };
+  if (id.includes("rag")) return { section: "Data", icon: <SparkIcon /> };
+  if (id.includes("database-explorer")) return { section: "Data", icon: <ServerIcon /> };
+  if (id.includes("ai-workflow")) return { section: "Automation", icon: <WorkflowsIcon /> };
   if (id.includes("campaign")) return { section: "Automation", icon: <WorkflowsIcon /> };
   if (id.includes("incident")) return { section: "Operations", icon: <DashboardIcon /> };
-  if (id.includes("approval")) return { section: "Operations", icon: <RbacIcon /> };
-  if (id.includes("policy")) return { section: "Operations", icon: <ShieldIcon /> };
+  if (id.includes("approval")) return { section: "Governance", icon: <RbacIcon /> };
+  if (id.includes("policy")) return { section: "Governance", icon: <ShieldIcon /> };
   if (id.includes("queue")) return { section: "Operations", icon: <WorkflowsIcon /> };
   if (id.includes("cron")) return { section: "Operations", icon: <ClockIcon /> };
   if (id.includes("change")) return { section: "Operations", icon: <SettingsIcon /> };
-  if (id.includes("webhook")) return { section: "Operations", icon: <PlugIcon /> };
+  if (id.includes("webhook")) return { section: "Integrations", icon: <PlugIcon /> };
   if (id.includes("notification")) return { section: "Operations", icon: <BellIcon /> };
   if (id.includes("retention")) return { section: "Governance", icon: <LogsIcon /> };
   if (id.includes("compliance")) return { section: "Governance", icon: <ShieldIcon /> };
-  if (id.includes("credential")) return { section: "Governance", icon: <RbacIcon /> };
+  if (id.includes("credential")) return { section: "Tools", icon: <RbacIcon /> };
   if (id.includes("tenant")) return { section: "Governance", icon: <SystemIcon /> };
   if (id.includes("integration")) return { section: "Integrations", icon: <PlugIcon /> };
+  if (id.includes("api-gateway")) return { section: "Integrations", icon: <PlugIcon /> };
+  if (id.includes("workflow-interop")) return { section: "Integrations", icon: <PlugIcon /> };
+  if (id.includes("email-provider")) return { section: "Tools", icon: <SettingsIcon /> };
+  if (id.includes("qa")) return { section: "Tools", icon: <SettingsIcon /> };
+  if (id.includes("pdf")) return { section: "Reporting", icon: <LogsIcon /> };
   if (id.includes("automations")) return { section: "Integrations", icon: <ServerIcon /> };
   return { section: "Automation", icon: <ServerIcon /> };
 };
+
+const navSectionOrder = [
+  "Core",
+  "Studios",
+  "Automation",
+  "Operations",
+  "Governance",
+  "Integrations",
+  "Data",
+  "Tools",
+  "Reporting",
+];
 
 const defaultBranding: BrandingConfig = {
   appName: "Admin Console",
@@ -308,6 +352,7 @@ const defaultBranding: BrandingConfig = {
     logs: "Logs",
     settings: "Settings",
     admin: "Admin",
+    users: "Users",
     authDiagnostics: "Auth",
     rbac: "RBAC",
     rbacAudit: "RBAC Audit",
@@ -326,6 +371,7 @@ const AppShell = ({
   const session = getSession();
   const { mutate: logout } = useLogout();
   const { data: canAdmin } = useCan({ resource: "admin", action: "list" });
+  const { data: canUsersList } = useCan({ resource: "users", action: "list" });
   const { data: canRbac } = useCan({ resource: "rbac.roles", action: "list" });
   const { data: canLogs } = useCan({ resource: "logs", action: "list" });
   const { data: canNotifications } = useCan({ resource: "notifications", action: "list" });
@@ -341,6 +387,33 @@ const AppShell = ({
   const [collapsedSections, setCollapsedSections] = useState<Record<string, boolean>>(() => {
     try {
       const raw = window.localStorage.getItem(SIDEBAR_SECTION_STATE_KEY);
+      if (!raw) {
+        return {};
+      }
+      const parsed = JSON.parse(raw) as Record<string, boolean>;
+      return parsed && typeof parsed === "object" ? parsed : {};
+    } catch {
+      return {};
+    }
+  });
+  const [pinnedItems, setPinnedItems] = useState<PinnedNavItem[]>(() => {
+    try {
+      const raw = window.localStorage.getItem(PINNED_NAV_KEY);
+      if (!raw) {
+        return [];
+      }
+      const parsed = JSON.parse(raw) as PinnedNavItem[];
+      if (!Array.isArray(parsed)) {
+        return [];
+      }
+      return parsed.filter((item) => typeof item?.to === "string" && typeof item?.label === "string");
+    } catch {
+      return [];
+    }
+  });
+  const [expandedOverflowSections, setExpandedOverflowSections] = useState<Record<string, boolean>>(() => {
+    try {
+      const raw = window.localStorage.getItem(SIDEBAR_OVERFLOW_KEY);
       if (!raw) {
         return {};
       }
@@ -369,6 +442,22 @@ const AppShell = ({
     }
   }, [collapsedSections]);
 
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(PINNED_NAV_KEY, JSON.stringify(pinnedItems));
+    } catch {
+      // Ignore storage errors in restricted environments.
+    }
+  }, [pinnedItems]);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(SIDEBAR_OVERFLOW_KEY, JSON.stringify(expandedOverflowSections));
+    } catch {
+      // Ignore storage errors in restricted environments.
+    }
+  }, [expandedOverflowSections]);
+
   const coreNavItems = useMemo(
     () => [
       { label: branding.navLabels.dashboard, to: "/", icon: <DashboardIcon /> },
@@ -376,6 +465,28 @@ const AppShell = ({
     ],
     [branding.navLabels.dashboard, branding.navLabels.workflows],
   );
+
+  const pinItem = (item: ModuleNavItem) => {
+    setPinnedItems((prev) => {
+      if (prev.some((pinned) => pinned.to === item.to)) {
+        return prev;
+      }
+      if (prev.length >= MAX_PINNED_ITEMS) {
+        return prev;
+      }
+      return [...prev, { label: item.label, to: item.to }];
+    });
+  };
+
+  const unpinItem = (item: ModuleNavItem) => {
+    setPinnedItems((prev) => prev.filter((pinned) => pinned.to !== item.to));
+  };
+
+  const isPinned = (item: ModuleNavItem) => pinnedItems.some((pinned) => pinned.to === item.to);
+
+  const toggleOverflow = (sectionTitle: string) => {
+    setExpandedOverflowSections((prev) => ({ ...prev, [sectionTitle]: !prev[sectionTitle] }));
+  };
 
   const notificationsRoute = useMemo(
     () => activePlugins.find((plugin) => plugin.id.includes("notification"))?.route.path ?? "/plugins/notifications",
@@ -402,13 +513,38 @@ const AppShell = ({
     }
 
     return Array.from(sections.entries())
-      .sort(([a], [b]) => a.localeCompare(b))
-      .map(([title, items]) => ({ title, items }));
+      .sort(([a], [b]) => {
+        const indexA = navSectionOrder.indexOf(a);
+        const indexB = navSectionOrder.indexOf(b);
+        if (indexA === -1 && indexB === -1) return a.localeCompare(b);
+        if (indexA === -1) return 1;
+        if (indexB === -1) return -1;
+        return indexA - indexB;
+      })
+      .map(([title, items]) => ({
+        title,
+        items: items.sort((left, right) => left.label.localeCompare(right.label)),
+      }));
   }, [activePlugins]);
 
+  const pinnedNavSection = useMemo<PluginNavSection | null>(() => {
+    if (pinnedItems.length === 0) {
+      return null;
+    }
+    const allItems = [...coreNavItems, ...pluginNavSections.flatMap((section) => section.items)];
+    const resolved = pinnedItems
+      .map((pinned) => allItems.find((item) => item.to === pinned.to) ?? { ...pinned, icon: <StarIcon /> })
+      .filter(Boolean) as ModuleNavItem[];
+    return { title: "Pinned", items: resolved };
+  }, [pinnedItems, coreNavItems, pluginNavSections]);
+
   const moduleNavSections = useMemo<PluginNavSection[]>(
-    () => [{ title: "Core", items: coreNavItems }, ...pluginNavSections],
-    [coreNavItems, pluginNavSections],
+    () => [
+      ...(pinnedNavSection ? [pinnedNavSection] : []),
+      { title: "Core", items: coreNavItems },
+      ...pluginNavSections,
+    ],
+    [coreNavItems, pluginNavSections, pinnedNavSection],
   );
 
   const adminNavItems = useMemo(() => {
@@ -421,6 +557,9 @@ const AppShell = ({
     if (canAdmin?.can) {
       items.push({ label: branding.navLabels.admin, to: "/admin", icon: <AdminIcon /> });
     }
+    if (canUsersList?.can) {
+      items.push({ label: branding.navLabels.users, to: "/admin/users", icon: <AdminIcon /> });
+    }
     if (canRbac?.can) {
       items.push({ label: branding.navLabels.rbac, to: "/admin/rbac", icon: <RbacIcon /> });
       items.push({ label: branding.navLabels.rbacAudit, to: "/admin/rbac/audit", icon: <LogsIcon /> });
@@ -429,10 +568,12 @@ const AppShell = ({
   }, [
     branding.navLabels.admin,
     branding.navLabels.authDiagnostics,
+    branding.navLabels.users,
     branding.navLabels.rbac,
     branding.navLabels.rbacAudit,
     branding.navLabels.settings,
     canAdmin?.can,
+    canUsersList?.can,
     canRbac?.can,
   ]);
 
@@ -447,12 +588,15 @@ const AppShell = ({
       "/system/plugins": "System Plugins",
       "/system/config": "System Config",
       "/admin": branding.navLabels.admin,
+      "/admin/users": branding.navLabels.users,
       "/admin/rbac": branding.navLabels.rbac,
       "/admin/rbac/users": "RBAC User Assignments",
       "/admin/rbac/files": "RBAC File Access",
       "/admin/rbac/audit": branding.navLabels.rbacAudit,
       "/admin/auth-diagnostics": branding.navLabels.authDiagnostics,
       "/stakeholder-docs": "Stakeholder Docs",
+      "/developer-docs": "Developer Docs",
+      "/developer-docs/examples": "Developer Examples",
       "/manual-testing": "Manual Testing",
       "/ai-testing": "AI Testing",
       "/settings/rbac": branding.navLabels.rbac,
@@ -473,6 +617,7 @@ const AppShell = ({
     branding.navLabels.authDiagnostics,
     branding.navLabels.dashboard,
     branding.navLabels.logs,
+    branding.navLabels.users,
     branding.navLabels.rbac,
     branding.navLabels.rbacAudit,
     branding.navLabels.settings,
@@ -585,21 +730,68 @@ const AppShell = ({
                 ) : null}
                 {sidebarCollapsed || !collapsedSections[section.title] ? (
                   <nav className="mt-2 space-y-1">
-                    {section.items.map((item) => (
-                      <NavLink
-                        key={item.to}
-                        to={item.to}
-                        className={(state) => sidebarLinkClass({ isActive: state.isActive, isCollapsed: sidebarCollapsed })}
-                        style={({ isActive }) => (isActive ? { backgroundColor: "var(--brand-primary)" } : undefined)}
-                        end={item.to === "/"}
-                        onClick={() => setSidebarOpen(false)}
-                        title={item.label}
+                    {(expandedOverflowSections[section.title]
+                      ? section.items
+                      : section.items.slice(0, OVERFLOW_VISIBLE_COUNT)
+                    ).map((item) => {
+                      const pinned = isPinned(item);
+                      return (
+                        <div key={item.to} className="group flex items-center gap-1">
+                          <NavLink
+                            to={item.to}
+                            className={(state) =>
+                              `${sidebarLinkClass({ isActive: state.isActive, isCollapsed: sidebarCollapsed })} flex-1`
+                            }
+                            style={({ isActive }) => (isActive ? { backgroundColor: "var(--brand-primary)" } : undefined)}
+                            end={item.to === "/"}
+                            onClick={() => setSidebarOpen(false)}
+                            title={item.label}
+                          >
+                            {item.icon}
+                            {!sidebarCollapsed ? <span>{item.label}</span> : null}
+                          </NavLink>
+                          {!sidebarCollapsed ? (
+                            <button
+                              type="button"
+                              className="rounded-lg px-2 py-1 text-ink-500 hover:bg-surface-100 hover:text-ink-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-white"
+                              title={pinned ? "Unpin" : "Pin"}
+                              onClick={(event) => {
+                                event.preventDefault();
+                                event.stopPropagation();
+                                if (pinned) {
+                                  unpinItem(item);
+                                } else {
+                                  pinItem(item);
+                                }
+                              }}
+                            >
+                              <StarIcon filled={pinned} />
+                            </button>
+                          ) : null}
+                        </div>
+                      );
+                    })}
+                    {section.items.length > OVERFLOW_VISIBLE_COUNT ? (
+                      <button
+                        type="button"
+                        onClick={() => toggleOverflow(section.title)}
+                        className="mt-1 w-full rounded-lg px-2 py-1 text-left text-xs font-semibold uppercase tracking-wide text-ink-500 hover:bg-surface-100 dark:text-slate-400 dark:hover:bg-slate-800"
                       >
-                        {item.icon}
-                        {!sidebarCollapsed ? <span>{item.label}</span> : null}
-                      </NavLink>
-                    ))}
+                        {expandedOverflowSections[section.title]
+                          ? "Show less"
+                          : `Show ${section.items.length - OVERFLOW_VISIBLE_COUNT} more`}
+                      </button>
+                    ) : null}
                   </nav>
+                ) : null}
+                {section.title === "Pinned" && !sidebarCollapsed && pinnedItems.length > 0 ? (
+                  <button
+                    type="button"
+                    onClick={() => setPinnedItems([])}
+                    className="mt-2 w-full rounded-lg px-2 py-1 text-left text-xs font-semibold uppercase tracking-wide text-ink-500 hover:bg-surface-100 dark:text-slate-400 dark:hover:bg-slate-800"
+                  >
+                    Reset pins
+                  </button>
                 ) : null}
               </div>
             ))}
@@ -646,6 +838,26 @@ const AppShell = ({
                 </p>
               ) : null}
               <nav className="mt-2 space-y-1">
+                <NavLink
+                  to="/developer-docs"
+                  className={(state) => sidebarLinkClass({ isActive: state.isActive, isCollapsed: sidebarCollapsed })}
+                  style={({ isActive }) => (isActive ? { backgroundColor: "var(--brand-primary)" } : undefined)}
+                  onClick={() => setSidebarOpen(false)}
+                  title="Developer Docs"
+                >
+                  <BookIcon />
+                  {!sidebarCollapsed ? <span>Developer Docs</span> : null}
+                </NavLink>
+                <NavLink
+                  to="/developer-docs/examples"
+                  className={(state) => sidebarLinkClass({ isActive: state.isActive, isCollapsed: sidebarCollapsed })}
+                  style={({ isActive }) => (isActive ? { backgroundColor: "var(--brand-primary)" } : undefined)}
+                  onClick={() => setSidebarOpen(false)}
+                  title="Developer Examples"
+                >
+                  <BookIcon />
+                  {!sidebarCollapsed ? <span>Developer Examples</span> : null}
+                </NavLink>
                 <NavLink
                   to="/stakeholder-docs"
                   className={(state) => sidebarLinkClass({ isActive: state.isActive, isCollapsed: sidebarCollapsed })}
@@ -752,6 +964,125 @@ const AppShell = ({
   );
 };
 
+const DiscoveryClientShell = ({
+  children,
+  branding,
+  mode = "admin",
+  inviteToken,
+  showLogout = true,
+}: {
+  children: ReactNode;
+  branding: BrandingConfig;
+  mode?: "admin" | "invite";
+  inviteToken?: string;
+  showLogout?: boolean;
+}) => {
+  const { mutate: logout } = useLogout();
+  const navigate = useNavigate();
+  const session = getSession();
+
+  const handleDiscoveryLogout = async () => {
+    if (!inviteToken) {
+      navigate("/discovery/logout");
+      return;
+    }
+    const key = `discovery_access_${inviteToken}`;
+    const accessToken = localStorage.getItem(key);
+    localStorage.removeItem(key);
+    if (accessToken) {
+      await apiFetch(`${API_URL}/plugin/discovery-studio/invite/${encodeURIComponent(inviteToken)}/logout`, {
+        method: "POST",
+        headers: {
+          "x-discovery-access-token": accessToken,
+        },
+      }).catch(() => undefined);
+    }
+    navigate(`/discovery/invite/${inviteToken}/logout`);
+  };
+
+  return (
+    <div className="min-h-screen bg-slate-50 dark:bg-slate-950">
+      <header className="border-b border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
+        <div className="mx-auto flex w-full max-w-5xl items-center justify-between px-6 py-4">
+          <div className="flex items-center gap-3">
+            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-slate-900 text-white font-semibold">
+              DS
+            </div>
+            <div>
+              <p className="text-sm font-semibold text-slate-900 dark:text-white">{branding.appName || "Discovery Studio"}</p>
+              <p className="text-xs text-slate-500 dark:text-slate-400">Client Discovery Portal</p>
+            </div>
+          </div>
+          <div className="flex items-center gap-3 text-sm text-slate-500 dark:text-slate-400">
+            {session?.user?.email ? (
+              <span className="flex items-center gap-2">
+                <span className="text-xs uppercase tracking-[0.18em] text-slate-400 dark:text-slate-500">Signed in as</span>
+                <span className="truncate max-w-[220px] text-slate-700 dark:text-slate-200">{session.user.email}</span>
+              </span>
+            ) : null}
+            <Link
+              to="/discovery/privacy"
+              className="rounded-lg border border-slate-200 px-3 py-1 text-xs font-semibold text-slate-700 dark:border-slate-700 dark:text-slate-200"
+              data-testid="discovery-privacy-link"
+            >
+              Privacy
+            </Link>
+            <ThemeToggle />
+            {showLogout ? (
+              <button
+                className="rounded-lg border border-slate-200 px-3 py-1 text-xs font-semibold text-slate-700 dark:border-slate-700 dark:text-slate-200"
+                onClick={() => (mode === "invite" ? handleDiscoveryLogout() : logout())}
+                data-testid="discovery-logout-button"
+              >
+                Sign out
+              </button>
+            ) : null}
+          </div>
+        </div>
+      </header>
+      <main>{children}</main>
+    </div>
+  );
+};
+
+const DiscoveryInviteRoute = ({
+  branding,
+  allowClientSessionCreation,
+  verificationCodeLength,
+}: {
+  branding: BrandingConfig;
+  allowClientSessionCreation: boolean;
+  verificationCodeLength?: number;
+}) => {
+  const params = useParams();
+  const token = params.token;
+  if (!token) {
+    return <Navigate to="/login" replace />;
+  }
+  return (
+    <DiscoveryClientShell branding={branding} mode="invite" inviteToken={token}>
+      <DiscoveryStudioPage
+        variant="client"
+        inviteToken={token}
+        allowClientSessionCreation={allowClientSessionCreation}
+        verificationCodeLength={verificationCodeLength}
+      />
+    </DiscoveryClientShell>
+  );
+};
+
+const DiscoveryPrivacyRoute = ({ branding }: { branding: BrandingConfig }) => (
+  <DiscoveryClientShell branding={branding} mode="invite" showLogout={false}>
+    <DiscoveryPrivacyPage />
+  </DiscoveryClientShell>
+);
+
+const DiscoveryLogoutRoute = ({ branding }: { branding: BrandingConfig }) => (
+  <DiscoveryClientShell branding={branding} mode="invite" showLogout={false}>
+    <DiscoveryLogoutPage />
+  </DiscoveryClientShell>
+);
+
 export const App = () => {
   const { pushLog } = useLogStore();
   const location = useLocation();
@@ -765,6 +1096,8 @@ export const App = () => {
   const activePlugins = getActivePlugins(pluginStatuses);
   const allPlugins = getAllPlugins(pluginStatuses);
   const branding = runtimeConfig?.branding ?? defaultBranding;
+  const allowClientSessionCreation = runtimeConfig?.discovery?.allowClientSessionCreation ?? false;
+  const inviteVerificationCodeLength = runtimeConfig?.discovery?.verificationCodeLength;
 
   useEffect(() => {
     void fetchPublicRuntimeConfig()
@@ -830,6 +1163,30 @@ export const App = () => {
     >
       <Routes>
         <Route path="/login" element={<LoginPage />} />
+        <Route path="/reset-password" element={<PasswordResetPage />} />
+        <Route path="/discovery/privacy" element={<DiscoveryPrivacyRoute branding={branding} />} />
+        <Route path="/discovery/invite/:token/logout" element={<DiscoveryLogoutRoute branding={branding} />} />
+        <Route path="/discovery/logout" element={<DiscoveryLogoutRoute branding={branding} />} />
+        <Route
+          path="/discovery/*"
+          element={
+            <RequirePermission resource="discovery" action="list">
+              <DiscoveryClientShell branding={branding} mode="admin">
+                <DiscoveryStudioPage variant="client" />
+              </DiscoveryClientShell>
+            </RequirePermission>
+          }
+        />
+        <Route
+          path="/discovery/invite/:token"
+          element={
+            <DiscoveryInviteRoute
+              branding={branding}
+              allowClientSessionCreation={allowClientSessionCreation}
+              verificationCodeLength={inviteVerificationCodeLength}
+            />
+          }
+        />
         <Route
           path="/settings"
           element={
@@ -943,6 +1300,16 @@ export const App = () => {
           }
         />
         <Route
+          path="/admin/users"
+          element={
+            <RequirePermission resource="users" action="list">
+              <AppShell activePlugins={activePlugins} branding={branding}>
+                <UserManagementPanel />
+              </AppShell>
+            </RequirePermission>
+          }
+        />
+        <Route
           path="/admin/rbac"
           element={
             <RequirePermission resource="rbac.roles" action="list">
@@ -980,6 +1347,26 @@ export const App = () => {
                 <RbacAuditPage />
               </AppShell>
             </RequirePermission>
+          }
+        />
+        <Route
+          path="/developer-docs"
+          element={
+            <RequireAuth>
+              <AppShell activePlugins={activePlugins} branding={branding}>
+                <DeveloperDocsPage />
+              </AppShell>
+            </RequireAuth>
+          }
+        />
+        <Route
+          path="/developer-docs/examples"
+          element={
+            <RequireAuth>
+              <AppShell activePlugins={activePlugins} branding={branding}>
+                <DeveloperExamplesPage />
+              </AppShell>
+            </RequireAuth>
           }
         />
         <Route
