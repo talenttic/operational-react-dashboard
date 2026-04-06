@@ -271,6 +271,31 @@ export const ComplianceCenterPage = () => {
                     </button>
                   </div>
                 </div>
+                <div className="mt-3 flex flex-wrap items-center gap-2 text-xs text-ink-600 dark:text-slate-300">
+                  <span className="font-semibold uppercase tracking-[0.18em] text-ink-400 dark:text-slate-500">
+                    Quick filters
+                  </span>
+                  <button
+                    type="button"
+                    className={secondaryButtonClass}
+                    onClick={() => {
+                      setDomainFilter("admin");
+                      setQueryFilter("discovery.");
+                    }}
+                  >
+                    Discovery Studio
+                  </button>
+                  <button
+                    type="button"
+                    className={secondaryButtonClass}
+                    onClick={() => {
+                      setDomainFilter("");
+                      setQueryFilter("");
+                    }}
+                  >
+                    Clear
+                  </button>
+                </div>
               </SurfaceCard>
 
               <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">

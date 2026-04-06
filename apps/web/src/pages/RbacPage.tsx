@@ -4,6 +4,7 @@ import { NavLink, useLocation } from "react-router-dom";
 import { apiFetch } from "../auth/apiFetch";
 import { API_URL } from "../config/runtime";
 import { SectionHeader, SurfaceCard } from "../components/Infographic";
+import { UserManagementPanel } from "../components/UserManagementPanel";
 
 interface RbacRole {
   id: string;
@@ -61,14 +62,12 @@ export const RbacPage = () => {
   const [permissionSearch, setPermissionSearch] = useState("");
 
   const [fileGrants, setFileGrants] = useState<FileGrant[]>([]);
-  const [userRoles, setUserRoles] = useState<string[]>([]);
 
   const [newRoleName, setNewRoleName] = useState("");
   const [newRoleDescription, setNewRoleDescription] = useState("");
   const [editRoleName, setEditRoleName] = useState("");
   const [editRoleDescription, setEditRoleDescription] = useState("");
 
-  const [targetUserId, setTargetUserId] = useState("local-admin");
   const [fileFilterPath, setFileFilterPath] = useState("");
   const [grantFilePath, setGrantFilePath] = useState("");
   const [grantSubjectType, setGrantSubjectType] = useState<"role" | "user">("role");
@@ -83,14 +82,12 @@ export const RbacPage = () => {
   const { data: canUpdateRole } = useCan({ resource: "rbac.roles", action: "update" });
   const { data: canDeleteRole } = useCan({ resource: "rbac.roles", action: "delete" });
   const { data: canUpdatePermissions } = useCan({ resource: "rbac.permissions", action: "update" });
-  const { data: canUpdateAssignments } = useCan({ resource: "rbac.assignments", action: "update" });
   const { data: canShareFiles } = useCan({ resource: "files", action: "share" });
 
   const createRoleDisabled = !canCreateRole?.can;
   const updateRoleDisabled = !canUpdateRole?.can;
   const deleteRoleDisabled = !canDeleteRole?.can;
   const updatePermissionsDisabled = !canUpdatePermissions?.can;
-  const updateAssignmentsDisabled = !canUpdateAssignments?.can;
   const saveFileGrantDisabled = !canShareFiles?.can;
 
   const selectedRole = useMemo(
@@ -189,21 +186,6 @@ export const RbacPage = () => {
     setLoading(false);
   };
 
-  const loadUserRoles = async () => {
-    if (!targetUserId.trim()) {
-      throw new Error("User id is required.");
-    }
-
-    const response = await apiFetch(`${API_URL}/rbac/users/${encodeURIComponent(targetUserId)}/roles`);
-
-    if (!response.ok) {
-      throw new Error(await readError(response));
-    }
-
-    const payload = (await response.json()) as { data?: string[] };
-    setUserRoles(Array.isArray(payload.data) ? payload.data : []);
-  };
-
   const loadFileGrants = async (filePath?: string) => {
     const query = filePath ? `?filePath=${encodeURIComponent(filePath)}` : "";
     const response = await apiFetch(`${API_URL}/rbac/files/access${query}`);
@@ -219,7 +201,7 @@ export const RbacPage = () => {
   useEffect(() => {
     void runSafely(async () => {
       try {
-        await Promise.all([loadRolesAndPermissions(), loadUserRoles(), loadFileGrants()]);
+        await Promise.all([loadRolesAndPermissions(), loadFileGrants()]);
       } finally {
         setLoading(false);
       }
@@ -237,6 +219,7 @@ export const RbacPage = () => {
     setEditRoleName(selectedRole.name);
     setEditRoleDescription(selectedRole.description);
   }, [selectedRole]);
+
 
   const togglePermission = (key: string) => {
     setSelectedPermissionKeys((current) =>
@@ -324,24 +307,6 @@ export const RbacPage = () => {
       setMessage("Role deleted.");
     });
 
-  const saveUserRoles = () =>
-    runSafely(async () => {
-      if (!targetUserId.trim()) {
-        throw new Error("User id is required.");
-      }
-
-      const response = await apiFetch(`${API_URL}/rbac/users/${encodeURIComponent(targetUserId)}/roles`, {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ roles: userRoles }),
-      });
-
-      if (!response.ok) {
-        throw new Error(await readError(response));
-      }
-
-      setMessage(`Roles saved for user ${targetUserId}.`);
-    });
 
   const saveFileGrant = () =>
     runSafely(async () => {
@@ -616,66 +581,7 @@ export const RbacPage = () => {
         </div>
       ) : null}
 
-      {activeSection === "users" ? (
-        <SurfaceCard className="space-y-4 p-5">
-          <h2 className="text-lg font-bold text-ink-900 dark:text-white">User role assignments</h2>
-          <p className="text-sm text-ink-500 dark:text-slate-400">
-            Enter an application user id, load current roles, then save changes.
-          </p>
-          <div className="grid grid-cols-1 gap-3 lg:grid-cols-[1fr_auto_auto]">
-            <input
-              className={inputClass}
-              value={targetUserId}
-              onChange={(event) => setTargetUserId(event.target.value)}
-              placeholder="User id (e.g. user_1234)"
-            />
-            <button type="button" className={buttonClass} onClick={() => void runSafely(loadUserRoles)}>
-              Load user roles
-            </button>
-            <button
-              type="button"
-              className={primaryButtonClass}
-              onClick={() => void saveUserRoles()}
-              disabled={updateAssignmentsDisabled}
-              title={canUpdateAssignments?.reason}
-            >
-              Save user roles
-            </button>
-          </div>
-
-          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-3">
-            {roles.map((role) => (
-              <label
-                key={role.id}
-                className="flex items-start gap-2 rounded-lg border border-surface-200 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-900"
-              >
-                <input
-                  type="checkbox"
-                  checked={userRoles.includes(role.name)}
-                  onChange={() =>
-                    setUserRoles((current) =>
-                      current.includes(role.name)
-                        ? current.filter((name) => name !== role.name)
-                        : [...current, role.name],
-                    )
-                  }
-                  className="mt-0.5 h-4 w-4 rounded border-slate-300 text-brand-600 focus:ring-brand-500"
-                  disabled={updateAssignmentsDisabled}
-                />
-                <span>
-                  <span className="block font-medium text-ink-800 dark:text-slate-200">{role.name}</span>
-                  <span className="text-xs text-ink-500 dark:text-slate-400">{role.description || "No description"}</span>
-                </span>
-              </label>
-            ))}
-          </div>
-          {updateAssignmentsDisabled ? (
-            <p className="text-xs text-ink-500 dark:text-slate-400">
-              Read-only: {canUpdateAssignments?.reason ?? "Missing permission: rbac.assignments:update"}
-            </p>
-          ) : null}
-        </SurfaceCard>
-      ) : null}
+      {activeSection === "users" ? <UserManagementPanel /> : null}
 
       {activeSection === "files" ? (
         <div className="grid grid-cols-1 gap-6 xl:grid-cols-[460px_1fr]">

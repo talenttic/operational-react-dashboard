@@ -1,4 +1,5 @@
-import { type ReactNode, useMemo } from "react";
+import { type ReactNode, useMemo, useRef } from "react";
+import { useNavigate } from "react-router-dom";
 import type { AppPluginDefinition } from "../plugins/types";
 import { SectionHeader, SurfaceCard } from "../components/Infographic";
 
@@ -47,6 +48,9 @@ const CodeBlock = ({ children }: { children: ReactNode }) => (
 );
 
 export const StakeholderDocsPage = ({ activePlugins }: StakeholderDocsPageProps) => {
+  const developerOnboardingRef = useRef<HTMLDivElement | null>(null);
+  const navigate = useNavigate();
+
   const presentSummary = useMemo(() => {
     const pluginCount = activePlugins.filter((plugin) => plugin.route.path.startsWith("/plugins")).length;
     const coreCount = activePlugins.length - pluginCount;
@@ -76,6 +80,19 @@ export const StakeholderDocsPage = ({ activePlugins }: StakeholderDocsPageProps)
         subtitle="Comprehensive stakeholder documentation for leadership, engineering, and operations teams."
         badges={["Enterprise", "Production-Ready", "v1.0"]}
       />
+
+      <SurfaceCard className="p-4">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-xs font-semibold uppercase tracking-wide text-ink-600 dark:text-slate-300">Quick Links</span>
+          <button
+            type="button"
+            onClick={() => developerOnboardingRef.current?.scrollIntoView({ behavior: "smooth", block: "start" })}
+            className="rounded-lg border border-brand-500 bg-brand-500 px-3 py-1.5 text-xs font-medium text-white"
+          >
+            Developer Onboarding
+          </button>
+        </div>
+      </SurfaceCard>
 
       {/* Section 1: Executive Summary */}
       <SurfaceCard className="p-6">
@@ -500,9 +517,83 @@ export const StakeholderDocsPage = ({ activePlugins }: StakeholderDocsPageProps)
         </div>
       </SurfaceCard>
 
-      {/* Section 12: Documentation and QA Coverage */}
+      {/* Section 12: Developer Onboarding */}
+      <div ref={developerOnboardingRef}>
+        <SurfaceCard className="p-6">
+          <SectionTitle number="12" title="Developer Onboarding: First Workflow and Pipeline" />
+          <div className="mt-3 flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={() => navigate("/system/plugins")}
+              className="rounded-lg border border-surface-300 bg-white px-3 py-1.5 text-xs font-medium text-ink-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+            >
+              Open Plugin Status
+            </button>
+            <button
+              type="button"
+              onClick={() => navigate("/workflows")}
+              className="rounded-lg border border-brand-500 bg-brand-500 px-3 py-1.5 text-xs font-medium text-white"
+            >
+              Open Workflows
+            </button>
+            <button
+              type="button"
+              onClick={() => navigate("/plugins/campaign-pipelines")}
+              className="rounded-lg border border-brand-500 bg-brand-500 px-3 py-1.5 text-xs font-medium text-white"
+            >
+              Open Campaign Pipelines
+            </button>
+            <button
+              type="button"
+              onClick={() => navigate("/plugins/ai-workflows")}
+              className="rounded-lg border border-surface-300 bg-white px-3 py-1.5 text-xs font-medium text-ink-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+            >
+              Open AI Workflows
+            </button>
+          </div>
+          <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-2">
+            <InfoBlock title="After Clone and Bootstrap">
+              <BulletList items={[
+                "Run npm run bootstrap and npm run dev:all",
+                "Sign in with seeded admin credentials",
+                "Confirm plugin status in /system/plugins",
+                "Use docs/quick-start.md as the operator checklist",
+              ]} />
+            </InfoBlock>
+            <InfoBlock title="Create First Workflow">
+              <BulletList items={[
+                "Open /workflows and select campaign profile",
+                "Create a workflow from Pipeline Link section",
+                "Configure Workflow Integrations (webhook, notifications, cron, approval, rules)",
+                "Run workflow and review execution/event timeline",
+              ]} />
+            </InfoBlock>
+            <InfoBlock title="Complete First Pipeline (A-F)">
+              <BulletList items={[
+                "Open /plugins/campaign-pipelines",
+                "Validate brief, evaluate signals, generate concept",
+                "Dispatch and execute production, then QA decision",
+                "Publish distribution and validate dashboard/health",
+              ]} />
+            </InfoBlock>
+            <InfoBlock title="Integration Composition Model">
+              <BulletList items={[
+                "Workflow = execution definition",
+                "Profile = runtime configuration and tier rules",
+                "Integrations = webhook/notification/cron/approval/policy bindings",
+                "Runs = immutable execution records with timeline events",
+              ]} />
+              <p className="mt-2 text-xs text-ink-500 dark:text-slate-400">
+                Reference: <CodeBlock>docs/workflow-pipelines/arc-campaign-workflow.md</CodeBlock>
+              </p>
+            </InfoBlock>
+          </div>
+        </SurfaceCard>
+      </div>
+
+      {/* Section 13: Documentation and QA Coverage */}
       <SurfaceCard className="p-6">
-        <SectionTitle number="12" title="Documentation and QA Coverage" />
+        <SectionTitle number="13" title="Documentation and QA Coverage" />
         <div className="mt-4 grid grid-cols-1 gap-4 md:grid-cols-2">
           <InfoBlock title="Stakeholder Docs (This UI)">
             <p>
@@ -547,7 +638,7 @@ export const StakeholderDocsPage = ({ activePlugins }: StakeholderDocsPageProps)
       <SurfaceCard className="p-6">
         <div className="text-center text-xs text-ink-500 dark:text-slate-400">
           <p>Enterprise Control Plane Template v1.0</p>
-          <p className="mt-1">Last Updated: 2026-03-30</p>
+          <p className="mt-1">Last Updated: 2026-04-04</p>
           <p className="mt-1">For questions or feedback, contact the platform team.</p>
         </div>
       </SurfaceCard>

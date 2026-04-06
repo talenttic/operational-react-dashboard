@@ -162,6 +162,12 @@ export const AdminPage = () => {
               RBAC Manager
             </Link>
             <Link
+              to="/admin/users"
+              className="inline-flex rounded-xl bg-brand-500 px-3 py-1.5 text-xs font-semibold text-white"
+            >
+              Users
+            </Link>
+            <Link
               to="/logs"
               className="inline-flex rounded-xl bg-brand-500 px-3 py-1.5 text-xs font-semibold text-white"
             >

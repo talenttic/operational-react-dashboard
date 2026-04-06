@@ -1,9 +1,11 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useCan } from "@refinedev/core";
 import { useNavigate } from "react-router-dom";
 import type { PluginCapabilityDescriptor } from "@shared";
 import { buildWorkflowProvider } from "../workflows/workflowProvider";
 import { useLogStore } from "../logging/LogStore";
 import { SectionHeader, SurfaceCard } from "../components/Infographic";
+import { WorkflowTimelinePanel, type WorkflowTimelineEventBase } from "../components/WorkflowTimelinePanel";
 import { apiFetch } from "../auth/apiFetch";
 import { API_URL } from "../config/runtime";
 
@@ -52,6 +54,7 @@ interface CampaignWorkflowIntegrations {
 interface CampaignWorkflowExecution {
   id: string;
   workflowId: string;
+  workflowName?: string;
   triggerType: "manual" | "webhook" | "cron";
   status: "completed" | "paused" | "failed";
   pauseReason: string | null;
@@ -68,12 +71,45 @@ interface CampaignWorkflowEvent {
   createdAt: string;
 }
 
+interface CampaignPipelineSampleSummary {
+  id: string;
+  name: string;
+  profileId: string;
+  description: string;
+  dependencies: string[];
+  composition: {
+    pluginRefs: string[];
+    integrationRefs: string[];
+    dataFlow: string[];
+  };
+  defaultTriggerType: "manual" | "webhook" | "cron";
+}
+
+interface CampaignPipelineSampleDetail extends CampaignPipelineSampleSummary {
+  integrations: {
+    webhook: Record<string, unknown> | null;
+    notifications: Record<string, unknown> | null;
+    cron: Record<string, unknown> | null;
+    approval: Record<string, unknown> | null;
+    rules: Record<string, unknown> | null;
+  };
+  execution: {
+    triggerType: "manual" | "webhook" | "cron";
+    payload: Record<string, unknown>;
+  };
+}
+
 type WorkflowEventFilter = "all" | "step" | "action" | "created";
 type WorkflowEditorMode = "cards" | "json";
 type EventPayloadDiff = {
   added: string[];
   changed: string[];
   removed: string[];
+};
+
+type WorkflowTimelineRow = WorkflowTimelineEventBase & {
+  payload: Record<string, unknown>;
+  diff: EventPayloadDiff;
 };
 
 interface WorkflowIntegrationsModel {
@@ -193,10 +229,33 @@ const coreWorkflowCatalog: WorkflowCatalogItem[] = [
   },
 ];
 
+const coreWorkflowInputById: Record<string, Record<string, unknown>> = {
+  "summarize-contract": { prompt: "Summarize this document" },
+  "change-release": { changeId: "chg-001", riskLevel: "high", environment: "production" },
+  "incident-recovery": { incidentId: "inc-001", severity: "critical", runbook: "restore-service" },
+  "access-offboarding": { batchId: "offboard-001", source: "hr_event" },
+  "marketing-compliance-broadcast": { campaignId: "cmp-001", region: "uk", channel: "social" },
+  "vendor-asset-ingest-enrichment": { sourceConnector: "canto", assetBatchId: "asset-001" },
+  "creative-optimization-loop": { campaignId: "cmp-001", period: "weekly" },
+};
+
+const coreWorkflowToSampleId: Record<string, string> = {
+  "summarize-contract": "sample-summarize-contract",
+  "change-release": "sample-change-release",
+  "incident-recovery": "sample-incident-recovery",
+  "access-offboarding": "sample-access-offboarding",
+  "marketing-compliance-broadcast": "sample-compliance-broadcast",
+  "vendor-asset-ingest-enrichment": "sample-vendor-asset-ingest",
+  "creative-optimization-loop": "sample-campaign-stage-af",
+};
+
 export const WorkflowPage = () => {
   const { pushLog } = useLogStore();
   const navigate = useNavigate();
+  const canCampaignCreate = useCan({ resource: "campaign", action: "create" });
+  const canCampaignList = useCan({ resource: "campaign", action: "list" });
   const workflowProvider = useMemo(() => buildWorkflowProvider(pushLog), [pushLog]);
+  const workflowSimulationEnabled = String(import.meta.env.VITE_WORKFLOW_SIMULATION_ENABLED ?? "").toLowerCase() === "true";
   const [runs, setRuns] = useState<WorkflowRun[]>([]);
   const [isRunning, setIsRunning] = useState(false);
   const [error, setError] = useState("");
@@ -258,7 +317,22 @@ export const WorkflowPage = () => {
   const [autoRefresh, setAutoRefresh] = useState<boolean>(false);
   const [isRetryingExecution, setIsRetryingExecution] = useState(false);
   const [capabilityMap, setCapabilityMap] = useState<Record<string, PluginCapabilityDescriptor>>({});
+  const [samples, setSamples] = useState<CampaignPipelineSampleSummary[]>([]);
+  const [selectedSampleId, setSelectedSampleId] = useState<string>("");
+  const [selectedSampleDetail, setSelectedSampleDetail] = useState<CampaignPipelineSampleDetail | null>(null);
+  const [sampleRunTriggerType, setSampleRunTriggerType] = useState<"manual" | "webhook" | "cron">("manual");
+  const [sampleIntegrationsOverrideJson, setSampleIntegrationsOverrideJson] = useState<string>("{}");
+  const [samplePayloadOverrideJson, setSamplePayloadOverrideJson] = useState<string>("{}");
+  const [sampleExecutionHistory, setSampleExecutionHistory] = useState<CampaignWorkflowExecution[]>([]);
+  const [isBootstrappingSample, setIsBootstrappingSample] = useState(false);
+  const [isRunningSample, setIsRunningSample] = useState(false);
+  const campaignBuilderRef = useRef<HTMLDivElement | null>(null);
+  const createNameInputRef = useRef<HTMLInputElement | null>(null);
   const selectedWorkflow = catalogWorkflow.find((workflow) => workflow.id === catalogWorkflowId) ?? null;
+  const campaignWorkflowCatalog = useMemo(
+    () => catalogWorkflow.filter((workflow) => workflow.kind === "campaign"),
+    [catalogWorkflow],
+  );
   const selectedCampaignCapability = capabilityMap["campaign-pipelines"] ?? null;
   const selectedAiCapability = capabilityMap["ai-workflows"] ?? null;
   const campaignRunAction = selectedCampaignCapability?.actions.find((item) => item.key === "automation.run") ?? null;
@@ -272,12 +346,16 @@ export const WorkflowPage = () => {
         return true;
       }
       if (eventFilter === "step") {
-        return event.eventType === "workflow.execution.step";
+        return event.eventType === "workflow.execution.step" || event.eventType.startsWith("workflow.step.");
       }
       if (eventFilter === "action") {
-        return event.eventType === "workflow.execution.action";
+        return event.eventType === "workflow.execution.action" || event.eventType === "workflow.action.dispatched";
       }
-      return event.eventType === "workflow.execution.created";
+      return (
+        event.eventType === "workflow.execution.created" ||
+        event.eventType === "trigger.received" ||
+        event.eventType.startsWith("workflow.run.")
+      );
     });
     return [...byType].sort((a, b) => a.createdAt.localeCompare(b.createdAt));
   }, [workflowEvents, selectedExecutionId, eventFilter]);
@@ -316,6 +394,19 @@ export const WorkflowPage = () => {
       return { event, executionId, diff };
     });
   }, [filteredWorkflowEvents]);
+  const workflowTimelineEvents = useMemo<WorkflowTimelineRow[]>(
+    () =>
+      timelineWithDiff.map(({ event, diff }) => ({
+        id: event.id,
+        eventType: event.eventType,
+        createdAt: event.createdAt,
+        stepId: event.payload.step == null ? null : String(event.payload.step),
+        correlationId: event.payload.correlationId == null ? null : String(event.payload.correlationId),
+        payload: event.payload,
+        diff,
+      })),
+    [timelineWithDiff],
+  );
 
   const buildIntegrationsPayloadFromModel = (model: WorkflowIntegrationsModel): Record<string, unknown> => ({
     webhook: model.webhookEnabled
@@ -367,6 +458,50 @@ export const WorkflowPage = () => {
 
     void loadProfiles();
   }, []);
+
+  useEffect(() => {
+    const loadSamples = async () => {
+      const response = await apiFetch(`${API_URL}/plugin/campaign-pipelines/samples`);
+      if (!response.ok) {
+        return;
+      }
+      const json = (await response.json()) as { data?: CampaignPipelineSampleSummary[] };
+      const nextSamples = json.data ?? [];
+      setSamples(nextSamples);
+      if (!selectedSampleId && nextSamples.length > 0) {
+        setSelectedSampleId(nextSamples[0].id);
+      }
+    };
+
+    void loadSamples();
+  }, []);
+
+  useEffect(() => {
+    const loadSampleDetail = async () => {
+      const sampleId = selectedSampleId.trim();
+      if (!sampleId) {
+        setSelectedSampleDetail(null);
+        return;
+      }
+      setSampleIntegrationsOverrideJson("{}");
+      setSamplePayloadOverrideJson("{}");
+      const response = await apiFetch(`${API_URL}/plugin/campaign-pipelines/samples/${encodeURIComponent(sampleId)}`);
+      if (!response.ok) {
+        setSelectedSampleDetail(null);
+        return;
+      }
+      const json = (await response.json()) as { data?: CampaignPipelineSampleDetail };
+      setSelectedSampleDetail(json.data ?? null);
+      if (json.data?.execution?.triggerType) {
+        setSampleRunTriggerType(json.data.execution.triggerType);
+      }
+    };
+    void loadSampleDetail();
+  }, [selectedSampleId]);
+
+  useEffect(() => {
+    void loadSampleExecutions();
+  }, [selectedSampleId]);
 
   useEffect(() => {
     const loadCapabilities = async () => {
@@ -467,6 +602,14 @@ export const WorkflowPage = () => {
   }, [selectedWorkflow?.id, selectedWorkflow?.kind]);
 
   const createWorkflow = async () => {
+    if (!canCampaignCreate.data?.can) {
+      setError("You do not have permission to create campaign workflows (campaign:create).");
+      return;
+    }
+    if (profiles.length === 0) {
+      setError("No campaign profiles available. Ensure campaign-pipelines plugin is active.");
+      return;
+    }
     if (!newWorkflowName.trim()) {
       setError("Workflow name is required.");
       return;
@@ -609,6 +752,131 @@ export const WorkflowPage = () => {
     }
   };
 
+  const bootstrapSample = async () => {
+    const sampleId = selectedSampleId.trim();
+    if (!sampleId) {
+      setError("Select a sample pipeline first.");
+      return;
+    }
+    setIsBootstrappingSample(true);
+    setError("");
+    try {
+      const response = await apiFetch(
+        `${API_URL}/plugin/campaign-pipelines/samples/${encodeURIComponent(sampleId)}/bootstrap`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({}),
+        },
+      );
+      if (!response.ok) {
+        setError(`Failed to bootstrap sample (${response.status}).`);
+        return;
+      }
+      const json = (await response.json()) as { data?: { workflow?: { id?: string } } };
+      const workflowId = json.data?.workflow?.id;
+      if (workflowId) {
+        setCatalogWorkflowId(workflowId);
+      }
+      const reload = await apiFetch(`${API_URL}/plugin/campaign-pipelines/workflows`);
+      if (reload.ok) {
+        const listJson = (await reload.json()) as { data?: CampaignWorkflowItem[] };
+        const campaignCatalog: WorkflowCatalogItem[] = (listJson.data ?? []).map((workflow) => ({
+          id: workflow.id,
+          name: workflow.name,
+          kind: "campaign",
+          profileId: workflow.profileId,
+          status: workflow.status,
+          description: workflow.description ?? "Campaign workflow linked to campaign pipeline profile settings.",
+          dependencies: workflow.dependencies,
+        }));
+        setCatalogWorkflow([...coreWorkflowCatalog, ...campaignCatalog]);
+      }
+      await loadExecutionHistory();
+      await loadWorkflowEvents();
+      await loadSampleExecutions();
+    } finally {
+      setIsBootstrappingSample(false);
+    }
+  };
+
+  const runSample = async () => {
+    const sampleId = selectedSampleId.trim();
+    if (!sampleId) {
+      setError("Select a sample pipeline first.");
+      return;
+    }
+    setIsRunningSample(true);
+    setError("");
+    try {
+      let parsedIntegrationOverrides: Record<string, unknown> = {};
+      try {
+        const parsed = JSON.parse(sampleIntegrationsOverrideJson) as unknown;
+        if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+          parsedIntegrationOverrides = parsed as Record<string, unknown>;
+        }
+      } catch {
+        setError("Sample integration overrides JSON is invalid.");
+        return;
+      }
+
+      let parsedPayloadOverrides: Record<string, unknown> = {};
+      try {
+        const parsed = JSON.parse(samplePayloadOverrideJson) as unknown;
+        if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+          parsedPayloadOverrides = parsed as Record<string, unknown>;
+        }
+      } catch {
+        setError("Sample payload overrides JSON is invalid.");
+        return;
+      }
+
+      const response = await apiFetch(
+        `${API_URL}/plugin/campaign-pipelines/samples/${encodeURIComponent(sampleId)}/run`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            triggerType: sampleRunTriggerType,
+            integrations: parsedIntegrationOverrides,
+            payload: parsedPayloadOverrides,
+          }),
+        },
+      );
+      if (!response.ok) {
+        setError(`Failed to run sample (${response.status}).`);
+        return;
+      }
+      const json = (await response.json()) as {
+        data?: {
+          workflow?: { id?: string };
+          execution?: CampaignWorkflowExecution;
+        };
+      };
+      const workflowId = json.data?.workflow?.id;
+      if (workflowId) {
+        setCatalogWorkflowId(workflowId);
+      }
+      const execution = json.data?.execution;
+      if (execution) {
+        setExecutionResult(execution);
+        setRuns((prev) => [
+          {
+            runId: execution.id,
+            workflowId: execution.workflowId,
+            startedAt: execution.createdAt,
+          },
+          ...prev,
+        ]);
+      }
+      await loadExecutionHistory();
+      await loadWorkflowEvents();
+      await loadSampleExecutions();
+    } finally {
+      setIsRunningSample(false);
+    }
+  };
+
   const retryExecution = async (mode: "retry" | "resume") => {
     if (selectedWorkflow?.kind !== "campaign" || !selectedExecution) {
       return;
@@ -686,6 +954,19 @@ export const WorkflowPage = () => {
     }
   };
 
+  const loadSampleExecutions = async () => {
+    const sampleId = selectedSampleId.trim();
+    const query = sampleId
+      ? `?limit=20&sampleId=${encodeURIComponent(sampleId)}`
+      : "?limit=20";
+    const response = await apiFetch(`${API_URL}/plugin/campaign-pipelines/samples/runs${query}`);
+    if (!response.ok) {
+      return;
+    }
+    const json = (await response.json()) as { data?: CampaignWorkflowExecution[] };
+    setSampleExecutionHistory(json.data ?? []);
+  };
+
   const loadWorkflowEvents = async () => {
     if (selectedWorkflow?.kind !== "campaign") {
       return;
@@ -708,33 +989,81 @@ export const WorkflowPage = () => {
       if (selectedWorkflow?.kind === "campaign") {
         await runExecution();
       } else {
-        const coreInputByWorkflow: Record<string, Record<string, unknown>> = {
-          "summarize-contract": { prompt: "Summarize this document" },
-          "change-release": { changeId: "chg-001", riskLevel: "high", environment: "production" },
-          "incident-recovery": { incidentId: "inc-001", severity: "critical", runbook: "restore-service" },
-          "access-offboarding": { batchId: "offboard-001", source: "hr_event" },
-          "marketing-compliance-broadcast": { campaignId: "cmp-001", region: "uk", channel: "social" },
-          "vendor-asset-ingest-enrichment": { sourceConnector: "canto", assetBatchId: "asset-001" },
-          "creative-optimization-loop": { campaignId: "cmp-001", period: "weekly" },
+        if (workflowSimulationEnabled) {
+          const result = await workflowProvider.execute({
+            workflowId: catalogWorkflowId,
+            input: coreWorkflowInputById[catalogWorkflowId] ?? { prompt: "Summarize this document" },
+          });
+          setRuns((prev) => [
+            {
+              runId: result.runId,
+              workflowId: catalogWorkflowId,
+              startedAt: new Date().toISOString(),
+            },
+            ...prev,
+          ]);
+          return;
+        }
+
+        const sampleId = coreWorkflowToSampleId[catalogWorkflowId];
+        if (!sampleId) {
+          setError(
+            "API-backed execution is the default. This core workflow has no sample binding yet. Choose a campaign workflow or enable simulation with VITE_WORKFLOW_SIMULATION_ENABLED=true.",
+          );
+          return;
+        }
+
+        const response = await apiFetch(
+          `${API_URL}/plugin/campaign-pipelines/samples/${encodeURIComponent(sampleId)}/run`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              triggerType: "manual",
+              payload: coreWorkflowInputById[catalogWorkflowId] ?? { prompt: "Summarize this document" },
+            }),
+          },
+        );
+        if (!response.ok) {
+          setError(`Failed to run API-backed sample (${response.status}).`);
+          return;
+        }
+        const json = (await response.json()) as {
+          data?: {
+            execution?: CampaignWorkflowExecution;
+            workflow?: { id?: string };
+          };
         };
-        const result = await workflowProvider.execute({
-          workflowId: catalogWorkflowId,
-          input: coreInputByWorkflow[catalogWorkflowId] ?? { prompt: "Summarize this document" },
-        });
+        const execution = json.data?.execution;
+        const workflowId = json.data?.workflow?.id ?? catalogWorkflowId;
         setRuns((prev) => [
           {
-            runId: result.runId,
-            workflowId: catalogWorkflowId,
-            startedAt: new Date().toISOString(),
+            runId: execution?.id ?? crypto.randomUUID(),
+            workflowId,
+            startedAt: execution?.createdAt ?? new Date().toISOString(),
           },
           ...prev,
         ]);
+        await loadSampleExecutions();
       }
     } catch {
       setError("Failed to execute workflow.");
     } finally {
       setIsRunning(false);
     }
+  };
+
+  const openCampaignWorkflowBuilder = () => {
+    if (selectedWorkflow?.kind !== "campaign" && campaignWorkflowCatalog.length > 0) {
+      setCatalogWorkflowId(campaignWorkflowCatalog[0].id);
+    }
+    window.requestAnimationFrame(() => {
+      campaignBuilderRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+      window.setTimeout(() => {
+        createNameInputRef.current?.focus();
+        createNameInputRef.current?.select();
+      }, 200);
+    });
   };
 
   useEffect(() => {
@@ -752,16 +1081,25 @@ export const WorkflowPage = () => {
     <div className="space-y-8">
       <SectionHeader
         title="Workflow Runs"
-        subtitle="Workflow catalog with pipeline-connected orchestration and manual run tracking."
+        subtitle="Workflow catalog with API-backed execution, pipeline-connected orchestration, and manual run tracking."
         right={
-          <button
-            type="button"
-            onClick={runWorkflow}
-            disabled={isRunning}
-            className="rounded-2xl bg-brand-500 px-5 py-2 text-sm font-semibold text-white shadow-float disabled:opacity-60"
-          >
-            {isRunning ? "Running..." : "Run Workflow"}
-          </button>
+          <div className="flex flex-wrap items-center justify-center gap-2">
+            <button
+              type="button"
+              onClick={openCampaignWorkflowBuilder}
+              className="rounded-2xl border border-brand-500 bg-white px-4 py-2 text-sm font-semibold text-brand-700 shadow-float dark:bg-slate-900 dark:text-brand-300"
+            >
+              Create Campaign Workflow
+            </button>
+            <button
+              type="button"
+              onClick={runWorkflow}
+              disabled={isRunning}
+              className="rounded-2xl bg-brand-500 px-5 py-2 text-sm font-semibold text-white shadow-float disabled:opacity-60"
+            >
+              {isRunning ? "Running..." : "Run Workflow"}
+            </button>
+          </div>
         }
       />
 
@@ -805,6 +1143,23 @@ export const WorkflowPage = () => {
               </p>
             </div>
           ) : null}
+          {selectedWorkflow?.kind === "core" ? (
+            <div className="mt-2 rounded-lg border border-amber-200 bg-amber-50/70 p-3 text-xs text-amber-900 dark:border-amber-700/60 dark:bg-amber-900/20 dark:text-amber-200">
+              <p>You are viewing a core workflow. Use Campaign Workflow Builder to create new workflows.</p>
+              {campaignWorkflowCatalog.length > 0 ? (
+                <button
+                  type="button"
+                  onClick={() => setCatalogWorkflowId(campaignWorkflowCatalog[0].id)}
+                  className="mt-2 rounded-lg border border-brand-500 bg-brand-500 px-3 py-1.5 text-xs font-medium text-white"
+                >
+                  Switch to Campaign Workflow
+                </button>
+              ) : null}
+              <p className="mt-2 text-[11px]">
+                Execution mode: {workflowSimulationEnabled ? "simulation (dev flag enabled)" : "API-backed (default)"}.
+              </p>
+            </div>
+          ) : null}
         </SurfaceCard>
 
         <SurfaceCard className="p-6">
@@ -812,15 +1167,19 @@ export const WorkflowPage = () => {
           <p className="mt-2 text-3xl font-bold text-ink-900 dark:text-white">{runs.length}</p>
         </SurfaceCard>
 
-        <SurfaceCard className="p-6">
-          <h3 className="text-lg font-semibold text-ink-900 dark:text-white">Pipeline Link</h3>
-          {selectedWorkflow?.kind === "campaign" ? (
-            <>
+        <div ref={campaignBuilderRef}>
+          <SurfaceCard className="p-6">
+          <h3 className="text-lg font-semibold text-ink-900 dark:text-white">Campaign Workflow Builder</h3>
+          <p className="mt-2 text-xs text-ink-600 dark:text-slate-300">
+            Create campaign workflows here. Core workflows are predefined and cannot be created from this page.
+          </p>
+          <>
               <select
                 value={selectedProfileId}
                 onChange={(event) => setSelectedProfileId(event.target.value)}
                 className="mt-2 w-full rounded-md border border-ink-200 px-2 py-1.5 text-sm dark:border-slate-700 dark:bg-slate-900"
                 data-testid="workflow-profile-select"
+                disabled={!canCampaignList.data?.can}
               >
                 {profiles.length === 0 ? <option value="">No profiles loaded</option> : null}
                 {profiles.map((profile) => (
@@ -831,6 +1190,7 @@ export const WorkflowPage = () => {
               </select>
               <div className="mt-2 flex flex-wrap gap-2">
                 <input
+                  ref={createNameInputRef}
                   value={newWorkflowName}
                   onChange={(event) => setNewWorkflowName(event.target.value)}
                   className="w-full rounded-md border border-ink-200 px-2 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-900"
@@ -840,7 +1200,7 @@ export const WorkflowPage = () => {
                 <button
                   type="button"
                   onClick={() => void createWorkflow()}
-                  disabled={isCreating}
+                  disabled={isCreating || !canCampaignCreate.data?.can || profiles.length === 0}
                   className="rounded-lg border border-brand-500 bg-brand-500 px-3 py-1.5 text-xs font-medium text-white disabled:opacity-60"
                   data-testid="workflow-create"
                 >
@@ -900,13 +1260,140 @@ export const WorkflowPage = () => {
                   Rules
                 </button>
               </div>
-            </>
-          ) : null}
+              {!canCampaignCreate.data?.can ? (
+                <p className="mt-2 text-xs text-amber-700 dark:text-amber-300">
+                  Missing permission: <code>campaign:create</code>
+                </p>
+              ) : null}
+              {profiles.length === 0 ? (
+                <p className="mt-2 text-xs text-amber-700 dark:text-amber-300">
+                  No campaign profiles found. Activate campaign-pipelines plugin and verify access.
+                </p>
+              ) : null}
+              {selectedWorkflow?.kind !== "campaign" ? (
+                <p className="mt-2 text-xs text-ink-500 dark:text-slate-400">
+                  Tip: select a campaign workflow in the top selector to edit integrations and run campaign executions.
+                </p>
+              ) : null}
+              {selectedWorkflow?.kind === "campaign" ? (
+              <div className="mt-3 rounded-lg border border-surface-300 bg-white/80 p-3 dark:border-slate-700 dark:bg-slate-900/70">
+                <p className="text-xs font-semibold uppercase tracking-wide text-ink-500 dark:text-slate-400">
+                  Sample Pipelines
+                </p>
+                <select
+                  value={selectedSampleId}
+                  onChange={(event) => setSelectedSampleId(event.target.value)}
+                  className="mt-2 w-full rounded-md border border-ink-200 px-2 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-900"
+                  data-testid="workflow-sample-select"
+                >
+                  {samples.length === 0 ? <option value="">No samples loaded</option> : null}
+                  {samples.map((sample) => (
+                    <option key={sample.id} value={sample.id}>
+                      {sample.name}
+                    </option>
+                  ))}
+                </select>
+                <p className="mt-2 text-xs text-ink-600 dark:text-slate-300">
+                  {(samples.find((sample) => sample.id === selectedSampleId)?.description ?? "Select a sample to bootstrap and run.")} 
+                </p>
+                {selectedSampleDetail ? (
+                  <div className="mt-2 rounded-md border border-surface-200 bg-white/70 p-2 dark:border-slate-700 dark:bg-slate-900/60">
+                    <p className="text-[11px] font-semibold uppercase tracking-wide text-ink-500 dark:text-slate-400">
+                      Composition
+                    </p>
+                    <p className="mt-1 text-[11px] text-ink-600 dark:text-slate-300">
+                      plugins: {selectedSampleDetail.composition.pluginRefs.join(", ") || "none"}
+                    </p>
+                    <p className="mt-1 text-[11px] text-ink-600 dark:text-slate-300">
+                      integrations: {selectedSampleDetail.composition.integrationRefs.join(", ") || "none"}
+                    </p>
+                    <p className="mt-1 text-[11px] text-ink-600 dark:text-slate-300">
+                      trigger: {selectedSampleDetail.execution.triggerType}
+                    </p>
+                    <div className="mt-1 flex flex-wrap gap-1">
+                      {selectedSampleDetail.composition.dataFlow.slice(0, 3).map((edge) => (
+                        <span
+                          key={`sample-edge-${edge}`}
+                          className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] text-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                        >
+                          {edge}
+                        </span>
+                      ))}
+                    </div>
+                    <div className="mt-2 grid grid-cols-1 gap-2">
+                      <label className="text-[11px] text-ink-600 dark:text-slate-300" htmlFor="workflow-sample-trigger">
+                        Run trigger
+                      </label>
+                      <select
+                        id="workflow-sample-trigger"
+                        value={sampleRunTriggerType}
+                        onChange={(event) => {
+                          const next = event.target.value;
+                          if (next === "manual" || next === "webhook" || next === "cron") {
+                            setSampleRunTriggerType(next);
+                          }
+                        }}
+                        className="w-full rounded-md border border-ink-200 px-2 py-1 text-[11px] dark:border-slate-700 dark:bg-slate-900"
+                        data-testid="workflow-sample-trigger"
+                      >
+                        <option value="manual">manual</option>
+                        <option value="webhook">webhook</option>
+                        <option value="cron">cron</option>
+                      </select>
+                      <label className="text-[11px] text-ink-600 dark:text-slate-300" htmlFor="workflow-sample-integrations-json">
+                        Integration overrides (JSON)
+                      </label>
+                      <textarea
+                        id="workflow-sample-integrations-json"
+                        value={sampleIntegrationsOverrideJson}
+                        onChange={(event) => setSampleIntegrationsOverrideJson(event.target.value)}
+                        rows={3}
+                        className="w-full rounded-md border border-ink-200 px-2 py-1 font-mono text-[11px] dark:border-slate-700 dark:bg-slate-900"
+                        data-testid="workflow-sample-integrations-json"
+                      />
+                      <label className="text-[11px] text-ink-600 dark:text-slate-300" htmlFor="workflow-sample-payload-json">
+                        Payload overrides (JSON)
+                      </label>
+                      <textarea
+                        id="workflow-sample-payload-json"
+                        value={samplePayloadOverrideJson}
+                        onChange={(event) => setSamplePayloadOverrideJson(event.target.value)}
+                        rows={3}
+                        className="w-full rounded-md border border-ink-200 px-2 py-1 font-mono text-[11px] dark:border-slate-700 dark:bg-slate-900"
+                        data-testid="workflow-sample-payload-json"
+                      />
+                    </div>
+                  </div>
+                ) : null}
+                <div className="mt-2 flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() => void bootstrapSample()}
+                    disabled={isBootstrappingSample || !selectedSampleId}
+                    className="rounded-lg border border-surface-300 bg-white px-3 py-1.5 text-xs font-medium text-ink-700 disabled:opacity-60 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                    data-testid="workflow-sample-bootstrap"
+                  >
+                    {isBootstrappingSample ? "Bootstrapping..." : "Bootstrap Sample"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void runSample()}
+                    disabled={isRunningSample || !selectedSampleId}
+                    className="rounded-lg border border-brand-500 bg-brand-500 px-3 py-1.5 text-xs font-medium text-white disabled:opacity-60"
+                    data-testid="workflow-sample-run"
+                  >
+                    {isRunningSample ? "Running Sample..." : "Run Sample"}
+                  </button>
+                </div>
+              </div>
+              ) : null}
+          </>
           <h4 className="mt-3 text-sm font-semibold text-ink-900 dark:text-white">Last Run</h4>
           <p className="mt-2 break-all text-sm text-ink-700 dark:text-slate-200">
             {runs[0]?.runId ?? "No runs yet"}
           </p>
-        </SurfaceCard>
+          </SurfaceCard>
+        </div>
       </div>
 
       <SurfaceCard className="p-6">
@@ -1380,28 +1867,63 @@ export const WorkflowPage = () => {
               ))}
             </div>
           ) : null}
+          {sampleExecutionHistory.length > 0 ? (
+            <div className="mt-3 rounded-lg border border-surface-300 bg-white p-3 dark:border-slate-700 dark:bg-slate-900">
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="text-sm font-semibold text-ink-900 dark:text-white">Sample Runs</h3>
+                <span className="text-xs text-ink-500 dark:text-slate-400">
+                  {sampleExecutionHistory.length} tracked
+                </span>
+              </div>
+              <div className="mt-2 overflow-x-auto" data-testid="workflow-sample-runs-table">
+                <table className="min-w-full text-left text-xs text-ink-800 dark:text-slate-200">
+                  <thead className="text-[11px] uppercase tracking-wide text-ink-500 dark:text-slate-400">
+                    <tr>
+                      <th className="px-2 py-1.5">Time</th>
+                      <th className="px-2 py-1.5">Sample</th>
+                      <th className="px-2 py-1.5">Workflow</th>
+                      <th className="px-2 py-1.5">Status</th>
+                      <th className="px-2 py-1.5">Execution</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {sampleExecutionHistory.slice(0, 8).map((execution) => (
+                      <tr key={`sample-${execution.id}`} className="border-t border-surface-200 dark:border-slate-800">
+                        <td className="px-2 py-1.5">{new Date(execution.createdAt).toLocaleString()}</td>
+                        <td className="px-2 py-1.5">
+                          {String(execution.payload.sampleId ?? "sample-pack")}
+                        </td>
+                        <td className="px-2 py-1.5">{execution.workflowName ?? execution.workflowId}</td>
+                        <td className="px-2 py-1.5">{execution.status}</td>
+                        <td className="px-2 py-1.5 break-all">{execution.id}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          ) : null}
           {timelineWithDiff.length > 0 ? (
-            <div className="mt-3 space-y-2" data-testid="workflow-events-timeline">
-              {timelineWithDiff.map(({ event, diff }) => (
-                <div key={event.id} className="rounded-lg border border-surface-300 bg-white p-3 dark:border-slate-700 dark:bg-slate-900">
-                  <div className="flex flex-wrap items-center gap-2 text-xs">
-                    <span className="rounded bg-slate-100 px-2 py-0.5 font-semibold text-slate-700 dark:bg-slate-800 dark:text-slate-200">
-                      {event.eventType}
-                    </span>
-                    <span className="text-ink-500 dark:text-slate-400">{event.createdAt}</span>
-                  </div>
-                  <div className="mt-2 text-xs text-ink-700 dark:text-slate-200">
+            <WorkflowTimelinePanel
+              title="Execution Timeline"
+              events={workflowTimelineEvents}
+              testId="workflow-events-timeline"
+              renderDetails={(event) => (
+                <div className="space-y-2">
+                  <div className="text-xs text-ink-700 dark:text-slate-200">
                     {event.eventType === "workflow.execution.step" ? (
                       <p>step: {String(event.payload.step ?? "unknown")}</p>
-                    ) : event.eventType === "workflow.execution.action" ? (
+                    ) : event.eventType.startsWith("workflow.step.") ? (
+                      <p>step: {String(event.payload.step ?? "unknown")}</p>
+                    ) : event.eventType === "workflow.execution.action" || event.eventType === "workflow.action.dispatched" ? (
                       <p>action: {String((event.payload.action as { type?: string } | undefined)?.type ?? "unknown")}</p>
                     ) : (
                       <p>execution: {String(event.payload.executionId ?? "unknown")}</p>
                     )}
                   </div>
-                  {diff.added.length + diff.changed.length + diff.removed.length > 0 ? (
-                    <div className="mt-2 flex flex-wrap gap-1.5" data-testid="workflow-event-diff">
-                      {diff.added.slice(0, 6).map((key) => (
+                  {event.diff.added.length + event.diff.changed.length + event.diff.removed.length > 0 ? (
+                    <div className="flex flex-wrap gap-1.5" data-testid="workflow-event-diff">
+                      {event.diff.added.slice(0, 6).map((key) => (
                         <span
                           key={`${event.id}-add-${key}`}
                           className="rounded bg-emerald-100 px-2 py-0.5 text-[11px] text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300"
@@ -1409,7 +1931,7 @@ export const WorkflowPage = () => {
                           +{key}
                         </span>
                       ))}
-                      {diff.changed.slice(0, 6).map((key) => (
+                      {event.diff.changed.slice(0, 6).map((key) => (
                         <span
                           key={`${event.id}-chg-${key}`}
                           className="rounded bg-amber-100 px-2 py-0.5 text-[11px] text-amber-700 dark:bg-amber-900/40 dark:text-amber-300"
@@ -1417,7 +1939,7 @@ export const WorkflowPage = () => {
                           ~{key}
                         </span>
                       ))}
-                      {diff.removed.slice(0, 6).map((key) => (
+                      {event.diff.removed.slice(0, 6).map((key) => (
                         <span
                           key={`${event.id}-del-${key}`}
                           className="rounded bg-rose-100 px-2 py-0.5 text-[11px] text-rose-700 dark:bg-rose-900/40 dark:text-rose-300"
@@ -1428,8 +1950,8 @@ export const WorkflowPage = () => {
                     </div>
                   ) : null}
                 </div>
-              ))}
-            </div>
+              )}
+            />
           ) : null}
         </SurfaceCard>
       ) : null}

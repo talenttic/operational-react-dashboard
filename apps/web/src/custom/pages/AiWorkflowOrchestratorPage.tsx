@@ -2,8 +2,10 @@ import { useEffect, useMemo, useState } from "react";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
 import type { PluginCapabilityDescriptor } from "@shared";
 import { SectionHeader, SurfaceCard } from "../../components/Infographic";
+import { WorkflowTimelinePanel, type WorkflowTimelineEventBase } from "../../components/WorkflowTimelinePanel";
 import { API_URL } from "../../config/runtime";
 import { apiFetch } from "../../auth/apiFetch";
+import { useWorkflowTimeline } from "../../workflows/useWorkflowTimeline";
 
 type AiAnalysisMode = "deterministic" | "llm_assisted";
 type AiLlmProvider = "none" | "openai" | "azure_openai" | "anthropic" | "custom";
@@ -62,6 +64,16 @@ type WorkflowRunDetail = {
   decisions: Array<{ id: string; decisionType: string; result: string; outputJson: string }>;
   dispatches: Array<{ id: string; targetSystem: string; status: string; createdAt: string }>;
   sources: Array<{ id: string; sourceType: string; sourceRef: string; createdAt: string }>;
+};
+
+type WorkflowRunEvent = WorkflowTimelineEventBase & {
+  id: string;
+  runId: string;
+  correlationId: string;
+  eventType: string;
+  stepId: string | null;
+  payload: Record<string, unknown>;
+  createdAt: string;
 };
 
 type AiWorkflowSection = "overview" | "settings" | "info";
@@ -140,6 +152,18 @@ export const AiWorkflowOrchestratorPage = () => {
   const [runDetail, setRunDetail] = useState<WorkflowRunDetail | null>(null);
   const [capability, setCapability] = useState<PluginCapabilityDescriptor | null>(null);
 
+  const runEventsEndpoint = selectedRunId
+    ? `${API_URL}/plugin/ai-workflows/runs/${encodeURIComponent(selectedRunId)}/events?limit=100`
+    : null;
+  const {
+    events: runEvents,
+    loading: eventsLoading,
+    refresh: refreshRunEvents,
+  } = useWorkflowTimeline<WorkflowRunEvent>({
+    endpoint: runEventsEndpoint,
+    onError: (message) => setError(message),
+  });
+
   const secondaryButtonClass =
     "rounded-lg border border-surface-300 bg-white px-3 py-1.5 text-sm font-medium text-ink-700 transition hover:bg-surface-100 disabled:cursor-not-allowed disabled:opacity-60 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800";
 
@@ -177,11 +201,11 @@ export const AiWorkflowOrchestratorPage = () => {
 
   const loadRunDetail = async (runId: string) => {
     try {
-      const response = await apiFetch(`${API_URL}/plugin/ai-workflows/runs/${encodeURIComponent(runId)}`);
-      if (!response.ok) {
-        throw new Error(`Failed to load run detail (${response.status})`);
+      const detailResponse = await apiFetch(`${API_URL}/plugin/ai-workflows/runs/${encodeURIComponent(runId)}`);
+      if (!detailResponse.ok) {
+        throw new Error(`Failed to load run detail (${detailResponse.status})`);
       }
-      const json = (await response.json()) as { data?: WorkflowRunDetail };
+      const json = (await detailResponse.json()) as { data?: WorkflowRunDetail };
       setRunDetail(json.data ?? null);
       setSelectedRunId(runId);
       navigate(`/plugins/ai-workflows/${encodeURIComponent(runId)}`, { replace: true });
@@ -711,6 +735,15 @@ export const AiWorkflowOrchestratorPage = () => {
               </pre>
             </div>
           </div>
+          <WorkflowTimelinePanel
+            title="Standardized Run Events"
+            events={runEvents}
+            loading={eventsLoading}
+            onRefresh={selectedRunId ? refreshRunEvents : undefined}
+            testId="ai-workflows-run-events"
+            refreshTestId="ai-workflows-run-events-refresh"
+            emptyText="No run events recorded yet."
+          />
           <div className="mt-3">
             <button
               type="button"

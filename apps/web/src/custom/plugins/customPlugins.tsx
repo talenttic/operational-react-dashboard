@@ -20,6 +20,11 @@ import { TenancyPage } from "../pages/TenancyPage";
 import { RagKnowledgePage } from "../pages/RagKnowledgePage";
 import { CampaignPipelinesPage } from "../pages/CampaignPipelinesPage";
 import { ManualTestingPage } from "../../pages/ManualTestingPage";
+import { DatabaseExplorerPage } from "../pages/DatabaseExplorerPage";
+import { ApiGatewayManagerPage } from "../pages/ApiGatewayManagerPage";
+import { WorkflowInteropPage } from "../pages/WorkflowInteropPage";
+import { DiscoveryStudioPage } from "../pages/DiscoveryStudioPage";
+import { EmailProviderPage } from "../pages/EmailProviderPage";
 
 const asBoolean = (value: string | boolean | undefined, fallback: boolean): boolean => {
   if (value === undefined) {
@@ -36,6 +41,31 @@ const templateModeEnabled = asBoolean(
   (import.meta as ImportMeta & { env?: Record<string, string | boolean | undefined> }).env
     ?.VITE_TEMPLATE_MODE,
   false,
+);
+const databaseExplorerEnabled = asBoolean(
+  (import.meta as ImportMeta & { env?: Record<string, string | boolean | undefined> }).env
+    ?.VITE_ENABLE_PLUGIN_DATABASE_EXPLORER,
+  true,
+);
+const apiGatewayManagerEnabled = asBoolean(
+  (import.meta as ImportMeta & { env?: Record<string, string | boolean | undefined> }).env
+    ?.VITE_ENABLE_PLUGIN_API_GATEWAY_MANAGER,
+  true,
+);
+const workflowInteropEnabled = asBoolean(
+  (import.meta as ImportMeta & { env?: Record<string, string | boolean | undefined> }).env
+    ?.VITE_ENABLE_PLUGIN_WORKFLOW_INTEROP,
+  true,
+);
+const discoveryStudioEnabled = asBoolean(
+  (import.meta as ImportMeta & { env?: Record<string, string | boolean | undefined> }).env
+    ?.VITE_ENABLE_PLUGIN_DISCOVERY_STUDIO,
+  true,
+);
+const emailProviderEnabled = asBoolean(
+  (import.meta as ImportMeta & { env?: Record<string, string | boolean | undefined> }).env
+    ?.VITE_ENABLE_PLUGIN_EMAIL_PROVIDER,
+  true,
 );
 
 // Project-owned plugins belong in this file so core updates can be pulled safely.
@@ -84,6 +114,21 @@ export const customPlugins: AppPluginDefinition[] = [
       render: () => <WebhooksPage />,
     },
   },
+  ...(emailProviderEnabled
+    ? [
+        {
+          id: "email-provider",
+          name: "Email Provider",
+          status: templateModeEnabled ? "inactive" : "active",
+          description: "SMTP configuration and test delivery for outbound system emails.",
+          resource: { name: "emailProvider", list: "/plugins/email" },
+          route: {
+            path: "/plugins/email",
+            render: () => <EmailProviderPage />,
+          },
+        },
+      ]
+    : []),
   {
     id: "custom-notifications",
     name: "Notifications",
@@ -430,6 +475,50 @@ export const customPlugins: AppPluginDefinition[] = [
     route: {
       path: "/plugins/campaign-pipelines/*",
       render: () => <CampaignPipelinesPage />,
+    },
+  },
+  {
+    id: "database-explorer",
+    name: "Database Explorer",
+    status: templateModeEnabled || !databaseExplorerEnabled ? "inactive" : "active",
+    description: "Multi-database connector manager and explorer for SQLite, MySQL, and Postgres.",
+    resource: { name: "databaseExplorer", list: "/plugins/database-explorer" },
+    route: {
+      path: "/plugins/database-explorer/*",
+      render: () => <DatabaseExplorerPage />,
+    },
+  },
+  {
+    id: "discovery-studio",
+    name: "Discovery Studio",
+    status: templateModeEnabled || !discoveryStudioEnabled ? "inactive" : "active",
+    description: "Capture manual processes step-by-step and model automation-ready blueprints.",
+    resource: { name: "discovery", list: "/plugins/discovery-studio" },
+    route: {
+      path: "/plugins/discovery-studio",
+      render: () => <DiscoveryStudioPage variant="internal" />,
+    },
+  },
+  {
+    id: "api-gateway-manager",
+    name: "API Gateway Manager",
+    status: templateModeEnabled || !apiGatewayManagerEnabled ? "inactive" : "active",
+    description: "Provider-agnostic API gateway profile and control surface with Azure APIM-first support.",
+    resource: { name: "apiGatewayManager", list: "/plugins/api-gateway-manager" },
+    route: {
+      path: "/plugins/api-gateway-manager/*",
+      render: () => <ApiGatewayManagerPage />,
+    },
+  },
+  {
+    id: "workflow-interop",
+    name: "Workflow Interop",
+    status: templateModeEnabled || !workflowInteropEnabled ? "inactive" : "active",
+    description: "n8n-first workflow bridge for outbound triggers, callbacks, and delivery tracking.",
+    resource: { name: "workflowInterop", list: "/plugins/workflow-interop" },
+    route: {
+      path: "/plugins/workflow-interop/*",
+      render: () => <WorkflowInteropPage />,
     },
   },
   {

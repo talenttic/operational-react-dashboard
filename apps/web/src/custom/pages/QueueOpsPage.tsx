@@ -2,8 +2,10 @@ import { useCan } from "@refinedev/core";
 import { useEffect, useMemo, useState } from "react";
 import { API_URL } from "../../config/runtime";
 import { apiFetch } from "../../auth/apiFetch";
+import { WorkflowTimelinePanel, type WorkflowTimelineEventBase } from "../../components/WorkflowTimelinePanel";
 import { SectionHeader, SurfaceCard } from "../../components/Infographic";
 import { TablePagination } from "../../components/TablePagination";
+import { useWorkflowTimeline } from "../../workflows/useWorkflowTimeline";
 
 type QueueState = "queued" | "running" | "failed" | "completed" | "cancelled";
 
@@ -20,6 +22,7 @@ type QueueJob = {
   workflowId: string;
   stepName: string;
   state: QueueState;
+  lifecycleState: "queued" | "running" | "retrying" | "failed" | "dead_letter" | "completed" | "cancelled";
   attempts: number;
   maxAttempts: number;
   error: string | null;
@@ -27,6 +30,16 @@ type QueueJob = {
   createdAt: string;
   updatedAt: string;
   nextRunAt: string | null;
+};
+
+type QueueJobEvent = WorkflowTimelineEventBase & {
+  id: string;
+  runId: string;
+  correlationId: string;
+  eventType: string;
+  stepId: string | null;
+  payload: Record<string, unknown>;
+  createdAt: string;
 };
 
 type QueueMeta = {
@@ -50,9 +63,21 @@ export const QueueOpsPage = () => {
   const [newJobWorkflowId, setNewJobWorkflowId] = useState("wf-ui-demo");
   const [newJobStepName, setNewJobStepName] = useState("ingest_card");
   const [newJobState, setNewJobState] = useState<QueueState>("queued");
+  const [selectedJobId, setSelectedJobId] = useState("");
   const [error, setError] = useState("");
   const [jobsPage, setJobsPage] = useState(1);
   const jobsPageSize = 20;
+  const selectedJobEventsEndpoint = selectedJobId
+    ? `${API_URL}/plugin/queue-ops/jobs/${encodeURIComponent(selectedJobId)}/events?limit=100`
+    : null;
+  const {
+    events: selectedJobEvents,
+    loading: eventsLoading,
+    refresh: refreshSelectedJobEvents,
+  } = useWorkflowTimeline<QueueJobEvent>({
+    endpoint: selectedJobEventsEndpoint,
+    onError: (message) => setError(message),
+  });
 
   const queueNames = useMemo(
     () => Array.from(new Set(health.map((item) => item.queueName))).sort(),
@@ -148,6 +173,9 @@ export const QueueOpsPage = () => {
     });
     if (!response.ok) {
       throw new Error(`Failed to retry job (${response.status})`);
+    }
+    if (selectedJobId === id) {
+      await refreshSelectedJobEvents();
     }
     await refreshAll();
   };
@@ -356,6 +384,7 @@ export const QueueOpsPage = () => {
                 <th className="py-2">Workflow</th>
                 <th className="py-2">Step</th>
                 <th className="py-2">State</th>
+                <th className="py-2">Lifecycle</th>
                 <th className="py-2">Attempts</th>
                 <th className="py-2">Updated</th>
                 <th className="py-2">Action</th>
@@ -369,21 +398,55 @@ export const QueueOpsPage = () => {
                   <td className="py-2">{job.stepName}</td>
                   <td className="py-2">{job.state}</td>
                   <td className="py-2">
+                    <span
+                      className={
+                        job.lifecycleState === "dead_letter"
+                          ? "rounded-full border border-rose-300 bg-rose-50 px-2 py-0.5 text-xs font-semibold text-rose-700 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-300"
+                          : job.lifecycleState === "retrying"
+                            ? "rounded-full border border-amber-300 bg-amber-50 px-2 py-0.5 text-xs font-semibold text-amber-700 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-300"
+                            : "rounded-full border border-ink-200 bg-ink-50 px-2 py-0.5 text-xs font-semibold text-ink-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                      }
+                      data-testid="queue-job-lifecycle"
+                    >
+                      {job.lifecycleState}
+                    </span>
+                  </td>
+                  <td className="py-2">
                     {job.attempts}/{job.maxAttempts}
+                    {job.lifecycleState === "dead_letter" ? (
+                      <p className="mt-0.5 text-[11px] text-rose-600 dark:text-rose-300">retry limit reached</p>
+                    ) : null}
                   </td>
                   <td className="py-2">{job.updatedAt}</td>
                   <td className="py-2">
                     {job.state === "failed" ? (
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => void retryJob(job.id)}
+                          disabled={!canRetryQueues?.can}
+                          className="rounded-md border border-ink-200 px-2 py-1 text-xs font-medium text-ink-700 transition hover:bg-ink-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
+                        >
+                          Retry
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setSelectedJobId(job.id)}
+                          className="rounded-md border border-ink-200 px-2 py-1 text-xs font-medium text-ink-700 transition hover:bg-ink-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
+                          data-testid="queue-job-events-open"
+                        >
+                          Events
+                        </button>
+                      </div>
+                    ) : (
                       <button
                         type="button"
-                        onClick={() => void retryJob(job.id)}
-                        disabled={!canRetryQueues?.can}
+                        onClick={() => setSelectedJobId(job.id)}
                         className="rounded-md border border-ink-200 px-2 py-1 text-xs font-medium text-ink-700 transition hover:bg-ink-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
+                        data-testid="queue-job-events-open"
                       >
-                        Retry
+                        Events
                       </button>
-                    ) : (
-                      <span className="text-xs text-ink-500 dark:text-slate-400">n/a</span>
                     )}
                   </td>
                 </tr>
@@ -392,6 +455,35 @@ export const QueueOpsPage = () => {
           </table>
         </div>
       </SurfaceCard>
+
+      {selectedJobId ? (
+        <SurfaceCard data-testid="queue-job-events-panel">
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="text-base font-semibold text-ink-900 dark:text-white">Queue Job Events</h3>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedJobId("");
+                }}
+                className="rounded-lg border border-ink-200 px-3 py-1.5 text-sm font-medium text-ink-700 transition hover:bg-ink-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
+              >
+                Close
+              </button>
+            </div>
+          </div>
+          <p className="mt-2 text-xs text-ink-600 dark:text-slate-300">job: {selectedJobId}</p>
+          <WorkflowTimelinePanel
+            title="Queue Job Events"
+            events={selectedJobEvents}
+            loading={eventsLoading}
+            onRefresh={refreshSelectedJobEvents}
+            testId="queue-job-events-timeline"
+            refreshTestId="queue-job-events-refresh"
+            emptyText="No queue job events recorded yet."
+          />
+        </SurfaceCard>
+      ) : null}
     </div>
   );
 };

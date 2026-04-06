@@ -107,6 +107,9 @@ export const WebhooksPage = () => {
   const [secret, setSecret] = useState("");
   const [maxAttempts, setMaxAttempts] = useState(3);
   const [testingId, setTestingId] = useState<string | null>(null);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [editingEndpoint, setEditingEndpoint] = useState<WebhookEndpoint | null>(null);
+  const [showDeleteConfirm, setShowDeleteConfirm] = useState<string | null>(null);
   const { data: canList } = useCan({ resource: "webhooks", action: "list" });
   const { data: canUpdate } = useCan({ resource: "webhooks", action: "update" });
 
@@ -235,6 +238,106 @@ export const WebhooksPage = () => {
     }
   };
 
+  const toggleEndpoint = async (endpointId: string, enabled: boolean) => {
+    setError("");
+    setInfo("");
+    try {
+      const response = await apiFetch(`${API_URL}/plugin/webhooks/endpoints/${endpointId}`, {
+        method: "PUT",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ enabled: !enabled }),
+      });
+      if (!response.ok) {
+        throw new Error(`Failed to update endpoint (${response.status})`);
+      }
+      setInfo(`Endpoint ${!enabled ? "enabled" : "disabled"}.`);
+      await loadData();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to update endpoint");
+    }
+  };
+
+  const deleteEndpoint = async (endpointId: string) => {
+    setDeletingId(endpointId);
+    setError("");
+    setInfo("");
+    try {
+      const response = await apiFetch(`${API_URL}/plugin/webhooks/endpoints/${endpointId}`, {
+        method: "DELETE",
+      });
+      if (!response.ok) {
+        throw new Error(`Failed to delete endpoint (${response.status})`);
+      }
+      setInfo("Endpoint deleted.");
+      setShowDeleteConfirm(null);
+      await loadData();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to delete endpoint");
+    } finally {
+      setDeletingId(null);
+    }
+  };
+
+  const startEditing = (endpoint: WebhookEndpoint) => {
+    setEditingEndpoint(endpoint);
+    setName(endpoint.name);
+    setUrl(endpoint.url);
+    setProvider(endpoint.provider);
+    setEventFilters(endpoint.eventFilters.join(", "));
+    setMaxAttempts(endpoint.maxAttempts);
+    setSecret("");
+    // Scroll to top to show the edit form
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
+
+  const cancelEditing = () => {
+    setEditingEndpoint(null);
+    setName("");
+    setUrl("");
+    setProvider("discord");
+    setEventFilters("admin.config.update,admin.session.revoke,auth.login.direct");
+    setSecret("");
+    setMaxAttempts(3);
+  };
+
+  const updateEndpoint = async () => {
+    if (!editingEndpoint) return;
+    setIsSaving(true);
+    setError("");
+    setInfo("");
+    try {
+      const response = await apiFetch(`${API_URL}/plugin/webhooks/endpoints/${editingEndpoint.id}`, {
+        method: "PUT",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          name,
+          url,
+          provider,
+          eventFilters: eventFilters
+            .split(",")
+            .map((item) => item.trim())
+            .filter(Boolean),
+          secret: secret.trim() || null,
+          maxAttempts,
+        }),
+      });
+      if (!response.ok) {
+        throw new Error(`Failed to update endpoint (${response.status})`);
+      }
+      setInfo("Webhook endpoint updated.");
+      cancelEditing();
+      await loadData();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to update endpoint");
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
   const renderOverviewSection = () => (
     <>
       {!canList?.can ? (
@@ -247,7 +350,7 @@ export const WebhooksPage = () => {
         <>
           <SurfaceCard className="p-6">
             <h3 className="text-sm font-semibold uppercase tracking-wide text-ink-500 dark:text-slate-400">
-              Create endpoint
+              {editingEndpoint ? "Edit endpoint" : "Create endpoint"}
             </h3>
             <div className="mt-4 grid grid-cols-1 gap-3 md:grid-cols-2">
               <label className="text-sm text-ink-700 dark:text-slate-200">
@@ -311,14 +414,34 @@ export const WebhooksPage = () => {
             </div>
 
             <div className="mt-4 flex items-center gap-3">
-              <button
-                type="button"
-                className="rounded-xl bg-brand-500 px-4 py-2 text-sm font-semibold text-white disabled:opacity-60"
-                disabled={!canUpdate?.can || isSaving || !name.trim() || !url.trim()}
-                onClick={() => void createEndpoint()}
-              >
-                {isSaving ? "Creating..." : "Create Endpoint"}
-              </button>
+              {editingEndpoint ? (
+                <>
+                  <button
+                    type="button"
+                    className="rounded-xl bg-brand-500 px-4 py-2 text-sm font-semibold text-white disabled:opacity-60"
+                    disabled={!canUpdate?.can || isSaving || !name.trim() || !url.trim()}
+                    onClick={() => void updateEndpoint()}
+                  >
+                    {isSaving ? "Updating..." : "Update Endpoint"}
+                  </button>
+                  <button
+                    type="button"
+                    className="rounded-xl border border-surface-300 px-4 py-2 text-sm font-semibold text-ink-700 dark:border-slate-700 dark:text-slate-200"
+                    onClick={cancelEditing}
+                  >
+                    Cancel
+                  </button>
+                </>
+              ) : (
+                <button
+                  type="button"
+                  className="rounded-xl bg-brand-500 px-4 py-2 text-sm font-semibold text-white disabled:opacity-60"
+                  disabled={!canUpdate?.can || isSaving || !name.trim() || !url.trim()}
+                  onClick={() => void createEndpoint()}
+                >
+                  {isSaving ? "Creating..." : "Create Endpoint"}
+                </button>
+              )}
               {info ? <p className="text-sm text-brand-700">{info}</p> : null}
               {error ? <p className="text-sm text-red-600">{error}</p> : null}
             </div>
@@ -346,7 +469,7 @@ export const WebhooksPage = () => {
                       <th className="px-2 py-2">Enabled</th>
                       <th className="px-2 py-2">Events</th>
                       <th className="px-2 py-2">Secret</th>
-                      <th className="px-2 py-2">Action</th>
+                      <th className="px-2 py-2">Actions</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -354,18 +477,62 @@ export const WebhooksPage = () => {
                       <tr key={endpoint.id} className="border-t border-surface-200 dark:border-slate-800">
                         <td className="px-2 py-2">{endpoint.name}</td>
                         <td className="px-2 py-2">{endpoint.provider}</td>
-                        <td className="px-2 py-2">{endpoint.enabled ? "yes" : "no"}</td>
-                        <td className="px-2 py-2">{endpoint.eventFilters.join(", ")}</td>
+                        <td className="px-2 py-2">
+                          <span
+                            className={`inline-flex rounded-full px-2 py-0.5 text-xs font-semibold ${
+                              endpoint.enabled
+                                ? "bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300"
+                                : "bg-slate-200 text-slate-700 dark:bg-slate-700 dark:text-slate-200"
+                            }`}
+                          >
+                            {endpoint.enabled ? "enabled" : "disabled"}
+                          </span>
+                        </td>
+                        <td className="px-2 py-2 text-xs">{endpoint.eventFilters.join(", ")}</td>
                         <td className="px-2 py-2">{endpoint.hasSecret ? "configured" : "none"}</td>
                         <td className="px-2 py-2">
-                          <button
-                            type="button"
-                            className="rounded-lg border border-surface-300 px-3 py-1 text-xs font-semibold disabled:opacity-60 dark:border-slate-700"
-                            disabled={!canUpdate?.can || testingId === endpoint.id}
-                            onClick={() => void sendTest(endpoint.id)}
-                          >
-                            {testingId === endpoint.id ? "Sending..." : "Send Test"}
-                          </button>
+                          <div className="flex flex-wrap gap-1">
+                            <button
+                              type="button"
+                              className="rounded-lg border border-surface-300 px-2 py-1 text-xs font-semibold disabled:opacity-60 dark:border-slate-700"
+                              disabled={!canUpdate?.can || testingId === endpoint.id}
+                              onClick={() => void sendTest(endpoint.id)}
+                              title="Send test webhook"
+                            >
+                              {testingId === endpoint.id ? "..." : "Test"}
+                            </button>
+                            <button
+                              type="button"
+                              className="rounded-lg border border-surface-300 px-2 py-1 text-xs font-semibold disabled:opacity-60 dark:border-slate-700"
+                              disabled={!canUpdate?.can}
+                              onClick={() => startEditing(endpoint)}
+                              title="Edit endpoint"
+                            >
+                              Edit
+                            </button>
+                            <button
+                              type="button"
+                              className={`rounded-lg border px-2 py-1 text-xs font-semibold disabled:opacity-60 ${
+                                endpoint.enabled
+                                  ? "border-amber-300 text-amber-700 dark:border-amber-700 dark:text-amber-300"
+                                  : "border-emerald-300 text-emerald-700 dark:border-emerald-700 dark:text-emerald-300"
+                              }`}
+                              disabled={!canUpdate?.can}
+                              onClick={() => void toggleEndpoint(endpoint.id, endpoint.enabled)}
+                              title={endpoint.enabled ? "Disable endpoint" : "Enable endpoint"}
+                            >
+                              {endpoint.enabled ? "Disable" : "Enable"}
+                            </button>
+                            <button
+                              type="button"
+                              className="rounded-lg border border-rose-300 px-2 py-1 text-xs font-semibold text-rose-700 disabled:opacity-60 dark:border-rose-700 dark:text-rose-300"
+                              disabled={!canUpdate?.can || deletingId === endpoint.id}
+                              onClick={() => setShowDeleteConfirm(endpoint.id)}
+                              title="Delete endpoint"
+                            >
+                              {deletingId === endpoint.id ? "..." : "Delete"}
+                            </button>
+                          </div>
                         </td>
                       </tr>
                     ))}
@@ -588,6 +755,34 @@ export const WebhooksPage = () => {
           {activeSection === "info" ? renderInfoSection() : null}
         </div>
       </div>
+
+      {showDeleteConfirm ? (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+          <div className="w-full max-w-md rounded-xl border border-surface-200 bg-white p-6 shadow-xl dark:border-slate-700 dark:bg-slate-900">
+            <h3 className="text-lg font-semibold text-ink-900 dark:text-white">Delete Webhook Endpoint</h3>
+            <p className="mt-2 text-sm text-ink-600 dark:text-slate-300">
+              Are you sure you want to delete this webhook endpoint? This action cannot be undone.
+            </p>
+            <div className="mt-4 flex justify-end gap-3">
+              <button
+                type="button"
+                className="rounded-xl border border-surface-300 px-4 py-2 text-sm font-semibold text-ink-700 dark:border-slate-700 dark:text-slate-200"
+                onClick={() => setShowDeleteConfirm(null)}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="rounded-xl bg-rose-500 px-4 py-2 text-sm font-semibold text-white disabled:opacity-60"
+                disabled={deletingId === showDeleteConfirm}
+                onClick={() => void deleteEndpoint(showDeleteConfirm)}
+              >
+                {deletingId === showDeleteConfirm ? "Deleting..." : "Delete"}
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 };
