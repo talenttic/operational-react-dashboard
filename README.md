@@ -221,13 +221,13 @@ Use qa-implementation workflow for this feature: <feature-name>, routes: <routes
 
 Expected outputs:
 
-1. Manual suite markdown in `docs/qa-cases/YYYY-MM-DD__feature-slug.md`
+1. Manual suite markdown in the private documentation repo under `docs/qa-cases/YYYY-MM-DD__feature-slug.md`
 2. Playwright POM/spec scaffolds when automation is requested
 3. Required `data-testid` hooks for changed UI controls
 
 ### 4. Manual markdown file format (`.md`)
 
-Create files under `docs/qa-cases/` with naming:
+Create files under the private docs repo `docs/qa-cases/` with naming:
 
 ```text
 YYYY-MM-DD__feature-slug.md
@@ -411,14 +411,13 @@ cp .env.saml.example .env
 Template release docs:
 - `docs/starter-packs.md`
 - `docs/clone-configure-deploy.md`
-- `docs/release-v1.md`
 
 ## Repo Layout
 
 - `apps/web`: UI, login/settings/admin pages, plugin routes.
 - `apps/api`: auth, config endpoints, logging, sqlite-backed config patch storage.
 - `packages/shared`: shared TS contracts for auth/config/logging/plugins.
-- `docs/`: implementation and extension documentation.
+- `docs/`: public implementation and extension documentation.
 
 Core/custom extension split:
 - `apps/web/src/core/*`: upstream-owned baseline implementation.
@@ -558,6 +557,11 @@ System plugin management routes:
 - plugin activation/deactivation actions require `plugins:update`
 
 ## Documentation
+- Private documentation (internal) is hosted in:
+```text
+https://git.talenttic.com/talenttic_Tech_Hub/project_documentation.git
+```
+Path: `project_documentation/refine-react-dashboard/docs`
 
 - In-app internal stakeholder briefing: open `/stakeholder-docs` (last sidebar section: `Documentation`).
 - Stakeholder briefing source: `apps/web/src/pages/StakeholderDocsPage.tsx`.
@@ -572,11 +576,7 @@ System plugin management routes:
 - [RBAC Recovery Runbook](docs/rbac-recovery.md)
 - [Plugins](docs/plugins.md)
 - [Core Plugin Checklist](docs/plugin-checklist.md)
-- [Observability](docs/observability.md)
-- [Deployment Topology](docs/deployment-topology.md)
 - [CI and Branch Protection](docs/ci.md)
 - [Upgrade Notes](docs/upgrade-notes.md)
 - [Starter Packs](docs/starter-packs.md)
 - [Clone Configure Deploy](docs/clone-configure-deploy.md)
-- [Release v1 Runbook](docs/release-v1.md)
-- [Checklist](docs/checklist.md)
