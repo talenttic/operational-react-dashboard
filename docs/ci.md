@@ -11,6 +11,9 @@ Runs on:
 
 Checks:
 - core path guardrail (`apps/*/src/core/**` edits blocked in CI)
+- architecture conformance checks (`npm run check:conformance`)
+  - no TS/TSX + JS sibling drift in source directories
+  - restricted direct plugin-to-plugin imports in API custom plugins
 - `npm run lint`
 - `npm run typecheck`
 - `npm run test -w @enterprise/api`
@@ -39,6 +42,7 @@ In GitHub repository settings:
 Run locally before opening PR:
 
 ```bash
+npm run check:conformance
 npm run lint
 npm run typecheck
 npm run test -w @enterprise/api

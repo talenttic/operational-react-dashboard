@@ -291,6 +291,37 @@ This document defines the supported platforms, software versions, and configurat
 
 ---
 
+## Plugin Provider Capability Matrix
+
+### `api-gateway-manager` providers
+
+| Provider | Maturity | Connection Test | API Inventory | Policy Upsert | Publish | Route Test | Notes |
+|----------|----------|-----------------|---------------|---------------|---------|------------|-------|
+| `azure-apim` | Beta | ✅ | ✅ | ✅ | ✅ | ✅ | First-class adapter target; canonical APIs exposed through provider-neutral routes |
+| `kong` | Planned | ❌ | ❌ | ❌ | ❌ | ❌ | Extension point reserved |
+| `apigee` | Planned | ❌ | ❌ | ❌ | ❌ | ❌ | Extension point reserved |
+| `aws-api-gateway` | Planned | ❌ | ❌ | ❌ | ❌ | ❌ | Extension point reserved |
+
+### `workflow-interop` providers
+
+| Provider | Maturity | Dispatch | Signed Callback | Retry/Replay | Dead-letter | Notes |
+|----------|----------|----------|-----------------|-------------|-------------|-------|
+| `n8n` | Beta | ✅ | ✅ (HMAC + timestamp skew check) | ✅ | ✅ | Initial supported adapter |
+| `generic-webhook` | Planned | ❌ | ❌ | ❌ | ❌ | Placeholder contract for future provider expansion |
+
+### Staged rollout guidance
+
+Use plugin flags to stage rollout by environment:
+- API: `ENABLE_PLUGIN_DATABASE_EXPLORER`, `ENABLE_PLUGIN_API_GATEWAY_MANAGER`, `ENABLE_PLUGIN_WORKFLOW_INTEROP`
+- Web: `VITE_ENABLE_PLUGIN_DATABASE_EXPLORER`, `VITE_ENABLE_PLUGIN_API_GATEWAY_MANAGER`, `VITE_ENABLE_PLUGIN_WORKFLOW_INTEROP`
+
+Recommended order:
+1. Enable in non-production with admin-only RBAC assignments.
+2. Validate connection tests, audit emissions, and failure handling.
+3. Enable in production with monitoring on callback/retry/dead-letter volume.
+
+---
+
 ## Validation Checklist
 
 Before release, verify:

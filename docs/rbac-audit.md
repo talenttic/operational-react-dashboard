@@ -113,6 +113,10 @@ Initial set:
 - `rbac.permissions:list|update`
 - `rbac.assignments:update`
 - `files:list|read|create|update|delete|share`
+- `db.connectors:list|create|update|delete|test`
+- `db.explorer:list|read|create|update|delete`
+- `apigw:list|read|create|update|delete|publish|test`
+- `interop:list|read|dispatch|retry|replay|admin`
 
 ## 9) Current Audit Trail Implementation
 
@@ -151,6 +155,39 @@ Mutation endpoints that emit audit events:
 - `PUT /rbac/roles/:id/permissions`
 - `PUT /rbac/users/:userId/roles`
 - `PUT /rbac/files/access`
+
+Plugin activity audit events now emitted from workflow interop lifecycle:
+- `admin.user.created`
+- `admin.user.updated`
+- `admin.user.password_reset`
+- `admin.user.deleted`
+- `db.connector.created`
+- `db.connector.updated`
+- `db.connector.deleted`
+- `db.connector.tested`
+- `db.row.created`
+- `db.row.updated`
+- `db.row.deleted`
+- `apigw.connection.created`
+- `apigw.connection.updated`
+- `apigw.connection.deleted`
+- `apigw.connection.tested`
+- `apigw.api.imported`
+- `apigw.api.published`
+- `apigw.policy.updated`
+- `apigw.route.tested`
+- `interop.profile.created`
+- `interop.profile.updated`
+- `interop.profile.deleted`
+- `interop.connection.tested`
+- `interop.dispatch.requested`
+- `interop.dispatch.sent`
+- `interop.dispatch.failed`
+- `interop.dispatch.dead_lettered`
+- `interop.dispatch.retried`
+- `interop.dispatch.replayed`
+- `interop.callback.received`
+- `interop.callback.rejected`
 
 ## 10) Next Build Step
 

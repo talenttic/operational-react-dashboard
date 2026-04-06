@@ -21,6 +21,7 @@ Source of truth: [`apps/api/src/index.ts`](../apps/api/src/index.ts)
 | `POST` | `/auth/sso/start` | `public` |
 | `GET` | `/auth/oidc/callback` | `public` |
 | `POST` | `/auth/saml/acs` | `public` |
+| `POST` | `/auth/password-reset` | `public` |
 | `GET` | `/logs` | `permission:logs:list` |
 | `GET` | `/plugin/logging/export` | `permission:logs:list` |
 | `GET` | `/plugin/logging/exports` | `permission:logs:list` |
@@ -34,6 +35,11 @@ Source of truth: [`apps/api/src/index.ts`](../apps/api/src/index.ts)
 | `GET` | `/auth/permissions` | `auth` |
 | `GET` | `/config/admin` | `permission:settings:list` |
 | `PUT` | `/config/admin` | `permission:settings:update` |
+| `GET` | `/admin/users` | `permission:users:list` |
+| `POST` | `/admin/users` | `permission:users:create` |
+| `PUT` | `/admin/users/:id` | `permission:users:update` |
+| `POST` | `/admin/users/:id/password-link` | `permission:users:update` |
+| `DELETE` | `/admin/users/:id` | `permission:users:delete` |
 | `GET` | `/plugins/status` | `permission:plugins:list` |
 | `PUT` | `/plugins/status/:pluginId` | `permission:plugins:update` |
 | `GET` | `/auth/diagnostics` | `permission:settings:list` |

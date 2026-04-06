@@ -110,6 +110,24 @@ Response model:
 - success JSON payloads include `ok: true`
 - error JSON payloads include `ok: false`, `error` (string), and `errorInfo` (`code`, `message`, optional `details`)
 
+## Admin User Management
+
+Administrative user lifecycle is handled by dedicated endpoints (see the Admin → Users screen) guarded by `users:*` permissions:
+- `GET /admin/users` (requires `users:list`) supports pagination and `search`.
+- `POST /admin/users` (requires `users:create`) creates a direct user with email/password.
+- `PUT /admin/users/:id` (requires `users:update`) updates name/role and optionally resets password.
+- `POST /admin/users/:id/password-link` (requires `users:update`) generates a one-time password reset link for direct users.
+- `DELETE /admin/users/:id` (requires `users:delete`) deletes the user and revokes active sessions.
+
+Notes:
+- Password resets are only allowed for `direct` users.
+- Deleting the currently authenticated user is blocked.
+- Created users are assigned the RBAC role that matches the app role (`admin` or `user`) by default.
+- Password reset links expire after 60 minutes by default.
+- Public reset endpoint: `POST /auth/password-reset` with `{ token, password }`.
+- Password link generation supports `{ sendEmail: true }` to deliver via Email Provider when configured.
+- Activity audit events emitted: `admin.user.created`, `admin.user.updated`, `admin.user.password_reset`, `admin.user.password_link`, `admin.user.deleted`, `auth.password_reset`.
+
 ## Route Protection
 
 Frontend guarded routes:
@@ -121,3 +139,4 @@ Frontend guarded routes:
 
 Public route:
 - `/login`
+- `/reset-password`

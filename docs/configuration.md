@@ -89,6 +89,27 @@ Result is exposed by:
 - API runs startup secret validation policy (`SECRET_VALIDATION_MODE=off|warn|strict`) for direct auth password, OIDC client secret posture, and supabase service key presence.
 - DB-backed config storage currently uses sqlite.
 - `databaseProvider` in runtime config can be `sqlite`, `postgres`, or `supabase-direct`.
+- Database connector profile encryption key (Database Explorer plugin): set `DB_CONNECTOR_ENCRYPTION_KEY` in production to avoid fallback dev-derived key material.
+- Database connector pool idle timeout in milliseconds (Database Explorer plugin): set `DB_CONNECTOR_POOL_IDLE_MS` to control how long idle MySQL/Postgres pools remain open before cleanup (default 600000).
+- Database connector query timeout in milliseconds (Database Explorer plugin): set `DB_CONNECTOR_QUERY_TIMEOUT_MS` to cap query duration (default 6000).
+- Database connector retry count (Database Explorer plugin): set `DB_CONNECTOR_RETRY_MAX` to retry transient failures (default 1).
+- Database connector metadata cache TTL in milliseconds (Database Explorer plugin): set `DB_CONNECTOR_METADATA_TTL_MS` for schema/table/column cache (default 15000).
+- Database connector slow query threshold in milliseconds (Database Explorer plugin): set `DB_CONNECTOR_SLOW_QUERY_MS` to emit slow query logs (default 1200).
+- Email provider secret encryption key: set `EMAIL_PROVIDER_ENCRYPTION_KEY` in production to avoid fallback dev-derived key material.
+- API gateway provider secret encryption key: set `APIGW_SECRET_ENCRYPTION_KEY` in production to avoid fallback dev-derived key material.
+- API gateway inventory cache TTL: `APIGW_CACHE_TTL_MS` (default `5000`, bounded to `500..60000`) for provider/gateway/api/subscription list caching.
+- API gateway provider runtime controls:
+  - `APIGW_PROVIDER_TIMEOUT_MS` (default `3000`)
+  - `APIGW_PROVIDER_MAX_RETRIES` (default `1`)
+  - `APIGW_PROVIDER_CIRCUIT_FAILURE_THRESHOLD` (default `5`)
+  - `APIGW_PROVIDER_CIRCUIT_OPEN_MS` (default `60000`)
+  - `APIGW_PUBLISH_MAX_CONCURRENCY` (default `2`)
+- Workflow interop provider secret encryption key: set `INTEROP_SECRET_ENCRYPTION_KEY` in production to avoid fallback dev-derived key material.
+- Workflow interop outbound delivery controls:
+  - `INTEROP_OUTBOUND_DELIVERY_MODE=stub|http` (default `stub`)
+  - `INTEROP_OUTBOUND_TIMEOUT_MS` (default `10000`, minimum `1000`)
+  - `INTEROP_OUTBOUND_CIRCUIT_FAILURE_THRESHOLD` (default `5`) opens provider circuit after consecutive outbound failures
+  - `INTEROP_OUTBOUND_CIRCUIT_OPEN_MS` (default `60000`) holds provider in short-circuit mode until cooldown expires
 - Branding is part of runtime config (`branding.appName`, `logoUrl`, `primaryColor`, `navLabels.*`) and can be managed via Settings UI or `.env` defaults.
 - Runtime payload includes `activeConfigProfile` and `availableConfigProfiles`.
 - Rate limiting is environment-controlled via `RATE_LIMIT_*` variables (auth and admin route windows/thresholds).
@@ -100,5 +121,9 @@ Result is exposed by:
   - `AI_WORKFLOWS_AGENTIC_MODE=disabled|bounded` (default `disabled`)
   - `AI_WORKFLOWS_AGENT_MIN_CONFIDENCE` (default `0.8`)
   - `AI_WORKFLOWS_REQUIRE_APPROVAL_FOR_HIGH_RISK=true|false` (default `true`)
+- PDF export storage path: `PDF_STORAGE_PATH` (default `apps/api/data/exports`) for stored PDF artifacts.
+- Plugin rollout toggles for staged enterprise enablement:
+  - API: `ENABLE_PLUGIN_DATABASE_EXPLORER`, `ENABLE_PLUGIN_API_GATEWAY_MANAGER`, `ENABLE_PLUGIN_WORKFLOW_INTEROP`, `ENABLE_PLUGIN_DISCOVERY_STUDIO`, `ENABLE_PLUGIN_EMAIL_PROVIDER`, `ENABLE_PLUGIN_PDF_GENERATOR` (`true|false`, default `true`)
+  - Web: `VITE_ENABLE_PLUGIN_DATABASE_EXPLORER`, `VITE_ENABLE_PLUGIN_API_GATEWAY_MANAGER`, `VITE_ENABLE_PLUGIN_WORKFLOW_INTEROP`, `VITE_ENABLE_PLUGIN_DISCOVERY_STUDIO`, `VITE_ENABLE_PLUGIN_EMAIL_PROVIDER` (`true|false`, default `true`)
 - Use `.env.example` as the canonical environment variable reference with inline explanations.
 - Use `.env.oidc.example` / `.env.saml.example` for copy-ready auth-specific bootstrap templates.

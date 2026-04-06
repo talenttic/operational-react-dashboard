@@ -53,3 +53,37 @@ Use `["*"]` to receive all webhook events.
 
 Set provider to `discord` for Discord-friendly payload formatting.
 Use your Discord incoming webhook URL as endpoint `url`.
+
+## Workflow Interop Callback Signing
+
+Workflow interop callbacks (`POST /plugin/workflow-interop/callbacks/:providerId`) use a signed callback contract.
+
+- Required headers (or equivalent body fields):
+  - `x-interop-timestamp`
+  - `x-interop-signature`
+- Skew window: callback timestamp must be within 5 minutes of server time.
+- Signature material:
+  - `${timestamp}.${dispatchId}.${status}.${providerRunId}.${checkpoint}`
+- Signature algorithm:
+  - `hex(hmac_sha256(providerSecret, signatureMaterial))`
+
+Rejected callbacks are logged as `interop.callback.rejected`. Accepted callbacks are logged as `interop.callback.received`.
+
+Workflow interop callback normalization:
+- `providerRunId` is resolved from canonical and n8n-style fields (`providerRunId`, `executionId`, `runId`, nested execution IDs).
+- callback statuses are normalized into canonical dispatch states (`acknowledged`, `running`, `completed`, `failed`, `dead_letter`).
+
+## Workflow Interop Dispatch Idempotency
+
+Workflow interop dispatch endpoint (`POST /plugin/workflow-interop/dispatch`) enforces at-least-once dedup semantics.
+
+- Idempotency key precedence:
+  1. explicit `idempotencyKey` request field (or `x-idempotency-key` header)
+  2. `payload.idempotencyKey` / `payload.idempotency_key`
+  3. deterministic fallback hash from provider/event/correlation/payload
+- Duplicate requests for the same provider+idempotency key return the existing dispatch record (`meta.deduplicated=true`).
+
+Workflow interop outbound delivery supports provider auth modes:
+- `authMode=none` (no auth header)
+- `authMode=bearer` (`Authorization: Bearer <secret>`)
+- `authMode=api_key` (custom header from `authHeaderName`, default `x-api-key`)

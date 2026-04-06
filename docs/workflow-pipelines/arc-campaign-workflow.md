@@ -35,6 +35,10 @@ All runtime interactions follow this sequence:
 7. `policy.evaluated` and optional `approval.required`
 8. `workflow.run.completed|failed|paused`
 
+Current implementation status:
+- `campaign-pipelines` now emits this standardized sequence for workflow executions.
+- Legacy `workflow.execution.*` events are still emitted in parallel for compatibility with existing timeline consumers.
+
 ### 3) Ownership Boundaries
 
 - `campaign-pipelines`:
@@ -59,7 +63,40 @@ All runtime interactions follow this sequence:
 - Interop patterns:
   - outbound webhook action to n8n
   - inbound callback/webhook from n8n with correlation/run IDs
-  - adapter plugin if bidirectional mapped actions become complex
+- adapter plugin if bidirectional mapped actions become complex
+
+## Runnable Sample Pack (Week 2)
+
+The campaign pipelines plugin now exposes a runnable sample pack so teams can execute workflows immediately:
+
+- `GET /plugin/campaign-pipelines/samples`
+- `GET /plugin/campaign-pipelines/samples/runs`
+- `GET /plugin/campaign-pipelines/samples/:sampleId`
+- `POST /plugin/campaign-pipelines/samples/:sampleId/bootstrap`
+- `POST /plugin/campaign-pipelines/samples/:sampleId/run`
+- `GET /plugin/campaign-pipelines/samples/presets`
+- `GET /plugin/campaign-pipelines/samples/presets/:presetId`
+- `POST /plugin/campaign-pipelines/samples/presets/:presetId/bootstrap`
+- `POST /plugin/campaign-pipelines/samples/presets/:presetId/run`
+- `POST /plugin/campaign-pipelines/samples/presets/:presetId/run-with-qa`
+
+What this enables:
+- create or reuse a tagged sample workflow automatically
+- apply integration bindings (webhook, notifications, cron, approval, policy rules)
+- run an execution with sample payload defaults in one call
+- inspect sample composition (plugin refs, integration refs, data-flow edges) before wiring into project-specific profiles
+- override integration bindings and payload on a per-run basis for cross-plugin composition testing
+
+Initial sample IDs:
+- `sample-campaign-stage-af`
+- `sample-vendor-asset-ingest`
+- `sample-compliance-broadcast`
+- `sample-onboarding-provisioning`
+
+Starter preset IDs:
+- `onboarding`
+- `incident-response`
+- `campaign-launch`
 
 ## Architecture Agreement Checklist
 
@@ -483,7 +520,8 @@ These examples are intentionally enterprise-grade and reusable across clients.
 - Manual gates: high-impact budget or messaging changes require approval workflow.
 
 Implementation note:
-- `/workflows` now includes executable sample entries for Samples 2-7 via `workflowProvider` step simulation, so teams can test orchestration flows before binding real connectors in each environment.
+- `/workflows` now defaults to API-backed sample execution for mapped core workflows and campaign workflows; local `workflowProvider` simulation is only used when `VITE_WORKFLOW_SIMULATION_ENABLED=true`.
+- Core workflow mappings now include API-backed samples for `summarize-contract`, `change-release`, `incident-recovery`, `access-offboarding`, `marketing-compliance-broadcast`, `vendor-asset-ingest-enrichment`, and `creative-optimization-loop`.
 
 ## Next-Step Plan (After Architecture Sign-Off)
 

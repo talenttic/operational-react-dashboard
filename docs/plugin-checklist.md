@@ -1107,3 +1107,456 @@ Goal: provide implementation-ready plugin blueprints for enterprise-grade extens
 - [ ] No broken routes or dead-end navigation.
 - [ ] All permission-gated actions behave as expected for admin vs restricted users.
 - [ ] Core pipeline paths (Approval, Queue Ops, AI Workflows, Tenancy, System Plugin Toggle) pass end-to-end.
+
+---
+
+## 17) Multi-Database Explorer Plugin (`database-explorer`)
+
+### 17.1 Architecture Decision
+- [x] Implement as a plugin (`database-explorer`) with an internal integration/adapter layer.
+- [x] Keep plugin responsibilities: UI routes, API routes, RBAC, audit, and lifecycle management.
+- [x] Keep integration responsibilities: database driver adapters, connection pooling, and engine-specific normalization.
+- [x] Register plugin on both surfaces (`api`, `web`) and include in `packages/shared/src/pluginManifest.ts`.
+
+### 17.2 Scope and Outcomes (E2E)
+- [x] Support multiple connectors per tenant/project context.
+- [ ] Validate target scenario: 5 concurrent connectors (2 SQLite, 2 MySQL, 1 Postgres).
+- [x] Provide connector lifecycle: create, list, update, delete, and test connection.
+- [x] Provide data explorer lifecycle: schema browse, table browse, row-level CRUD.
+- [x] Preserve enterprise safety: RBAC-gated actions, audited mutations, and guardrails on read/write operations.
+
+### 17.3 Backend Foundation
+- [x] Add API plugin mount path: `/plugin/database-explorer`.
+- [x] Add adapter interface with methods:
+  - [x] `connect()`
+  - [x] `ping()`
+  - [x] `listSchemas()`
+  - [x] `listTables()`
+  - [x] `listColumns()`
+  - [x] `listRows()`
+  - [x] `createRow()`
+  - [x] `updateRow()`
+  - [x] `deleteRow()`
+- [x] Implement SQLite adapter.
+- [x] Implement MySQL adapter.
+- [x] Implement Postgres adapter.
+- [x] Add connector pool manager keyed by connector ID with safe reuse and cleanup.
+- [x] Standardize backend error mapping (`connection_failed`, `permission_denied`, `constraint_violation`, `timeout`, `not_found`, `validation_failed`).
+
+### 17.4 Connector Management + Connection Testing
+- [x] Add storage table `db_connectors` (metadata + encrypted secret fields + health/status timestamps).
+- [x] Add storage table `db_connector_tests` (history of ping/test results and latency).
+- [x] Implement endpoints:
+  - [x] `GET /plugin/database-explorer/connectors`
+  - [x] `POST /plugin/database-explorer/connectors`
+  - [x] `PUT /plugin/database-explorer/connectors/:id`
+  - [x] `DELETE /plugin/database-explorer/connectors/:id`
+  - [x] `POST /plugin/database-explorer/connectors/:id/test`
+  - [x] `GET /plugin/database-explorer/connectors/:id/test-history`
+- [x] Encrypt connector secrets at rest using environment-backed key material.
+- [x] Ensure API never returns raw secret values to frontend responses.
+
+### 17.5 Data Explorer + CRUD Endpoints
+- [x] Implement endpoints:
+  - [x] `GET /plugin/database-explorer/connectors/:id/schemas`
+  - [x] `GET /plugin/database-explorer/connectors/:id/tables`
+  - [x] `GET /plugin/database-explorer/connectors/:id/tables/:table/columns`
+- [x] `GET /plugin/database-explorer/connectors/:id/tables/:table/rows?limit=&offset=&sort=&filter=`
+  - [x] `POST /plugin/database-explorer/connectors/:id/tables/:table/rows`
+  - [x] `PUT /plugin/database-explorer/connectors/:id/tables/:table/rows/:pk`
+  - [x] `DELETE /plugin/database-explorer/connectors/:id/tables/:table/rows/:pk`
+- [x] Require explicit PK criteria for update/delete operations.
+- [x] Wrap write operations in transactions where applicable.
+- [x] Enforce page-size limits and payload size constraints.
+- [x] Add write rate limits for mutation endpoints.
+
+### 17.6 Security, RBAC, and Audit
+- [x] Add RBAC permissions:
+  - [x] `db.connectors:list`
+  - [x] `db.connectors:create`
+  - [x] `db.connectors:update`
+  - [x] `db.connectors:delete`
+  - [x] `db.connectors:test`
+  - [x] `db.explorer:list`
+  - [x] `db.explorer:read`
+  - [x] `db.explorer:create`
+  - [x] `db.explorer:update`
+  - [x] `db.explorer:delete`
+- [x] Seed permissions and verify baseline integrity checks pass.
+- [x] Apply route-level permission guards to all connector and CRUD endpoints.
+- [x] Add request validation middleware for each endpoint body/query/params.
+- [x] Add audit events for connector lifecycle and row mutations:
+  - [x] `db.connector.created`
+  - [x] `db.connector.updated`
+  - [x] `db.connector.deleted`
+  - [x] `db.connector.tested`
+  - [x] `db.row.created`
+  - [x] `db.row.updated`
+  - [x] `db.row.deleted`
+- [x] Include actor, connector ID, table, row key, and sanitized before/after change context in audit payload.
+
+### 17.7 UI/UX: Polished Modern Experience
+- [x] Add web routes:
+  - [x] `/plugins/database-explorer`
+  - [x] `/plugins/database-explorer/settings`
+  - [x] `/plugins/database-explorer/info`
+- [ ] Build layout:
+  - [x] Left pane: connector inventory with health badges and quick-test actions.
+  - [x] Middle pane: schema/table tree with search.
+  - [x] Main pane: data grid with sticky header, sort, filter, and pagination.
+  - [x] Side drawer/modal: create/edit row forms generated from column metadata.
+- [x] Add polished UX states: skeleton loading, empty state, inline errors, retry actions, toast feedback.
+- [x] Add destructive action confirmations and clear risk copy for delete/update operations.
+- [x] Add role-aware UI controls (hidden/disabled actions based on permission set).
+- [x] Validate responsive behavior across desktop and mobile breakpoints.
+
+### 17.8 Performance and Reliability
+- [x] Add connector-level query timeout controls.
+- [x] Add connection retry policy for transient failures.
+- [x] Add pagination defaults and hard caps to prevent unbounded scans.
+- [x] Add metadata caching for schema/table/column browsing with invalidation.
+- [x] Add structured logs for slow queries and connector failures.
+
+### 17.9 Testing Strategy (E2E Required)
+- [ ] Unit tests:
+  - [ ] adapter normalization (types/defaults/errors)
+  - [ ] request validation and guardrail boundaries
+- [ ] Integration tests:
+  - [x] SQLite connector lifecycle and CRUD
+  - [x] MySQL connector lifecycle and CRUD
+  - [x] Postgres connector lifecycle and CRUD
+- [ ] API authz tests:
+  - [x] allow/deny matrix for all `db.connectors:*` and `db.explorer:*` permissions
+- [ ] API contract tests:
+  - [x] response shape + error code consistency across engines
+- [ ] UI tests:
+  - [ ] role-based visibility/disable behavior for create/update/delete/test actions
+  - [x] connector creation/edit/delete/test flows
+  - [x] table browsing and row CRUD flows
+- [ ] Playwright E2E target scenario:
+  - [ ] create and verify 5 connectors (2 SQLite, 2 MySQL, 1 Postgres)
+  - [ ] run connection test for each and verify status history
+  - [ ] browse schema/table for each connector
+  - [ ] perform create/update/delete on sample tables
+  - [ ] verify resulting audit records are emitted and queryable
+
+### 17.10 Delivery Slices
+- [x] Slice A: Connector management + connection testing (all 3 engines).
+- [x] Slice B: Read-only explorer (schema, tables, rows, pagination/filter/sort).
+- [x] Slice C: Full CRUD with RBAC/audit/guardrails.
+- [ ] Slice D: UI polish + reliability/performance hardening + full E2E automation.
+
+### 17.11 Documentation and Rollout
+- [x] Update `docs/plugins.md` with plugin route and permission contracts.
+- [x] Update `docs/rbac-audit.md` with new permission keys and audit action taxonomy.
+- [x] Update `docs/database.md` with connector configuration, SSL guidance, and operational limits.
+- [x] Add rollout feature flag and staged enablement guidance.
+- [x] Verify all related docs are updated in the same PR as implementation.
+
+---
+
+## 18) API Gateway Manager Plugin (`api-gateway-manager`)
+
+### 18.1 Architecture Decision
+- [x] Implement as a generic plugin (`api-gateway-manager`), not Azure-only.
+- [x] Use provider adapters to support multiple API/proxy managers through a shared contract.
+- [x] Ship `azure-apim` as the first adapter while keeping core APIs provider-neutral.
+- [x] Keep provider-specific payload mapping and workflow differences isolated inside adapters.
+
+### 18.2 Scope and Outcomes (E2E)
+- [x] Manage gateway connection profiles across providers.
+- [x] Support API inventory, API lifecycle, operation inventory, policy assignment, publish flow, and runtime route testing.
+- [x] Support proxy manager scenario parity where feasible using capability flags.
+- [x] Ensure RBAC and audit coverage for all critical operations.
+
+### 18.3 Provider-Neutral Domain Model
+- [x] Define canonical entities:
+  - [x] `Gateway`
+  - [x] `Api`
+  - [x] `Operation`
+  - [x] `Policy`
+  - [x] `ProductPlan`
+  - [x] `Subscription`
+  - [x] `Deployment`
+- [x] Define canonical lifecycle states: `draft`, `published`, `retired`.
+- [x] Define canonical actions: create, update, delete, import OpenAPI, publish, test.
+- [x] Add provider capability matrix (for unsupported features, partial support, or different semantics).
+
+### 18.4 Adapter Contract and Engine Design
+- [x] Add adapter interface methods:
+  - [x] `testConnection()`
+  - [x] `listGateways()`
+  - [x] `listApis()`
+  - [x] `getApi()`
+  - [x] `upsertApi()`
+  - [x] `deleteApi()`
+  - [x] `listOperations()`
+  - [x] `upsertPolicy()`
+  - [x] `publishRevision()`
+  - [x] `listSubscriptions()`
+  - [x] `createSubscription()`
+  - [x] `testRoute()`
+- [x] Add adapter capability metadata returned with each provider profile.
+- [x] Implement resilient error normalization for provider API failures.
+- [x] Add idempotency controls for publish and sync operations.
+
+### 18.5 Backend APIs
+- [x] Add API plugin mount path: `/plugin/api-gateway-manager`.
+- [x] Implement profile endpoints:
+  - [x] `GET /plugin/api-gateway-manager/providers`
+  - [x] `POST /plugin/api-gateway-manager/providers`
+  - [x] `PUT /plugin/api-gateway-manager/providers/:id`
+  - [x] `DELETE /plugin/api-gateway-manager/providers/:id`
+  - [x] `POST /plugin/api-gateway-manager/providers/:id/test`
+- [x] Implement resource endpoints:
+  - [x] `GET /plugin/api-gateway-manager/gateways`
+  - [x] `GET /plugin/api-gateway-manager/apis`
+  - [x] `POST /plugin/api-gateway-manager/apis/import-openapi`
+  - [x] `POST /plugin/api-gateway-manager/apis`
+  - [x] `PUT /plugin/api-gateway-manager/apis/:id`
+  - [x] `DELETE /plugin/api-gateway-manager/apis/:id`
+  - [x] `GET /plugin/api-gateway-manager/apis/:id/operations`
+  - [x] `PUT /plugin/api-gateway-manager/apis/:id/policies`
+  - [x] `POST /plugin/api-gateway-manager/apis/:id/publish`
+  - [x] `GET /plugin/api-gateway-manager/subscriptions`
+  - [x] `POST /plugin/api-gateway-manager/subscriptions`
+  - [x] `POST /plugin/api-gateway-manager/routes/test`
+- [x] Add pagination/filter/sort for API list endpoints.
+
+### 18.6 Provider Adapters (Initial and Future)
+- [x] Implement `azure-apim` adapter as first-class provider.
+- [x] Normalize Azure-specific concepts (revisions/version sets/products/policies) to canonical domain model.
+- [x] Add extension points for future providers (Kong, Apigee, AWS API Gateway, others).
+- [x] Preserve provider-native identifiers for traceability while exposing canonical IDs to UI.
+
+### 18.7 Security, RBAC, and Audit
+- [x] Add RBAC permissions:
+  - [x] `apigw:list`
+  - [x] `apigw:read`
+  - [x] `apigw:create`
+  - [x] `apigw:update`
+  - [x] `apigw:delete`
+  - [x] `apigw:publish`
+  - [x] `apigw:test`
+- [x] Enforce route-level permissions on all endpoints.
+- [x] Encrypt provider secrets/tokens at rest and never return secrets in API responses.
+- [x] Add audit actions:
+  - [x] `apigw.connection.created`
+  - [x] `apigw.connection.updated`
+  - [x] `apigw.connection.deleted`
+  - [x] `apigw.connection.tested`
+  - [x] `apigw.api.imported`
+  - [x] `apigw.api.published`
+  - [x] `apigw.policy.updated`
+  - [x] `apigw.route.tested`
+- [x] Include actor, provider, gateway, API identifier, and sanitized change metadata in payload.
+
+### 18.8 UI/UX: Polished Modern Experience
+- [x] Add web routes:
+  - [x] `/plugins/api-gateway-manager`
+  - [x] `/plugins/api-gateway-manager/settings`
+  - [x] `/plugins/api-gateway-manager/info`
+- [ ] Build UI areas:
+  - [x] Provider profile management with status badges and quick connection tests.
+  - [x] Gateway/API inventory grid with rich filters and search.
+  - [x] API detail view with operations, policies, deployment status, and publish controls.
+  - [x] Runtime route test panel with request/response traces.
+- [x] Add capability-aware rendering (hide/disable unsupported features per provider).
+- [x] Add polished UX states: skeletons, empty states, inline validation, error recovery, toasts, and confirmation dialogs.
+- [ ] Ensure responsive behavior on desktop and mobile breakpoints.
+
+### 18.9 Performance and Reliability
+- [x] Add request timeout/retry policies for provider API calls.
+- [x] Add bounded concurrency for sync/publish operations.
+- [x] Cache inventory reads with explicit invalidation on writes.
+- [x] Add structured logs for provider errors, throttling, and latency hotspots.
+- [x] Add circuit-breaker/backoff strategy for degraded provider endpoints.
+
+### 18.10 Testing Strategy (E2E Required)
+- [x] Unit tests:
+  - [x] canonical model mapping and capability flag logic
+  - [x] request validation and error normalization
+- [x] Integration tests:
+  - [x] provider profile CRUD + connection test
+  - [x] API import/create/update/delete
+  - [x] policy upsert + publish workflow
+  - [x] route test workflow
+- [x] API authz tests:
+  - [x] allow/deny matrix for all `apigw:*` permissions
+- [x] API contract tests:
+  - [x] stable response shape for canonical resources across providers
+- [x] UI tests:
+  - [x] capability-aware control visibility
+  - [x] profile management, API management, publish, and route test flows
+- [x] Playwright E2E target scenario:
+  - [x] create Azure APIM profile and test connection
+  - [x] import OpenAPI and publish API
+  - [x] update policy and verify publish history status changes
+  - [x] execute route test and verify trace/result rendering
+  - [x] verify audit entries for connection test, publish, and policy update
+
+### 18.11 Delivery Slices
+- [x] Slice A: Generic provider profile model + Azure APIM connection test + API listing.
+- [x] Slice B: OpenAPI import/create/update/delete + operation inventory.
+- [x] Slice C: Policy management + publish workflow + audit/RBAC completion.
+- [x] Slice D: Runtime route testing + UI polish + resilience hardening + full E2E automation.
+
+### 18.12 Documentation and Rollout
+- [x] Update `docs/plugins.md` with `api-gateway-manager` route and contract details.
+- [x] Update `docs/rbac-audit.md` with `apigw:*` permissions and audit taxonomy.
+- [x] Update `docs/configuration.md` with provider credential/env guidance.
+- [x] Update `docs/support-matrix.md` with provider capability matrix and maturity levels.
+- [x] Add feature flag and staged rollout guidance for enterprise environments.
+
+---
+
+## 19) Workflow Interop Plugin (`workflow-interop`) - n8n First Adapter
+
+### 19.1 Architecture Decision
+- [x] Implement as a generic interop plugin (`workflow-interop`) with provider adapters.
+- [x] Ship `n8n` as the first adapter, preserving provider-neutral contracts.
+- [x] Keep core orchestration concerns in plugin domain; keep provider API differences inside adapters.
+- [x] Reuse existing workflow event standards and correlation identifiers.
+
+### 19.2 Scope and Outcomes (E2E)
+- [x] Dispatch outbound workflow triggers to external automation tools.
+- [x] Ingest inbound callbacks for progress, success, failure, and approval outcomes.
+- [x] Provide reliable delivery with retries, dead-letter handling, replay, and visibility.
+- [x] Support operational scenarios: trigger automation on events, surface external failures quickly, and maintain audit traceability.
+
+### 19.3 Provider-Neutral Interop Contract
+- [ ] Define canonical trigger payload model (`triggerType`, `correlationId`, `executionId`, `source`, `event`, `payload`, `metadata`).
+- [ ] Define callback model (`status`, `providerRunId`, `checkpoint`, `error`, `result`, `timestamps`).
+- [x] Define standardized status model: `queued`, `dispatched`, `acknowledged`, `running`, `completed`, `failed`, `dead_letter`.
+- [ ] Define delivery semantics: at-least-once with idempotency and dedup safeguards.
+
+### 19.4 Adapter Contract and Runtime
+- [ ] Add adapter interface methods:
+  - [ ] `testConnection()`
+  - [ ] `dispatchTrigger()`
+  - [ ] `validateInboundSignature()`
+  - [ ] `parseCallback()`
+  - [ ] `queryRunStatus()` (optional capability)
+  - [ ] `cancelRun()` (optional capability)
+- [ ] Add capability flags per provider (status polling, cancellation, signed callbacks, batch dispatch).
+- [ ] Implement resilient error normalization (`provider_unavailable`, `signature_invalid`, `timeout`, `rate_limited`, `payload_invalid`).
+
+### 19.5 Backend APIs
+- [x] Add API plugin mount path: `/plugin/workflow-interop`.
+- [x] Implement provider profile endpoints:
+  - [x] `GET /plugin/workflow-interop/providers`
+  - [x] `POST /plugin/workflow-interop/providers`
+  - [x] `PUT /plugin/workflow-interop/providers/:id`
+  - [x] `DELETE /plugin/workflow-interop/providers/:id`
+  - [x] `POST /plugin/workflow-interop/providers/:id/test`
+- [x] Implement dispatch endpoints:
+  - [x] `POST /plugin/workflow-interop/dispatch`
+  - [x] `GET /plugin/workflow-interop/dispatches`
+  - [x] `GET /plugin/workflow-interop/dispatches/:id`
+  - [x] `POST /plugin/workflow-interop/dispatches/:id/retry`
+  - [x] `POST /plugin/workflow-interop/dispatches/:id/replay`
+  - [x] `POST /plugin/workflow-interop/dispatches/retry-due`
+- [x] Implement callback endpoints:
+  - [x] `POST /plugin/workflow-interop/callbacks/:providerId`
+  - [x] `GET /plugin/workflow-interop/callbacks/:providerId/health`
+  - [x] `GET /plugin/workflow-interop/callbacks/:providerId/events`
+- [x] Implement dead-letter and operations endpoints:
+  - [x] `GET /plugin/workflow-interop/dead-letters`
+  - [x] `POST /plugin/workflow-interop/dead-letters/:id/requeue`
+
+### 19.6 n8n Adapter (First-Class)
+- [x] Implement outbound webhook dispatch to n8n workflow/webhook URLs.
+- [x] Support custom headers/auth modes (API key, bearer token) via secure profile configuration.
+- [x] Implement inbound callback signature verification (shared secret/HMAC mode).
+- [x] Map n8n execution identifiers to canonical `providerRunId`.
+- [x] Normalize n8n execution states into canonical plugin statuses.
+
+### 19.7 Reliability and Delivery Controls
+- [x] Add idempotency key precedence: explicit key -> payload key -> deterministic fallback.
+- [x] Add retry scheduler with backoff + max attempts.
+- [x] Add dead-letter transition rules and deterministic requeue behavior.
+- [x] Add concurrency controls to protect provider endpoints and local queues.
+- [x] Add timeout and circuit-breaker policy for external provider outages.
+
+### 19.8 Security, RBAC, and Audit
+- [x] Add RBAC permissions:
+  - [x] `interop:list`
+  - [x] `interop:read`
+  - [x] `interop:dispatch`
+  - [x] `interop:retry`
+  - [x] `interop:replay`
+  - [x] `interop:admin`
+- [x] Apply route-level permission guards for profile, dispatch, retry/replay, and dead-letter actions.
+- [x] Encrypt provider secrets/webhook tokens at rest; never expose secrets in API responses.
+- [x] Enforce callback signature validation and timestamp skew checks.
+- [ ] Add audit actions:
+  - [x] `interop.profile.created`
+  - [x] `interop.profile.updated`
+  - [x] `interop.profile.deleted`
+  - [x] `interop.dispatch.requested`
+  - [x] `interop.dispatch.sent`
+  - [x] `interop.dispatch.failed`
+  - [x] `interop.dispatch.dead_lettered`
+  - [x] `interop.dispatch.retried`
+  - [x] `interop.dispatch.replayed`
+  - [x] `interop.callback.received`
+  - [x] `interop.callback.rejected`
+
+### 19.9 UI/UX: Polished Modern Experience
+- [x] Add web routes:
+  - [x] `/plugins/workflow-interop`
+  - [x] `/plugins/workflow-interop/settings`
+  - [x] `/plugins/workflow-interop/info`
+- [ ] Build UX areas:
+  - [x] Provider profile management (connection cards, status badges, quick-test action).
+  - [x] Dispatch timeline with state badges and latency/retry metadata.
+  - [x] Dead-letter queue view with requeue/replay actions.
+  - [x] Callback inspection panel (headers, signature result, normalized payload summary).
+- [x] Add rich filtering by provider, status, correlationId, executionId, and time range.
+- [ ] Add skeleton/empty/error states, inline validation, and safe destructive confirmations.
+- [ ] Add role-aware control visibility and disabled states.
+- [ ] Ensure responsive behavior on desktop and mobile breakpoints.
+
+### 19.10 Data Model and Storage
+- [x] Add table `interop_provider_profiles` (provider type, endpoint config, encrypted credentials, status metadata).
+- [x] Add table `interop_dispatches` (correlation, payload hash, status, attempts, provider run IDs, timestamps).
+- [x] Add table `interop_callbacks` (raw metadata, signature validation result, normalized body, linkage to dispatch).
+- [x] Add table `interop_dead_letters` (failure reason, replay history, operator actions).
+- [x] Add indexes for status/time/correlation filters.
+
+### 19.11 Testing Strategy (E2E Required)
+- [ ] Unit tests:
+  - [ ] adapter mapping and signature verification
+  - [ ] idempotency, retry, and dead-letter transition logic
+  - [ ] payload validation and normalization
+- [ ] Integration tests:
+  - [ ] provider profile CRUD + connection tests
+  - [ ] dispatch success/failure/timeouts
+  - [ ] callback accept/reject paths
+  - [ ] retry/replay/dead-letter workflows
+- [ ] API authz tests:
+  - [ ] allow/deny matrix for all `interop:*` permissions
+- [ ] API contract tests:
+  - [ ] stable canonical response schema for dispatch and callback resources
+- [ ] UI tests:
+  - [ ] profile setup, dispatch timeline, dead-letter actions, callback inspection
+  - [ ] role-based action visibility and disable behavior
+- [ ] Playwright E2E target scenario:
+  - [ ] configure n8n provider profile and test connection
+  - [ ] dispatch trigger and verify n8n callback updates status to completed
+  - [ ] simulate provider failure and verify retry -> dead-letter path
+  - [ ] requeue/replay dead-letter and verify completion
+  - [ ] verify audit entries for dispatch lifecycle and callback validation outcomes
+
+### 19.12 Delivery Slices
+- [x] Slice A: Provider profile management + n8n connection test + basic dispatch endpoint.
+- [x] Slice B: Callback ingestion + signature validation + normalized run-state timeline.
+- [x] Slice C: Retry/dead-letter/replay controls + RBAC/audit completion.
+- [ ] Slice D: UI polish, operational dashboards, resilience hardening, and full E2E automation.
+
+### 19.13 Documentation and Rollout
+- [x] Update `docs/plugins.md` with `workflow-interop` purpose, routes, and lifecycle contracts.
+- [x] Update `docs/rbac-audit.md` with `interop:*` permissions and audit taxonomy.
+- [x] Update `docs/webhooks.md` with callback signing, replay protection, and operational guidance.
+- [x] Update `docs/support-matrix.md` with provider capability matrix (`n8n` initial maturity).
+- [x] Add rollout feature flag and staged enablement plan for enterprise environments.

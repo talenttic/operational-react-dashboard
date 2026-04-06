@@ -1,14 +1,14 @@
 # Enterprise Control Plane Template - Quick Start Guide
 
-**Version**: 1.0  
-**Last Updated**: 2026-03-30  
-**Status**: Draft - Pending Testing
+**Version**: 1.1  
+**Last Updated**: 2026-04-04  
+**Status**: Active
 
 ---
 
 ## Executive Summary
 
-This guide provides step-by-step instructions for setting up the Enterprise Control Plane Template. The goal is to get a new user running in **< 10 minutes**.
+This guide gets a new user running in **< 10 minutes**.
 
 **Target Audience**: Platform Admins (first-time setup)
 
@@ -22,369 +22,298 @@ This guide provides step-by-step instructions for setting up the Enterprise Cont
 - **Git**: v2.x or higher
 
 ### Optional Software
-- **Docker**: For PostgreSQL (if not using SQLite)
-- **PostgreSQL**: v14.x or v15.x (for production)
-
-### System Requirements
-- **OS**: macOS, Linux, or Windows with WSL2
-- **RAM**: 4GB minimum, 8GB recommended
-- **Disk**: 2GB free space
-- **Network**: Internet access for package installation
+- **Docker**: for PostgreSQL local environments
+- **PostgreSQL**: for production-like setups
 
 ---
 
-## Quick Start (5 Minutes)
+## Quick Start (5-10 Minutes)
 
-### Step 1: Clone Repository (30 seconds)
+### Step 1: Clone Repository
 
 ```bash
 git clone <repository-url>
 cd refine-react-dashboard
 ```
 
-### Step 2: Run Bootstrap Script (2 minutes)
+### Step 2: Bootstrap
 
 ```bash
 npm run bootstrap
 ```
 
-**What this does**:
-- Installs all dependencies
-- Creates `.env` file from template
-- Sets up database (SQLite by default)
-- Runs database migrations
-- Seeds initial data (admin user, roles, permissions)
+`bootstrap` does the following by default:
+- installs dependencies (if needed)
+- creates `.env` from `.env.example` (if missing)
+- runs database migrations (`npm run db:migrate`)
+- seeds baseline users/roles (`npm run seed`)
 
-**Expected Output**:
-```
-✓ Dependencies installed
-✓ Environment configured
-✓ Database initialized
-✓ Migrations applied
-✓ Seed data created
-✓ Bootstrap complete!
-```
+Optional flags:
+- `npm run bootstrap -- --skip-install`
+- `npm run bootstrap -- --skip-migrate`
+- `npm run bootstrap -- --skip-seed`
+- `npm run bootstrap -- --force-install`
 
-### Step 3: Start Application (30 seconds)
+### Step 3: Start Services
 
 ```bash
 npm run dev:all
 ```
 
-**What this starts**:
-- API server on `http://localhost:3001`
-- Web server on `http://localhost:5173`
+Default local URLs:
+- API: `http://localhost:3001`
+- Web: `http://localhost:4173`
 
-### Step 4: Access Application (30 seconds)
+### Step 4: Sign In
 
-1. Open browser to `http://localhost:5173`
-2. Login with default credentials:
-   - **Email**: `admin@example.com`
-   - **Password**: `admin123` (change immediately!)
+Open `http://localhost:4173` and sign in:
+- **Email**: `admin@enterprise.local`
+- **Password**: `admin123!`
 
-### Step 5: Change Default Password (1 minute)
-
-1. Navigate to **Settings** → **Profile**
-2. Click **Change Password**
-3. Enter new password (min 8 characters, mixed case, numbers, symbols)
-4. Click **Save**
-
-**Total Time**: ~5 minutes
+Then rotate default credentials before sharing environments.
 
 ---
 
-## Detailed Setup (10 Minutes)
-
-### Step 1: Clone and Navigate
+## Manual Setup (Alternative)
 
 ```bash
-git clone <repository-url>
-cd refine-react-dashboard
+npm install
+npm run db:migrate
+npm run seed
+npm run dev:all
 ```
 
-### Step 2: Environment Configuration
+Run services separately if needed:
 
 ```bash
-# Copy environment template
+npm run dev:api
+npm run dev:web
+```
+
+---
+
+## Environment Baseline
+
+For most local setups:
+
+```bash
 cp .env.example .env
-
-# Edit environment variables
-nano .env  # or use your preferred editor
 ```
 
-**Key Environment Variables**:
+Use `.env.oidc.example` or `.env.saml.example` for SSO-specific setups.
 
-```bash
-# Database (SQLite for development)
-DATABASE_URL=./data/app.sqlite
-
-# Authentication
-JWT_SECRET=your-secret-key-change-this
-SESSION_SECRET=your-session-secret-change-this
-
-# Server
-PORT=3001
-NODE_ENV=development
-
-# CORS
-CORS_ORIGIN=http://localhost:5173
-```
-
-### Step 3: Install Dependencies
-
-```bash
-npm install
-```
-
-### Step 4: Database Setup
-
-```bash
-# Run migrations
-npm run db:migrate
-
-# Seed initial data
-npm run db:seed
-```
-
-### Step 5: Start Services
-
-```bash
-# Start both API and Web
-npm run dev:all
-
-# Or start individually:
-npm run dev:api  # API server only
-npm run dev:web  # Web server only
-```
-
-### Step 6: Verify Installation
-
-1. **API Health Check**: `http://localhost:3001/health`
-   - Should return: `{"status":"ok","timestamp":"..."}`
-
-2. **Web Application**: `http://localhost:5173`
-   - Should show login page
-
-3. **Login Test**:
-   - Email: `admin@example.com`
-   - Password: `admin123`
-
----
-
-## Configuration Options
-
-### Database Options
-
-#### SQLite (Default - Development)
-```bash
-DATABASE_URL=./data/app.sqlite
-```
-
-**Pros**: No setup required, file-based  
-**Cons**: Not suitable for production
-
-#### PostgreSQL (Production)
-```bash
-DATABASE_URL=postgresql://user:password@localhost:5432/dbname
-```
-
-**Setup**:
-```bash
-# Install PostgreSQL
-# macOS
-brew install postgresql
-brew services start postgresql
-
-# Ubuntu/Debian
-sudo apt-get install postgresql postgresql-contrib
-sudo systemctl start postgresql
-
-# Create database
-createdb refine_dashboard
-```
-
-### Authentication Options
-
-#### Direct Auth (Default)
-```bash
-AUTH_PROVIDER=direct
-```
-
-#### OIDC
-```bash
-AUTH_PROVIDER=oidc
-OIDC_ISSUER_URL=https://your-provider.com
-OIDC_CLIENT_ID=your-client-id
-OIDC_CLIENT_SECRET=your-client-secret
-```
-
-#### SAML
-```bash
-AUTH_PROVIDER=saml
-SAML_ENTRY_POINT=https://your-provider.com/sso
-SAML_ISSUER=your-issuer
-SAML_CERT=your-certificate
-```
-
----
-
-## Troubleshooting
-
-### Issue 1: Port Already in Use
-
-**Error**: `EADDRINUSE: address already in use :::3001`
-
-**Solution**:
-```bash
-# Find process using port
-lsof -i :3001
-
-# Kill process
-kill -9 <PID>
-
-# Or use different port
-PORT=3002 npm run dev:api
-```
-
-### Issue 2: Database Connection Failed
-
-**Error**: `SQLITE_CANTOPEN: unable to open database file`
-
-**Solution**:
-```bash
-# Create data directory
-mkdir -p data
-
-# Run migrations
-npm run db:migrate
-```
-
-### Issue 3: Permission Denied
-
-**Error**: `EACCES: permission denied`
-
-**Solution**:
-```bash
-# Fix npm permissions
-sudo chown -R $(whoami) ~/.npm
-
-# Or use npx
-npx npm install
-```
-
-### Issue 4: Module Not Found
-
-**Error**: `Cannot find module '...'`
-
-**Solution**:
-```bash
-# Clear npm cache
-npm cache clean --force
-
-# Reinstall dependencies
-rm -rf node_modules package-lock.json
-npm install
-```
-
-### Issue 5: Login Failed
-
-**Error**: `Invalid credentials`
-
-**Solution**:
-```bash
-# Reset database
-npm run db:reset
-
-# Re-seed data
-npm run db:seed
-```
-
----
-
-## Next Steps
-
-### 1. Configure Branding
-- Navigate to **Settings** → **Branding**
-- Update app name, logo, colors
-- See: `/docs/configuration.md`
-
-### 2. Add Users
-- Navigate to **Users** → **Add User**
-- Create operator and developer accounts
-- See: `/docs/auth.md`
-
-### 3. Configure Roles
-- Navigate to **Roles** → **Permissions**
-- Review and customize role permissions
-- See: `/docs/rbac-audit.md`
-
-### 4. Install Plugins
-- Navigate to **Plugins** → **Browse**
-- Install required plugins
-- See: `/docs/plugins.md`
-
-### 5. Review Security
-- Change all default passwords
-- Review security settings
-- See: `/docs/auth.md`
+Commonly adjusted values:
+- `PORT=3001`
+- `WEB_URL=http://localhost:4173`
+- `API_PUBLIC_URL=http://localhost:3001`
+- `DATABASE_PROVIDER=sqlite`
+- `SQLITE_PATH=apps/api/data/app.sqlite`
+- `AUTH_PROVIDERS=direct`
 
 ---
 
 ## Validation Checklist
 
 After setup, verify:
+- [ ] API responds at `GET http://localhost:3001/health`
+- [ ] Web loads at `http://localhost:4173`
+- [ ] Login works with seeded admin credentials
+- [ ] Protected routes are accessible after login
+- [ ] No startup errors in API or web terminal logs
 
-- [ ] API server running on port 3001
-- [ ] Web server running on port 5173
-- [ ] Can access `http://localhost:5173`
-- [ ] Can login with admin credentials
-- [ ] Can change default password
-- [ ] Can view dashboard
-- [ ] Can access user management
-- [ ] Can view audit logs
-- [ ] No console errors in browser
-- [ ] No errors in server logs
+Expected health response includes:
+- `ok`
+- `configSource`
+- `databaseProvider`
+- `databaseStatus`
 
 ---
 
-## Support
+## First Workflow and Pipeline (Developer Path)
 
-### Documentation
-- **Architecture**: `/docs/tech-doc.md`
-- **Configuration**: `/docs/configuration.md`
-- **Authentication**: `/docs/auth.md`
-- **RBAC**: `/docs/rbac-audit.md`
-- **Plugins**: `/docs/plugins.md`
+Use this flow after first login to create a real campaign workflow and run a full A-F pipeline.
 
-### Common Commands
+### Core app map (non-coder view)
+
+- `/` (Dashboard): health and module overview
+- `/system/plugins`: turn capabilities on/off
+- `/workflows`: create campaign workflow instances and run executions
+- `/plugins/campaign-pipelines`: run full campaign pipeline stages A-F
+- `/plugins/ai-workflows`: optional AI analysis/orchestration
+- `/logs`: troubleshooting and event visibility
+
+### Step 1: Confirm access and plugins
+
+1. Sign in as `admin@enterprise.local` unless your environment already has custom roles.
+2. Open `/system/plugins` and confirm these plugins are active:
+   - `campaign-pipelines`
+   - `ai-workflow-orchestrator`
+   - `integration-hub`
+   - `approval-workflows` (optional but recommended for governed runs)
+   - `policy-engine` (optional but recommended for governed runs)
+3. If actions are disabled in UI, verify RBAC permissions include:
+   - `campaign:list`
+   - `campaign:create`
+   - `campaign:update`
+   - `aiworkflows:list`
+   - `aiworkflows:create`
+
+### Step 2: Create your first workflow
+
+1. Open `/workflows`.
+2. Click **Create Campaign Workflow** (top action button).
+3. In **Campaign Workflow Builder**, choose profile `ARC Default` (or your target profile).
+4. Enter a name and click **Create Workflow**.
+5. Confirm the created workflow is selected in **Selected Workflow**.
+
+### Step 3: Configure workflow integrations
+
+1. In `/workflows`, open **Workflow Integrations**.
+2. Start with card mode and configure:
+   - Webhook path (example: `/hooks/trello`)
+   - Notification channel (example: `trello_comment`)
+   - Optional cron expression (example: `*/10 * * * *`)
+   - Optional approval workflow ID
+   - Optional policy rule ID
+3. Click **Save Integrations**.
+
+### Step 4: Execute a workflow run
+
+1. In `/workflows`, open **Workflow Execution**.
+2. Set trigger type (`manual`, `webhook`, or `cron`).
+3. Provide payload JSON and click **Run Workflow**.
+4. Review execution history and timeline events on the same page.
+
+### Step 5: Run the full campaign pipeline (A-F)
+
+1. Open `/plugins/campaign-pipelines`.
+2. Run in order:
+   - **Validate Brief** (Stage A)
+   - **Evaluate Signals** and **Generate Concept** (Stage B)
+   - **Dispatch Production** and **Execute Production** (Stage C)
+   - **Create QA Review** and **QA Decision** (Stage D)
+   - **Publish Distribution** (Stage E)
+   - **Dashboard/Health checks + automation runs** (Stage F)
+3. Use cards mode first; switch to JSON mode for exact payload control.
+
+### How workflow and pipeline are connected
+
+- A **workflow** is a record bound to a campaign profile (`campaign_pipeline_workflows`).
+- A **pipeline profile** provides runtime rules/settings (`campaign_pipeline_profiles` config).
+- A **workflow run** executes using current profile + integration bindings and writes execution/events.
+- `/workflows` is a control surface for creating/running workflow records.
+- `/plugins/campaign-pipelines` is the detailed operational surface for end-to-end stage execution.
+- `/plugins/ai-workflows` is a separate AI orchestration surface (brief analysis and AI run orchestration).
+
+### Recommended first integration set
+
+- Minimum:
+  - campaign-pipelines + integration-hub + notifications
+- Production-like:
+  - add approval-workflows + policy-engine for gate checks
+  - add cronjobs for scheduled runs
+  - add queue-ops for retry/recovery operations
+  - add rag-knowledge for retrieval-assisted concept generation
+
+### End-to-end execution possibilities
+
+Use one of these paths depending on your goal:
+
+1. UI-only E2E
+   - create campaign workflow in `/workflows`
+   - run workflow execution in `/workflows`
+   - complete stages A-F in `/plugins/campaign-pipelines`
+2. API-only E2E
+   - bootstrap sample workflow from `/plugin/campaign-pipelines/samples/:sampleId/bootstrap`
+   - run sample from `/plugin/campaign-pipelines/samples/:sampleId/run`
+   - inspect run timeline from `/plugin/campaign-pipelines/samples/runs`
+3. Governed E2E
+   - include `approval-workflows` + `policy-engine` + `notifications`
+   - use `queue-ops` + `cronjobs` for retries/scheduling
+   - publish and verify evidence via compliance-related views
+
+### Create workflow vs create pipeline (important distinction)
+
+- **Create workflow (UI/API)**: create a campaign workflow instance record bound to a profile.
+- **Use pipeline (UI/API)**: execute the existing campaign A-F pipeline using profile/integration config.
+- **Create new pipeline type (code/plugin)**: build a new plugin/module when you need different domain stages/logic.
+
+Detailed example blueprints:
+- In-app page: `/developer-docs/examples`
+- Includes example campaign pipeline and workflow compositions with plugin/integration sets.
+
+### When coding is required vs not required
+
+- No coding required:
+  - create workflow instances
+  - configure integrations
+  - execute existing campaign pipelines
+  - run E2E through UI or API
+- Coding required:
+  - introduce a new workflow/pipeline domain
+  - change platform capabilities beyond current plugin contracts
+
+---
+
+## Troubleshooting
+
+### Port In Use
 
 ```bash
-# Development
-npm run dev:all          # Start all services
-npm run dev:api          # Start API only
-npm run dev:web          # Start Web only
+lsof -i :3001
+lsof -i :4173
+```
 
-# Database
-npm run db:migrate       # Run migrations
-npm run db:seed          # Seed data
-npm run db:reset         # Reset database
+Change ports in env if needed:
+- API: `PORT=<new-port>`
+- Web: update `apps/web/package.json` dev port only if you explicitly need a different fixed port.
 
-# Testing
-npm run test             # Run all tests
-npm run test:api         # Run API tests
-npm run test:web         # Run Web tests
+### Dependency Issues
 
-# Build
-npm run build            # Build for production
-npm run start            # Start production server
+```bash
+rm -rf node_modules package-lock.json
+npm install
+```
+
+### Database Initialization Issues
+
+```bash
+npm run db:migrate
+npm run seed
 ```
 
 ---
 
-## Notes
+## Common Commands
 
-- **Time Target**: < 10 minutes for first-time setup
-- **Default Credentials**: Change immediately after first login
-- **Database**: SQLite for development, PostgreSQL for production
-- **Security**: Review security settings before production deployment
-- **Support**: Check documentation before asking for help
+```bash
+# Development
+npm run dev:all
+npm run dev:api
+npm run dev:web
+
+# Database
+npm run db:migrate
+npm run db:rollback
+npm run seed
+
+# Quality gates
+npm run lint
+npm run typecheck
+npm run test -w @enterprise/api
+npm run test -w @enterprise/web
+
+# Build
+npm run build
+```
+
+---
+
+## References
+
+- Configuration: `/docs/configuration.md`
+- Authentication: `/docs/auth.md`
+- RBAC and audit: `/docs/rbac-audit.md`
+- Plugins: `/docs/plugins.md`
+- Campaign workflow architecture: `/docs/workflow-pipelines/arc-campaign-workflow.md`
+- CI gates: `/docs/ci.md`
