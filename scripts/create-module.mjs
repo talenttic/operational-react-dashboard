@@ -6,7 +6,9 @@ import path from "node:path";
 const root = process.cwd();
 
 const usage = () => {
-  console.error("Usage: npm run create:module -- <module-name> [--inactive] [--resource-name <value>]");
+  console.error(
+    "Usage: npm run create:module -- <module-name> [--inactive] [--resource-name <value>] [--target custom|package]",
+  );
   console.error("Example: npm run create:module -- billing-reports");
 };
 
@@ -176,10 +178,81 @@ export const ${apiPluginExportName}: ApiPluginDefinition = {
 };
 `;
 
+const createPackageJsonTemplate = ({ kebabName }) => `{
+  "name": "@refine-dashboard/module-${kebabName}",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "api/index.ts",
+  "exports": {
+    "./api": "./api/index.ts",
+    "./web": "./web/index.tsx"
+  }
+}
+`;
+
+const createModuleReadmeTemplate = ({ moduleLabel, kebabName, pascalName }) => `# ${moduleLabel} Module
+
+Scaffolded package-style module for the Refine Enterprise Dashboard boilerplate.
+
+## Structure
+
+- \`api/index.ts\`: backend module entry
+- \`web/index.tsx\`: frontend module entry
+- \`web/pages/${pascalName}Page.tsx\`: starter module page
+
+## Suggested Path
+
+1. Implement API contract at \`/plugin/${kebabName}\`.
+2. Implement module UI route at \`/${kebabName}\` or \`/plugins/${kebabName}\`.
+3. Register module package in plugin/extension manifest.
+`;
+
+const createPackageApiEntryTemplate = ({ kebabName, moduleLabel }) => `export const moduleId = "custom-${kebabName}";
+export const mountPath = "/plugin/${kebabName}";
+
+export const registerApiModule = (app: { use: (...args: unknown[]) => unknown }) => {
+  // TODO: replace with typed Express registration from host app context.
+  app.use(mountPath, (_req: unknown, res: { json: (body: unknown) => void }) => {
+    res.json({
+      module: moduleId,
+      name: "${moduleLabel}",
+      ok: true,
+      timestamp: new Date().toISOString(),
+    });
+  });
+};
+`;
+
+const createPackageWebPageTemplate = ({ pascalName, moduleLabel }) => `export const ${pascalName}Page = () => {
+  return (
+    <div style={{ padding: 16 }}>
+      <h2>${moduleLabel}</h2>
+      <p>Scaffolded package module page. Replace with your module UI.</p>
+    </div>
+  );
+};
+`;
+
+const createPackageWebEntryTemplate = ({ kebabName, pascalName, moduleLabel }) => `import { ${pascalName}Page } from "./pages/${pascalName}Page";
+
+export const moduleDefinition = {
+  id: "custom-${kebabName}",
+  name: "${moduleLabel}",
+  status: "inactive",
+  description: "Package-scaffolded module for ${moduleLabel}.",
+  route: {
+    path: "/${kebabName}",
+    render: () => <${pascalName}Page />,
+  },
+};
+`;
+
 const parseArgs = (argv) => {
   const positionals = [];
   let inactive = false;
   let resourceName;
+  let target = "custom";
 
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
@@ -207,6 +280,21 @@ const parseArgs = (argv) => {
       continue;
     }
 
+    if (arg === "--target") {
+      const next = argv[i + 1];
+      if (!next || next.startsWith("--")) {
+        throw new Error("--target requires a value (custom|package)");
+      }
+      target = next.trim().toLowerCase();
+      i += 1;
+      continue;
+    }
+
+    if (arg.startsWith("--target=")) {
+      target = arg.slice("--target=".length).trim().toLowerCase();
+      continue;
+    }
+
     if (arg.startsWith("--")) {
       throw new Error(`Unknown option: ${arg}`);
     }
@@ -218,6 +306,7 @@ const parseArgs = (argv) => {
     name: positionals[0],
     inactive,
     resourceName,
+    target,
   };
 };
 
@@ -251,6 +340,50 @@ const resourceName = (parsed.resourceName ?? kebabName.replace(/-/g, "")).trim()
 if (!resourceName || !/^[a-zA-Z0-9_]+$/.test(resourceName)) {
   console.error("Invalid --resource-name. Use letters, numbers, or underscore.");
   process.exit(1);
+}
+
+if (parsed.target !== "custom" && parsed.target !== "package") {
+  console.error("Invalid --target. Supported values: custom, package.");
+  process.exit(1);
+}
+
+if (parsed.target === "package") {
+  const moduleRoot = path.join(root, "plugins", kebabName);
+  const packageJsonPath = path.join(moduleRoot, "package.json");
+  const readmePath = path.join(moduleRoot, "README.md");
+  const packageApiPath = path.join(moduleRoot, "api", "index.ts");
+  const packageWebEntryPath = path.join(moduleRoot, "web", "index.tsx");
+  const packageWebPagePath = path.join(moduleRoot, "web", "pages", `${pascalName}Page.tsx`);
+
+  const createdPackageJson = ensureFile(packageJsonPath, createPackageJsonTemplate({ kebabName }));
+  const createdReadme = ensureFile(
+    readmePath,
+    createModuleReadmeTemplate({ moduleLabel, kebabName, pascalName }),
+  );
+  const createdApi = ensureFile(
+    packageApiPath,
+    createPackageApiEntryTemplate({ kebabName, moduleLabel }),
+  );
+  const createdWebEntry = ensureFile(
+    packageWebEntryPath,
+    createPackageWebEntryTemplate({ kebabName, pascalName, moduleLabel }),
+  );
+  const createdWebPage = ensureFile(
+    packageWebPagePath,
+    createPackageWebPageTemplate({ pascalName, moduleLabel }),
+  );
+
+  console.log(`Module package scaffold complete: ${kebabName}`);
+  console.log(`- Target: package`);
+  console.log(`- Root: ${path.relative(root, moduleRoot)}`);
+  console.log(`- Created files:`);
+  console.log(`  - package.json: ${createdPackageJson ? "yes" : "no"}`);
+  console.log(`  - README.md: ${createdReadme ? "yes" : "no"}`);
+  console.log(`  - api/index.ts: ${createdApi ? "yes" : "no"}`);
+  console.log(`  - web/index.tsx: ${createdWebEntry ? "yes" : "no"}`);
+  console.log(`  - web/pages/${pascalName}Page.tsx: ${createdWebPage ? "yes" : "no"}`);
+  console.log("No custom registry files were modified.");
+  process.exit(0);
 }
 
 const webPagePath = path.join(root, "apps/web/src/custom/pages", `${pageName}.tsx`);
@@ -315,3 +448,4 @@ console.log(`- Registered in: ${path.relative(root, apiPluginsPath)}`);
 console.log(`- Created files: web=${createdWebPage ? "yes" : "no"}, api=${createdApiPlugin ? "yes" : "no"}`);
 console.log(`- Status: ${status}`);
 console.log(`- Resource name: ${resourceName}`);
+console.log(`- Target: custom`);

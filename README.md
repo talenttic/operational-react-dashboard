@@ -28,8 +28,8 @@ Equivalent manual setup:
 
 ```bash
 npm install
-npm run seed
 npm run db:migrate
+npm run seed
 npm run dev:all
 ```
 
@@ -40,7 +40,7 @@ npm run dev:api
 npm run dev:web
 ```
 
-- Web: `http://localhost:5173` (or next free Vite port)
+- Web: `http://localhost:4173`
 - API: `http://localhost:3001`
 
 Run API auth integration tests:
@@ -69,6 +69,7 @@ npm run db:rollback
 
 Bootstrap options:
 - `npm run bootstrap -- --skip-install`
+- `npm run bootstrap -- --skip-migrate`
 - `npm run bootstrap -- --skip-seed`
 - `npm run bootstrap -- --force-install`
 
@@ -94,6 +95,58 @@ Generate a new custom module scaffold:
 npm run create:module -- incident-center
 npm run create:plugin -- approvals
 npm run create:plugin -- approvals --inactive --resource-name approvals_queue
+npm run create:plugin -- approvals --target package
+npm run create:module -- incident-center --target package
+```
+
+Run a sample pipeline quickly (after login and copying your bearer token):
+
+```bash
+curl "http://localhost:3001/plugin/campaign-pipelines/samples/sample-campaign-stage-af" \
+  -H "Authorization: Bearer <token>"
+
+curl "http://localhost:3001/plugin/campaign-pipelines/samples/presets" \
+  -H "Authorization: Bearer <token>"
+
+curl "http://localhost:3001/plugin/campaign-pipelines/samples/presets/campaign-launch" \
+  -H "Authorization: Bearer <token>"
+
+curl "http://localhost:3001/plugin/campaign-pipelines/samples/runs?limit=10&sampleId=sample-campaign-stage-af" \
+  -H "Authorization: Bearer <token>"
+
+curl -X POST "http://localhost:3001/plugin/campaign-pipelines/samples/sample-campaign-stage-af/bootstrap" \
+  -H "Authorization: Bearer <token>" \
+  -H "Content-Type: application/json"
+
+curl -X POST "http://localhost:3001/plugin/campaign-pipelines/samples/sample-campaign-stage-af/run" \
+  -H "Authorization: Bearer <token>" \
+  -H "Content-Type: application/json" \
+  -d '{"triggerType":"manual"}'
+
+curl -X POST "http://localhost:3001/plugin/campaign-pipelines/samples/presets/incident-response/run" \
+  -H "Authorization: Bearer <token>" \
+  -H "Content-Type: application/json" \
+  -d '{"triggerType":"manual"}'
+
+curl -X POST "http://localhost:3001/plugin/campaign-pipelines/samples/presets/campaign-launch/run-with-qa" \
+  -H "Authorization: Bearer <token>" \
+  -H "Content-Type: application/json" \
+  -d '{"triggerType":"manual","qaSelectedTestTypes":["ui_functional","integration_e2e"]}'
+
+curl -X POST "http://localhost:3001/plugin/campaign-pipelines/samples/sample-campaign-stage-af/run" \
+  -H "Authorization: Bearer <token>" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "triggerType":"webhook",
+    "integrations":{
+      "notifications":{"enabled":true,"channel":"ops_feed","topic":"campaign.override"},
+      "cron":null
+    },
+    "payload":{
+      "campaignId":"cmp_live_uk_q2",
+      "approvalDecision":"approve"
+    }
+  }'
 ```
 
 Default direct-login credentials:
@@ -251,7 +304,7 @@ OIDC_SCOPES=openid profile email
 OIDC_ADMIN_EMAILS=
 OIDC_ROLE_CLAIMS=role,roles,groups
 OIDC_ADMIN_ROLE_VALUES=admin
-OIDC_POST_LOGIN_REDIRECT_URL=http://localhost:5173/login
+OIDC_POST_LOGIN_REDIRECT_URL=http://localhost:4173/login
 SAML_ENTRY_POINT=
 SAML_ENTITY_ID=
 SAML_AUDIENCE=
@@ -266,7 +319,7 @@ SAML_ALLOW_UNSIGNED_ASSERTION=false
 SAML_ADMIN_EMAILS=
 SAML_ROLE_ATTRIBUTES=role,roles,http://schemas.microsoft.com/ws/2008/06/identity/claims/role
 SAML_ADMIN_ROLE_VALUES=admin
-SAML_POST_LOGIN_REDIRECT_URL=http://localhost:5173/login
+SAML_POST_LOGIN_REDIRECT_URL=http://localhost:4173/login
 
 BRANDING_APP_NAME=Admin Console
 BRANDING_LOGO_URL=
@@ -280,7 +333,7 @@ BRANDING_NAV_AUTH_DIAGNOSTICS=Auth
 BRANDING_NAV_RBAC=RBAC
 BRANDING_NAV_RBAC_AUDIT=RBAC Audit
 
-WEB_URL=http://localhost:5173
+WEB_URL=http://localhost:4173
 API_PUBLIC_URL=http://localhost:3001
 VITE_TEMPLATE_MODE=true
 

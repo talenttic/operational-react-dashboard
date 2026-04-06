@@ -83,6 +83,9 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Architecture conformance checks
+        run: npm run check:conformance
+
       - name: Lint
         run: npm run lint
 

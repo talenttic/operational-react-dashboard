@@ -7,6 +7,7 @@ import { spawnSync } from "node:child_process";
 const rootDir = process.cwd();
 const args = new Set(process.argv.slice(2));
 const skipInstall = args.has("--skip-install");
+const skipMigrate = args.has("--skip-migrate");
 const skipSeed = args.has("--skip-seed");
 const forceInstall = args.has("--force-install");
 
@@ -36,6 +37,10 @@ if (shouldInstall) {
   run("npm", ["install"]);
 }
 
+if (!skipMigrate) {
+  run("npm", ["run", "db:migrate"]);
+}
+
 if (!skipSeed) {
   run("npm", ["run", "seed"]);
 }
@@ -45,6 +50,4 @@ console.log("Bootstrap complete.");
 // eslint-disable-next-line no-console
 console.log("Next steps:");
 // eslint-disable-next-line no-console
-console.log("1. npm run dev:api");
-// eslint-disable-next-line no-console
-console.log("2. npm run dev:web");
+console.log("1. npm run dev:all");

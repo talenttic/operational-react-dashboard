@@ -6,7 +6,9 @@ import path from "node:path";
 const root = process.cwd();
 
 const usage = () => {
-  console.error("Usage: npm run create:plugin -- <plugin-name> [--inactive] [--resource-name <value>]");
+  console.error(
+    "Usage: npm run create:plugin -- <plugin-name> [--inactive] [--resource-name <value>] [--target custom|package]",
+  );
   console.error("Example: npm run create:plugin -- approvals");
 };
 
@@ -169,10 +171,81 @@ export const ${exportName}: ApiPluginDefinition = {
 };
 `;
 
+const createPackageJsonTemplate = ({ slug }) => `{
+  "name": "@refine-dashboard/plugin-${slug}",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "api/index.ts",
+  "exports": {
+    "./api": "./api/index.ts",
+    "./web": "./web/index.tsx"
+  }
+}
+`;
+
+const createPluginReadmeTemplate = ({ label, slug }) => `# ${label} Plugin
+
+Scaffolded plugin package for the Refine Enterprise Dashboard boilerplate.
+
+## Structure
+
+- \`api/index.ts\`: backend plugin registration entry
+- \`web/index.tsx\`: frontend plugin definition entry
+- \`web/pages/${label.replace(/\s+/g, "")}Page.tsx\`: starter page
+
+## Next Steps
+
+1. Implement API routes at \`/plugin/${slug}\`.
+2. Implement UI routes at \`/plugins/${slug}\`.
+3. Wire this package into the platform plugin manifest/registry.
+`;
+
+const createPackageApiEntryTemplate = ({ slug, label }) => `export const pluginId = "custom-plugin-${slug}";
+export const mountPath = "/plugin/${slug}";
+
+export const registerApiPlugin = (app: { use: (...args: unknown[]) => unknown }) => {
+  // TODO: replace with typed Express registration from host app context.
+  app.use(mountPath, (_req: unknown, res: { json: (body: unknown) => void }) => {
+    res.json({
+      plugin: pluginId,
+      name: "${label}",
+      ok: true,
+      timestamp: new Date().toISOString(),
+    });
+  });
+};
+`;
+
+const createPackageWebPageTemplate = ({ pascalName, label }) => `export const ${pascalName}PluginPage = () => {
+  return (
+    <div style={{ padding: 16 }}>
+      <h2>${label} Plugin</h2>
+      <p>Scaffolded package page. Replace with your plugin UI.</p>
+    </div>
+  );
+};
+`;
+
+const createPackageWebEntryTemplate = ({ slug, pascalName, label }) => `import { ${pascalName}PluginPage } from "./pages/${pascalName}PluginPage";
+
+export const pluginDefinition = {
+  id: "custom-plugin-${slug}",
+  name: "${label} Plugin",
+  status: "inactive",
+  description: "Package-scaffolded plugin for ${label}.",
+  route: {
+    path: "/plugins/${slug}",
+    render: () => <${pascalName}PluginPage />,
+  },
+};
+`;
+
 const parseArgs = (argv) => {
   const positionals = [];
   let inactive = false;
   let resourceName;
+  let target = "custom";
 
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
@@ -200,6 +273,21 @@ const parseArgs = (argv) => {
       continue;
     }
 
+    if (arg === "--target") {
+      const next = argv[i + 1];
+      if (!next || next.startsWith("--")) {
+        throw new Error("--target requires a value (custom|package)");
+      }
+      target = next.trim().toLowerCase();
+      i += 1;
+      continue;
+    }
+
+    if (arg.startsWith("--target=")) {
+      target = arg.slice("--target=".length).trim().toLowerCase();
+      continue;
+    }
+
     if (arg.startsWith("--")) {
       throw new Error(`Unknown option: ${arg}`);
     }
@@ -211,6 +299,7 @@ const parseArgs = (argv) => {
     name: positionals[0],
     inactive,
     resourceName,
+    target,
   };
 };
 
@@ -246,6 +335,44 @@ const resourceName = (parsed.resourceName ?? `${slug.replace(/-/g, "")}Plugin`).
 if (!resourceName || !/^[a-zA-Z0-9_]+$/.test(resourceName)) {
   console.error("Invalid --resource-name. Use letters, numbers, or underscore.");
   process.exit(1);
+}
+
+if (parsed.target !== "custom" && parsed.target !== "package") {
+  console.error("Invalid --target. Supported values: custom, package.");
+  process.exit(1);
+}
+
+if (parsed.target === "package") {
+  const pluginRoot = path.join(root, "plugins", slug);
+  const packageJsonPath = path.join(pluginRoot, "package.json");
+  const readmePath = path.join(pluginRoot, "README.md");
+  const packageApiPath = path.join(pluginRoot, "api", "index.ts");
+  const packageWebEntryPath = path.join(pluginRoot, "web", "index.tsx");
+  const packageWebPagePath = path.join(pluginRoot, "web", "pages", `${pascalName}PluginPage.tsx`);
+
+  const createdPackageJson = ensureFile(packageJsonPath, createPackageJsonTemplate({ slug }));
+  const createdReadme = ensureFile(readmePath, createPluginReadmeTemplate({ label, slug }));
+  const createdApi = ensureFile(packageApiPath, createPackageApiEntryTemplate({ slug, label }));
+  const createdWebEntry = ensureFile(
+    packageWebEntryPath,
+    createPackageWebEntryTemplate({ slug, pascalName, label }),
+  );
+  const createdWebPage = ensureFile(
+    packageWebPagePath,
+    createPackageWebPageTemplate({ pascalName, label }),
+  );
+
+  console.log(`Plugin package scaffold complete: ${slug}`);
+  console.log(`- Target: package`);
+  console.log(`- Root: ${path.relative(root, pluginRoot)}`);
+  console.log(`- Created files:`);
+  console.log(`  - package.json: ${createdPackageJson ? "yes" : "no"}`);
+  console.log(`  - README.md: ${createdReadme ? "yes" : "no"}`);
+  console.log(`  - api/index.ts: ${createdApi ? "yes" : "no"}`);
+  console.log(`  - web/index.tsx: ${createdWebEntry ? "yes" : "no"}`);
+  console.log(`  - web/pages/${pascalName}PluginPage.tsx: ${createdWebPage ? "yes" : "no"}`);
+  console.log("No custom registry files were modified.");
+  process.exit(0);
 }
 
 const webPagePath = path.join(root, "apps/web/src/custom/pages", `${pageName}.tsx`);
@@ -305,3 +432,4 @@ console.log(`- Registered in: ${path.relative(root, apiPluginsPath)}`);
 console.log(`- Created files: web=${createdWebPage ? "yes" : "no"}, api=${createdApiPlugin ? "yes" : "no"}`);
 console.log(`- Default plugin status: ${status}`);
 console.log(`- Resource name: ${resourceName}`);
+console.log(`- Target: custom`);
