@@ -21,10 +21,11 @@ export interface DiscoveryStep {
 
 export interface DiscoverySessionInput {
   name: string;
-  trigger: {
+  status?: "draft" | "requested" | "in_progress" | "review" | "completed" | "archived";
+  triggers: Array<{
     channel: DiscoveryTriggerChannel;
     description?: string;
-  };
+  }>;
   steps: DiscoveryStep[];
   outputs: string[];
   painPoints?: string[];
@@ -35,7 +36,7 @@ export interface DiscoveryBlueprint {
   id: string;
   sessionId: string;
   title: string;
-  trigger: DiscoverySessionInput["trigger"];
+  triggers: DiscoverySessionInput["triggers"];
   steps: DiscoveryStep[];
   outputs: string[];
   policies?: Array<{

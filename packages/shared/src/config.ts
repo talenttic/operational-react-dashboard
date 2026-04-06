@@ -19,10 +19,19 @@ export interface BrandingConfig {
     logs: string;
     settings: string;
     admin: string;
+    users: string;
     authDiagnostics: string;
     rbac: string;
     rbacAudit: string;
   };
+}
+
+export interface DiscoveryConfig {
+  allowClientSessionCreation: boolean;
+  aiAssistEnabled: boolean;
+  verificationCodeLength: number;
+  verificationMaxAttempts: number;
+  verificationLockMinutes: number;
 }
 
 export interface RuntimePublicConfig {
@@ -33,6 +42,7 @@ export interface RuntimePublicConfig {
   databaseProvider: DatabaseProvider;
   authProviders: Record<AuthProviderKey, AuthProviderConfig>;
   branding: BrandingConfig;
+  discovery: DiscoveryConfig;
   oidc: {
     discoveryUrl: string;
     clientId: string;
@@ -54,6 +64,7 @@ export interface RuntimeConfigPatch {
   branding?: Partial<Omit<BrandingConfig, "navLabels">> & {
     navLabels?: Partial<BrandingConfig["navLabels"]>;
   };
+  discovery?: Partial<DiscoveryConfig>;
   oidc?: Partial<RuntimePublicConfig["oidc"]>;
   saml?: Partial<RuntimePublicConfig["saml"]>;
 }

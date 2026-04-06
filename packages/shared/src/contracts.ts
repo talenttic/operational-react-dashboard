@@ -16,11 +16,14 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 const isString = (value: unknown): value is string => typeof value === "string";
 
 const isBoolean = (value: unknown): value is boolean => typeof value === "boolean";
+const isNumber = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value);
 
 const hasStringKey = (value: Record<string, unknown>, key: string): boolean => isString(value[key]);
 
 const hasBooleanKey = (value: Record<string, unknown>, key: string): boolean =>
   isBoolean(value[key]);
+const hasNumberKey = (value: Record<string, unknown>, key: string): boolean =>
+  isNumber(value[key]);
 
 export interface ApiErrorInfo {
   code: string;
@@ -130,6 +133,16 @@ export const isRuntimePublicConfig = (value: unknown): value is RuntimePublicCon
     return false;
   }
   if (!isAuthProviderConfigMap(value.authProviders) || !isBrandingConfig(value.branding)) {
+    return false;
+  }
+  if (
+    !isRecord(value.discovery) ||
+    !hasBooleanKey(value.discovery, "allowClientSessionCreation") ||
+    !hasBooleanKey(value.discovery, "aiAssistEnabled") ||
+    !hasNumberKey(value.discovery, "verificationCodeLength") ||
+    !hasNumberKey(value.discovery, "verificationMaxAttempts") ||
+    !hasNumberKey(value.discovery, "verificationLockMinutes")
+  ) {
     return false;
   }
   if (!isRecord(value.oidc) || !hasStringKey(value.oidc, "discoveryUrl") || !hasStringKey(value.oidc, "clientId")) {

@@ -19,6 +19,22 @@ export type WorkflowRunEventType =
   | "workflow.run.failed"
   | "workflow.run.paused";
 
+export const WORKFLOW_RUN_EVENT_SEQUENCE: readonly WorkflowRunEventType[] = [
+  "trigger.received",
+  "trigger.normalized",
+  "profile.resolved",
+  "workflow.step.started",
+  "workflow.step.completed",
+  "workflow.step.failed",
+  "workflow.step.paused",
+  "workflow.action.dispatched",
+  "policy.evaluated",
+  "approval.required",
+  "workflow.run.completed",
+  "workflow.run.failed",
+  "workflow.run.paused",
+] as const;
+
 export interface SchemaRef {
   schema: string;
   version: string;
@@ -158,6 +174,11 @@ export const isWorkflowRunEventType = (value: unknown): value is WorkflowRunEven
   value === "workflow.run.failed" ||
   value === "workflow.run.paused";
 
+export const getWorkflowRunTerminalEventType = (
+  status: Exclude<WorkflowRunStatus, "running">,
+): "workflow.run.completed" | "workflow.run.failed" | "workflow.run.paused" =>
+  status === "completed" ? "workflow.run.completed" : status === "failed" ? "workflow.run.failed" : "workflow.run.paused";
+
 export const isWorkflowRunEvent = (value: unknown): value is WorkflowRunEvent => {
   if (!isRecord(value)) {
     return false;
@@ -171,4 +192,3 @@ export const isWorkflowRunEvent = (value: unknown): value is WorkflowRunEvent =>
     isString(value.timestamp)
   );
 };
-
