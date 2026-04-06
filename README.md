@@ -221,13 +221,13 @@ Use qa-implementation workflow for this feature: <feature-name>, routes: <routes
 
 Expected outputs:
 
-1. Manual suite markdown in the private documentation repo under `docs/qa-cases/YYYY-MM-DD__feature-slug.md`
+1. Manual suite markdown in `docs/qa-cases/YYYY-MM-DD__feature-slug.md`
 2. Playwright POM/spec scaffolds when automation is requested
 3. Required `data-testid` hooks for changed UI controls
 
 ### 4. Manual markdown file format (`.md`)
 
-Create files under the private docs repo `docs/qa-cases/` with naming:
+Create files under `docs/qa-cases/` with naming:
 
 ```text
 YYYY-MM-DD__feature-slug.md
