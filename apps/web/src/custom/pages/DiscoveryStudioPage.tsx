@@ -30,6 +30,8 @@ interface DiscoveryStep {
   automationNotes: string;
   automationType: "manual" | "partial" | "automated";
   automationTool: string;
+  automationToolCategory: string;
+  automationToolLink: string;
   decisions: DiscoveryDecision[];
   outputs: DiscoveryOutputItem[];
   painPoints: string[];
@@ -2182,6 +2184,8 @@ export const DiscoveryStudioPage = ({
       automationNotes: "",
       automationType: "manual",
       automationTool: "",
+      automationToolCategory: "",
+      automationToolLink: "",
       decisions: [],
       outputs: [],
       painPoints: [],
@@ -2881,6 +2885,7 @@ export const DiscoveryStudioPage = ({
                     <button
                       className="rounded-lg border border-slate-200 dark:border-slate-700 px-3 py-1 text-xs"
                       onClick={() => openDetail(session.id)}
+                      data-testid="discovery-session-view"
                     >
                       View
                     </button>
@@ -2981,6 +2986,7 @@ export const DiscoveryStudioPage = ({
               <button
                 className="rounded-xl border border-slate-200 dark:border-slate-700 px-4 py-2 text-sm"
                 onClick={generateInvite}
+                data-testid="discovery-session-generate-link"
               >
                 Generate Link
               </button>
@@ -3660,11 +3666,13 @@ export const DiscoveryStudioPage = ({
                   onChange={(event) => setCollaboratorEmail(event.target.value)}
                   placeholder="Collaborator email"
                   type="email"
+                  data-testid="discovery-collaborator-email"
                 />
                 <select
                   className="rounded-lg border border-slate-200 dark:border-slate-700 px-3 py-2 text-sm"
                   value={collaboratorRole}
                   onChange={(event) => setCollaboratorRole(event.target.value as DiscoveryCollaboratorRole)}
+                  data-testid="discovery-collaborator-role"
                 >
                   <option value="collaborator">Collaborator</option>
                   <option value="viewer">Viewer</option>
@@ -3673,6 +3681,7 @@ export const DiscoveryStudioPage = ({
                   className="rounded-xl bg-slate-900 px-4 py-2 text-sm font-semibold text-white disabled:opacity-60"
                   onClick={sendCollaboratorInvite}
                   disabled={collaboratorSending}
+                  data-testid="discovery-collaborator-invite"
                 >
                   Invite
                 </button>
@@ -4533,7 +4542,11 @@ export const DiscoveryStudioPage = ({
                   ? "Partially automated"
                   : "Manual";
             const hasAutomationPlan =
-              step.automationType !== "manual" || Boolean(step.automationTool) || Boolean(step.automationNotes);
+              step.automationType !== "manual" ||
+              Boolean(step.automationTool) ||
+              Boolean(step.automationNotes) ||
+              Boolean(step.automationToolCategory) ||
+              Boolean(step.automationToolLink);
             const automationSuggestion = aiStepSuggestions[step.id]?.automation;
             return (
               <div
@@ -4572,9 +4585,13 @@ export const DiscoveryStudioPage = ({
                       <div className="mt-3 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs text-slate-500 dark:text-slate-400">
                         <p>
                           Automation plan: <span className="font-semibold text-slate-700 dark:text-slate-200">{automationTypeLabel}</span>
-                          {step.automationTool ? ` via ${step.automationTool}` : ""}.
+                          {step.automationTool ? ` via ${step.automationTool}` : ""}
+                          {step.automationToolCategory ? ` (${step.automationToolCategory})` : ""}.
                         </p>
                         {step.automationNotes && <p className="mt-1 text-slate-500 dark:text-slate-400">{step.automationNotes}</p>}
+                        {step.automationToolLink && (
+                          <p className="mt-1 text-slate-500 dark:text-slate-400">Config link: {step.automationToolLink}</p>
+                        )}
                       </div>
                     )}
                   </>
@@ -4736,6 +4753,24 @@ export const DiscoveryStudioPage = ({
                           onChange={(event) => updateStep(step.id, { automationTool: event.target.value })}
                           placeholder="Tool or connector (e.g. n8n, CRM, email, Slack)"
                           data-testid={`discovery-step-automation-tool-${step.id}`}
+                          disabled={fieldDisabled}
+                        />
+                      </div>
+                      <div className="mt-3 grid gap-3 md:grid-cols-2">
+                        <input
+                          className="w-full rounded-lg border border-slate-200 dark:border-slate-700 px-3 py-2 text-sm"
+                          value={step.automationToolCategory ?? ""}
+                          onChange={(event) => updateStep(step.id, { automationToolCategory: event.target.value })}
+                          placeholder="Tool category (e.g. CRM, iPaaS, approvals)"
+                          data-testid={`discovery-step-automation-tool-category-${step.id}`}
+                          disabled={fieldDisabled}
+                        />
+                        <input
+                          className="w-full rounded-lg border border-slate-200 dark:border-slate-700 px-3 py-2 text-sm"
+                          value={step.automationToolLink ?? ""}
+                          onChange={(event) => updateStep(step.id, { automationToolLink: event.target.value })}
+                          placeholder="Config link (optional)"
+                          data-testid={`discovery-step-automation-tool-link-${step.id}`}
                           disabled={fieldDisabled}
                         />
                       </div>

@@ -101,6 +101,25 @@ async function openSessionForEdit(page: Page, discoveryPage: DiscoveryInviteReli
   await expect(discoveryPage.sessionNameInput).toBeVisible({ timeout: 10000 });
 }
 
+async function openSessionForDetail(page: Page) {
+  const viewButton = page.getByTestId("discovery-session-view").first();
+  if (await viewButton.isVisible()) {
+    await viewButton.click();
+    await expect(page.getByTestId("discovery-session-generate-link")).toBeVisible();
+    return;
+  }
+
+  const resumeLastButton = page.getByRole("button", { name: "Resume Last Session" });
+  if (await resumeLastButton.isVisible()) {
+    await resumeLastButton.click();
+    await expect(page.getByTestId("discovery-session-edit")).toBeVisible();
+    await page.getByRole("button", { name: "Back" }).click();
+    await expect(page.getByTestId("discovery-session-view")).toBeVisible();
+    await page.getByTestId("discovery-session-view").first().click();
+    await expect(page.getByTestId("discovery-session-generate-link")).toBeVisible();
+  }
+}
+
 test.describe("QA Generated Scaffold - Discovery Invite Reliability", () => {
   test.describe.configure({ mode: "serial" });
   test("covers discovery invite admin toggle visibility", async ({ page }) => {
@@ -150,6 +169,8 @@ test.describe("QA Generated Scaffold - Discovery Invite Reliability", () => {
 
     const automationType = page.locator('[data-testid^="discovery-step-automation-type-"]').first();
     const automationTool = page.locator('[data-testid^="discovery-step-automation-tool-"]').first();
+    const automationCategory = page.locator('[data-testid^="discovery-step-automation-tool-category-"]').first();
+    const automationLink = page.locator('[data-testid^="discovery-step-automation-tool-link-"]').first();
     const automationNotes = page.locator('[data-testid^="discovery-step-automation-notes-"]').first();
     const stepCommentInput = page.locator('[data-testid^="discovery-step-comment-input-"]').first();
     const sessionCommentInput = page.getByTestId("discovery-session-comment-input");
@@ -157,6 +178,8 @@ test.describe("QA Generated Scaffold - Discovery Invite Reliability", () => {
     await expect(automationType).toBeVisible();
     await automationType.selectOption("partial");
     await automationTool.fill("n8n");
+    await automationCategory.fill("iPaaS");
+    await automationLink.fill("https://example.com/tool");
     await automationNotes.fill("Route intake to the right team with enrichment.");
     await expect(stepCommentInput).toBeVisible();
     await expect(sessionCommentInput).toBeVisible();
@@ -173,6 +196,8 @@ test.describe("QA Generated Scaffold - Discovery Invite Reliability", () => {
 
     await expect(automationType).toHaveValue("partial");
     await expect(automationTool).toHaveValue("n8n");
+    await expect(automationCategory).toHaveValue("iPaaS");
+    await expect(automationLink).toHaveValue("https://example.com/tool");
     await expect(automationNotes).toHaveValue("Route intake to the right team with enrichment.");
 
     const aiDisabled = await discoveryPage.aiDisabledNotice.isVisible();
@@ -226,6 +251,47 @@ test.describe("QA Generated Scaffold - Discovery Invite Reliability", () => {
     await expect(page.getByText("Step comment note")).toBeVisible();
     await discoveryPage.commentsFilter.selectOption("session");
     await expect(page.getByText("Session comment note")).toBeVisible();
+
+    expect(consoleErrors, `Console errors:\n${consoleErrors.join("\n")}`).toEqual([]);
+    const serverFailures = apiFailures.filter((item) => item.status >= 500);
+    expect(
+      serverFailures,
+      `Server API failures:\n${serverFailures.map((x) => `${x.status} ${x.url}`).join("\n")}`,
+    ).toEqual([]);
+  });
+
+  test("admin can generate a verification code without email", async ({ page }) => {
+    const loginPage = new LoginPage(page);
+    const discoveryPage = new DiscoveryInviteReliabilityQaPage(page);
+    const { consoleErrors, apiFailures } = attachRuntimeCollectors(page);
+
+    await loginPage.goto();
+    await loginPage.login(e2eEmail, e2ePassword);
+    await loginPage.waitForLoginComplete();
+
+    const sessionToken = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    const sessionId = `e2e-ui-admin-code-${sessionToken}`;
+    const sessionName = `E2E Admin Code ${sessionToken}`;
+    await createDiscoverySession(page, { id: sessionId, name: sessionName });
+
+    await discoveryPage.gotoDiscoveryStudio();
+    await page.waitForResponse((resp) =>
+      resp.url().includes("/plugin/discovery-studio/sessions") && resp.ok(),
+    );
+    await expect(page.getByText("Discovery Sessions")).toBeVisible();
+
+    await openSessionForDetail(page);
+
+    const generateLink = page.getByTestId("discovery-session-generate-link");
+    await expect(generateLink).toBeVisible();
+    await generateLink.click();
+
+    const verificationPanel = page.getByTestId("discovery-admin-verification-code");
+    await expect(verificationPanel).toBeVisible();
+
+    const generateCode = page.getByTestId("discovery-admin-code-generate");
+    await generateCode.click();
+    await expect(page.getByTestId("discovery-admin-code")).toBeVisible();
 
     expect(consoleErrors, `Console errors:\n${consoleErrors.join("\n")}`).toEqual([]);
     const serverFailures = apiFailures.filter((item) => item.status >= 500);

@@ -148,9 +148,9 @@ date: 2026-04-06
 - FailureReason:
 ### Steps
 - [ ] Open an internal discovery session and add or edit a step.
-- [ ] Set automation type to "Partially automated", enter a tool (e.g. n8n), and add notes.
+- [ ] Set automation type to "Partially automated", enter a tool (e.g. n8n), set a tool category, add an optional config link, and add notes.
 - [ ] Save the session and refresh the page.
-- [ ] Re-open the same step and confirm the type, tool, and notes persist.
+- [ ] Re-open the same step and confirm the type, tool, category, link, and notes persist.
 - [ ] Open browser console and verify no JavaScript/runtime errors are logged.
 - [ ] Open network tab and verify the session save and fetch requests succeed.
 

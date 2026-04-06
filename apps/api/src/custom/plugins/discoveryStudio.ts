@@ -49,6 +49,8 @@ type DiscoveryStep = {
   automationNotes: string;
   automationType: "manual" | "partial" | "automated";
   automationTool: string;
+  automationToolCategory: string;
+  automationToolLink: string;
   decisions: DiscoveryDecision[];
   outputs: DiscoveryOutputItem[];
   painPoints: string[];
@@ -286,6 +288,8 @@ const normalizeSteps = (value: unknown): DiscoveryStep[] => {
           ? record.automationType
           : "manual",
       automationTool: normalizeText(record.automationTool),
+      automationToolCategory: normalizeText(record.automationToolCategory),
+      automationToolLink: normalizeText(record.automationToolLink),
       decisions: normalizeDecisions(record.decisions ?? []),
       outputs: normalizeOutputsDetailed(record.outputs ?? []),
       painPoints: normalizeStringArray(record.painPoints),
@@ -3648,7 +3652,8 @@ const buildRouter = (context: ApiPluginContext) => {
       res.status(400).json({ ok: false, error: "Invite token and session id are required" });
       return;
     }
-    const invite = store.getInviteByToken(hashToken(token));
+    const tokenHash = hashToken(token);
+    const invite = store.getInviteByToken(tokenHash);
     if (!invite || invite.revokedAt || invite.sessionId !== id) {
       res.status(404).json({ ok: false, error: "Invite not found" });
       return;
@@ -3678,6 +3683,36 @@ const buildRouter = (context: ApiPluginContext) => {
         return;
       }
     }
+    const existing = store.getSession(id);
+    if (!existing) {
+      const runtimeConfig = context.resolveRuntimeConfig?.();
+      const allowClientSessionCreation = runtimeConfig?.discovery?.allowClientSessionCreation ?? false;
+      if (!allowClientSessionCreation) {
+        const ip = req.ip ?? "";
+        const userAgent = typeof req.header("user-agent") === "string" ? req.header("user-agent") : "";
+        store.logInviteAccess({ inviteId: invite.id, tokenHash, ip, userAgent, outcome: "session_creation_disabled" });
+        auditStore.record({
+          category: "admin",
+          action: "discovery.invite.session_create",
+          status: "failure",
+          actor: null,
+          sourceIp: ip,
+          payload: {
+            inviteId: invite.id,
+            sessionId: invite.sessionId,
+            outcome: "session_creation_disabled",
+            tokenHash,
+            userAgent,
+          },
+        });
+        res.status(403).json({
+          ok: false,
+          error: "Session creation disabled",
+          errorInfo: { code: "session_creation_disabled" },
+        });
+        return;
+      }
+    }
     store.touchInviteAccessToken(invite.id);
     const payloadSize = Buffer.byteLength(JSON.stringify(req.body ?? {}), "utf8");
     if (payloadSize > MAX_PAYLOAD_BYTES) {
@@ -3685,7 +3720,6 @@ const buildRouter = (context: ApiPluginContext) => {
       return;
     }
     const parsed = parsePayload({ ...req.body, id });
-    const existing = store.getSession(id);
     const saved = store.upsertSession(parsed, existing?.updatedByUserId ?? null);
     res.json({ ok: true, data: saved });
   });
