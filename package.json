@@ -6,9 +6,6 @@
     "apps/*",
     "packages/*"
   ],
-  "devDependencies": {
-    "@talenttic/qa-runner-cli": "git+https://github.com/talenttic/qa-runner.git#main:packages/qa-runner-cli"
-  },
   "scripts": {
     "dev": "npm run dev:all",
     "dev:all": "node scripts/dev-all.mjs",
@@ -48,5 +45,11 @@
     "qa:generate:ci": "qa-runner generate --mode all --ci",
     "qa:test": "qa-runner test",
     "qa:report": "qa-runner report"
+  },
+  "dependencies": {
+    "@talenttic/qa-runner-cli": "^0.1.1",
+    "@talenttic/qa-runner-core": "^0.1.1",
+    "@talenttic/qa-runner-daemon": "^0.1.1",
+    "@talenttic/qa-runner-ui": "^0.1.1"
   }
 }
