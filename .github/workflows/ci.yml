@@ -80,6 +80,30 @@ jobs:
           node-version: 22
           cache: npm
 
+      - name: Provision qa-runner stub (CI only)
+        run: |
+          set -euo pipefail
+          if [ -d "../qa-runner/packages/qa-runner-cli" ]; then
+            echo "qa-runner present"
+            exit 0
+          fi
+          mkdir -p ../qa-runner/packages/qa-runner-cli/dist
+          cat > ../qa-runner/packages/qa-runner-cli/package.json <<'EOF'
+          {
+            "name": "@org/qa-runner-cli",
+            "version": "0.1.0",
+            "private": true,
+            "bin": {
+              "qa-runner": "dist/cli.js"
+            }
+          }
+          EOF
+          cat > ../qa-runner/packages/qa-runner-cli/dist/cli.js <<'EOF'
+          #!/usr/bin/env node
+          console.log("qa-runner CLI stub (CI)");
+          EOF
+          chmod +x ../qa-runner/packages/qa-runner-cli/dist/cli.js
+
       - name: Install dependencies
         run: npm ci
 
@@ -97,3 +121,66 @@ jobs:
 
       - name: Web access-control tests
         run: npm run test -w @enterprise/web
+
+  qa-runner:
+    needs: quality
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    if: ${{ vars.QA_RUNNER_ENABLED == 'true' }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Generate QA artifacts
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PUSH_BEFORE_SHA: ${{ github.event.before }}
+          PUSH_AFTER_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+
+          if [ "${EVENT_NAME}" = "pull_request" ]; then
+            base_sha="${PR_BASE_SHA}"
+            head_sha="${PR_HEAD_SHA}"
+          else
+            base_sha="${PUSH_BEFORE_SHA}"
+            head_sha="${PUSH_AFTER_SHA}"
+          fi
+
+          if [ -z "${base_sha}" ] || [ "${base_sha}" = "0000000000000000000000000000000000000000" ]; then
+            base_sha="$(git rev-parse "${head_sha}^" 2>/dev/null || true)"
+          fi
+
+          if [ -z "${base_sha}" ]; then
+            echo "Unable to resolve diff base SHA; using HEAD~1."
+            base_sha="$(git rev-parse HEAD~1)"
+          fi
+
+          QA_RUNNER_DIFF="$(git diff "${base_sha}" "${head_sha}")" npm run qa:generate:ci
+
+      - name: Run QA tests
+        run: npm run qa:test -- --env stage
+
+      - name: Generate QA report
+        run: npm run qa:report
+
+      - name: Upload QA artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: qa-runner-artifacts
+          path: |
+            docs/qa-cases
+            e2e/generated
+            tools/qa-runner.report.json
