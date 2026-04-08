@@ -7,7 +7,7 @@
     "packages/*"
   ],
   "devDependencies": {
-    "@talenttic-tech-hub/qa-runner-cli": "git+https://github.com/talenttic/qa-runner.git#main:packages/qa-runner-cli"
+    "@talenttic/qa-runner-cli": "git+https://github.com/talenttic/qa-runner.git#main:packages/qa-runner-cli"
   },
   "scripts": {
     "dev": "npm run dev:all",
