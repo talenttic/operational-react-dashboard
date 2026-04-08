@@ -6,6 +6,9 @@
     "apps/*",
     "packages/*"
   ],
+  "devDependencies": {
+    "@talenttic-tech-hub/qa-runner-cli": "git+https://github.com/talenttic/qa-runner.git#main:packages/qa-runner-cli"
+  },
   "scripts": {
     "dev": "npm run dev:all",
     "dev:all": "node scripts/dev-all.mjs",
@@ -33,6 +36,17 @@
     "test:e2e:ui:report": "cd e2e/ui && npm run report",
     "test:e2e:api": "cd e2e/api && npm test",
     "test:e2e:api:watch": "cd e2e/api && npm run test:watch",
-    "test:e2e:api:coverage": "cd e2e/api && npm run test:coverage"
+    "test:e2e:api:coverage": "cd e2e/api && npm run test:coverage",
+    "qa:daemon": "qa-runner daemon start",
+    "qa:daemon:stop": "qa-runner daemon stop",
+    "qa:daemon:status": "qa-runner daemon status",
+    "qa:ui": "qa-runner ui",
+    "qa:generate": "qa-runner generate",
+    "qa:generate:manual": "qa-runner generate --mode manual",
+    "qa:generate:e2e": "qa-runner generate --mode e2e",
+    "qa:generate:all": "qa-runner generate --mode all",
+    "qa:generate:ci": "qa-runner generate --mode all --ci",
+    "qa:test": "qa-runner test",
+    "qa:report": "qa-runner report"
   }
 }

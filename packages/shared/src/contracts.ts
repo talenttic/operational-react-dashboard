@@ -93,11 +93,26 @@ const isBrandingConfig = (value: unknown): boolean => {
   if (!hasStringKey(value, "appName") || !hasStringKey(value, "logoUrl") || !hasStringKey(value, "primaryColor")) {
     return false;
   }
+  if ("theme" in value) {
+    const theme = value.theme;
+    if (!isRecord(theme) || !hasStringKey(theme, "preset") || !hasBooleanKey(theme, "highContrast") || !hasBooleanKey(theme, "useCustom")) {
+      return false;
+    }
+    const customLight = (theme as Record<string, unknown>).customLight;
+    const customDark = (theme as Record<string, unknown>).customDark;
+    const paletteKeys = ["surface50", "surface100", "surface200", "ink900", "ink700", "ink500"];
+    if (!isRecord(customLight) || !paletteKeys.every((key) => hasStringKey(customLight, key))) {
+      return false;
+    }
+    if (!isRecord(customDark) || !paletteKeys.every((key) => hasStringKey(customDark, key))) {
+      return false;
+    }
+  }
   const navLabels = value.navLabels;
   if (!isRecord(navLabels)) {
     return false;
   }
-  const keys = [
+const keys = [
     "dashboard",
     "workflows",
     "logs",
@@ -106,8 +121,24 @@ const isBrandingConfig = (value: unknown): boolean => {
     "authDiagnostics",
     "rbac",
     "rbacAudit",
-  ];
+];
   return keys.every((key) => hasStringKey(navLabels, key));
+};
+
+const isDiscoveryGuardrailRuleTemplate = (value: unknown): boolean => {
+  if (!isRecord(value)) {
+    return false;
+  }
+  const severity = value.severity;
+  if (!(severity === "low" || severity === "medium" || severity === "high")) {
+    return false;
+  }
+  return (
+    hasStringKey(value, "id") &&
+    hasStringKey(value, "label") &&
+    hasStringKey(value, "description") &&
+    hasBooleanKey(value, "required")
+  );
 };
 
 export const isRuntimePublicConfig = (value: unknown): value is RuntimePublicConfig => {
@@ -141,7 +172,11 @@ export const isRuntimePublicConfig = (value: unknown): value is RuntimePublicCon
     !hasBooleanKey(value.discovery, "aiAssistEnabled") ||
     !hasNumberKey(value.discovery, "verificationCodeLength") ||
     !hasNumberKey(value.discovery, "verificationMaxAttempts") ||
-    !hasNumberKey(value.discovery, "verificationLockMinutes")
+    !hasNumberKey(value.discovery, "verificationLockMinutes") ||
+    !Array.isArray(value.discovery.customGuardrailPrompts) ||
+    !value.discovery.customGuardrailPrompts.every(isString) ||
+    !Array.isArray(value.discovery.customGuardrailRules) ||
+    !value.discovery.customGuardrailRules.every(isDiscoveryGuardrailRuleTemplate)
   ) {
     return false;
   }

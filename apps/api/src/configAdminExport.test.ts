@@ -33,6 +33,11 @@ test("handleConfigAdminExport resolves profile, audits success, and returns expo
     discovery: {
       allowClientSessionCreation: false,
       aiAssistEnabled: false,
+      verificationCodeLength: 6,
+      verificationMaxAttempts: 5,
+      verificationLockMinutes: 10,
+      customGuardrailPrompts: [],
+      customGuardrailRules: [],
     },
     oidc: {
       discoveryUrl: "",

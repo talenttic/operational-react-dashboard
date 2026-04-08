@@ -18,6 +18,7 @@ Checks:
 - `npm run typecheck`
 - `npm run test -w @enterprise/api`
 - `npm run test -w @enterprise/web`
+- `qa-runner` job (optional, gated by `QA_RUNNER_ENABLED` repo variable)
 
 ## Enforce Required Status Checks
 
@@ -66,3 +67,11 @@ When frontend/backend test suites expand, add them to the same workflow:
 - api unit tests
 - lint checks
 - e2e smoke checks
+
+## QA Runner CI Job
+
+The `qa-runner` job is disabled by default and only runs when the repository variable `QA_RUNNER_ENABLED` is set to `true`. When enabled, it:
+- Generates QA artifacts (`npm run qa:generate:ci`)
+- Runs QA tests (`npm run qa:test`)
+- Generates a report (`npm run qa:report`)
+- Uploads generated artifacts and reports

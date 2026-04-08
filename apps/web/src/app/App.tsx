@@ -4,7 +4,7 @@ import routerBindings, {
   DocumentTitleHandler,
   UnsavedChangesNotifier,
 } from "@refinedev/react-router-v6";
-import { type CSSProperties, type ReactNode, useEffect, useMemo, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { Link, matchPath, NavLink, Navigate, Route, Routes, useLocation, useNavigate, useParams } from "react-router-dom";
 import { createLogEvent, type BrandingConfig, type PluginStatus, type RuntimePublicConfig } from "@shared";
 import { useLogStore } from "../logging/LogStore";
@@ -31,6 +31,7 @@ import { DeveloperExamplesPage } from "../pages/DeveloperExamplesPage";
 import { ManualOnlyTestingPage } from "../pages/ManualTestingPage";
 import { AiTestingPage } from "../pages/AiTestingPage";
 import { ThemeToggle } from "../theme/ThemeToggle";
+import { buildThemeStyle, defaultBranding } from "../theme/themeBranding";
 import { DiscoveryStudioPage } from "../custom/pages/DiscoveryStudioPage";
 import { DiscoveryPrivacyPage } from "../custom/pages/DiscoveryPrivacyPage";
 import { DiscoveryLogoutPage } from "../custom/pages/DiscoveryLogoutPage";
@@ -342,23 +343,6 @@ const navSectionOrder = [
   "Reporting",
 ];
 
-const defaultBranding: BrandingConfig = {
-  appName: "Admin Console",
-  logoUrl: "",
-  primaryColor: "#0f766e",
-  navLabels: {
-    dashboard: "Dashboard",
-    workflows: "Workflows",
-    logs: "Logs",
-    settings: "Settings",
-    admin: "Admin",
-    users: "Users",
-    authDiagnostics: "Auth",
-    rbac: "RBAC",
-    rbacAudit: "RBAC Audit",
-  },
-};
-
 const AppShell = ({
   children,
   activePlugins,
@@ -425,6 +409,18 @@ const AppShell = ({
   });
   const environment = import.meta.env.MODE ?? "development";
   const [notificationBadgeCount, setNotificationBadgeCount] = useState(0);
+  const themeStyle = useMemo(() => buildThemeStyle(branding), [branding]);
+  useEffect(() => {
+    const root = document.documentElement;
+    for (const [key, value] of Object.entries(themeStyle)) {
+      root.style.setProperty(key, String(value));
+    }
+    return () => {
+      for (const key of Object.keys(themeStyle)) {
+        root.style.removeProperty(key);
+      }
+    };
+  }, [themeStyle]);
 
   useEffect(() => {
     try {
@@ -668,10 +664,7 @@ const AppShell = ({
   }, [canNotifications?.can]);
 
   return (
-    <div
-      className="min-h-screen bg-surface-50 dark:bg-slate-950"
-      style={{ "--brand-primary": branding.primaryColor || defaultBranding.primaryColor } as CSSProperties}
-    >
+    <div className="min-h-screen bg-surface-50 dark:bg-slate-950">
       <aside
         className={[
           "fixed inset-y-0 left-0 z-40 w-72 border-r border-surface-200 bg-white/95 p-4 shadow-lg transition-transform dark:border-slate-800 dark:bg-slate-900/95 md:translate-x-0",
@@ -980,6 +973,18 @@ const DiscoveryClientShell = ({
   const { mutate: logout } = useLogout();
   const navigate = useNavigate();
   const session = getSession();
+  const themeStyle = useMemo(() => buildThemeStyle(branding), [branding]);
+  useEffect(() => {
+    const root = document.documentElement;
+    for (const [key, value] of Object.entries(themeStyle)) {
+      root.style.setProperty(key, String(value));
+    }
+    return () => {
+      for (const key of Object.keys(themeStyle)) {
+        root.style.removeProperty(key);
+      }
+    };
+  }, [themeStyle]);
 
   const handleDiscoveryLogout = async () => {
     if (!inviteToken) {
@@ -1001,7 +1006,7 @@ const DiscoveryClientShell = ({
   };
 
   return (
-    <div className="min-h-screen bg-slate-50 dark:bg-slate-950">
+    <div className="min-h-screen bg-surface-50 dark:bg-slate-950">
       <header className="border-b border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
         <div className="mx-auto flex w-full max-w-5xl items-center justify-between px-6 py-4">
           <div className="flex items-center gap-3">

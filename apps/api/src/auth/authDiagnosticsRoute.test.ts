@@ -34,6 +34,11 @@ test("handleAuthDiagnosticsRead builds diagnostics from runtime/env inputs and r
     discovery: {
       allowClientSessionCreation: false,
       aiAssistEnabled: false,
+      verificationCodeLength: 6,
+      verificationMaxAttempts: 5,
+      verificationLockMinutes: 10,
+      customGuardrailPrompts: [],
+      customGuardrailRules: [],
     },
     oidc: { discoveryUrl: "", clientId: "" },
     saml: { entryPoint: "", entityId: "" },

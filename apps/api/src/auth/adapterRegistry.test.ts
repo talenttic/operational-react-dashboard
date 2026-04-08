@@ -14,6 +14,11 @@ const createRuntimeConfig = (): RuntimePublicConfig =>
     discovery: {
       allowClientSessionCreation: false,
       aiAssistEnabled: false,
+      verificationCodeLength: 6,
+      verificationMaxAttempts: 5,
+      verificationLockMinutes: 10,
+      customGuardrailPrompts: [],
+      customGuardrailRules: [],
     },
   }) as RuntimePublicConfig;
 

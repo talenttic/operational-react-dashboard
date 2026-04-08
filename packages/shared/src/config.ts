@@ -13,6 +13,7 @@ export interface BrandingConfig {
   appName: string;
   logoUrl: string;
   primaryColor: string;
+  theme?: BrandingThemeConfig;
   navLabels: {
     dashboard: string;
     workflows: string;
@@ -26,12 +27,43 @@ export interface BrandingConfig {
   };
 }
 
+export type ThemePreset = "default" | "ocean" | "ember" | "forest" | "noir";
+
+export interface ThemePalette {
+  surface50: string;
+  surface100: string;
+  surface200: string;
+  ink900: string;
+  ink700: string;
+  ink500: string;
+}
+
+export interface BrandingThemeConfig {
+  preset: ThemePreset;
+  highContrast: boolean;
+  useCustom: boolean;
+  customLight: ThemePalette;
+  customDark: ThemePalette;
+}
+
 export interface DiscoveryConfig {
   allowClientSessionCreation: boolean;
   aiAssistEnabled: boolean;
   verificationCodeLength: number;
   verificationMaxAttempts: number;
   verificationLockMinutes: number;
+  customGuardrailPrompts: string[];
+  customGuardrailRules: DiscoveryGuardrailRuleTemplate[];
+}
+
+export type DiscoveryGuardrailSeverity = "low" | "medium" | "high";
+
+export interface DiscoveryGuardrailRuleTemplate {
+  id: string;
+  label: string;
+  description: string;
+  severity: DiscoveryGuardrailSeverity;
+  required: boolean;
 }
 
 export interface RuntimePublicConfig {
@@ -61,8 +93,12 @@ export interface RuntimeConfigPatch {
   dbConfigEnabled?: boolean;
   databaseProvider?: DatabaseProvider;
   authProviders?: Partial<Record<AuthProviderKey, Partial<AuthProviderConfig>>>;
-  branding?: Partial<Omit<BrandingConfig, "navLabels">> & {
+  branding?: Partial<Omit<BrandingConfig, "navLabels" | "theme">> & {
     navLabels?: Partial<BrandingConfig["navLabels"]>;
+    theme?: Partial<BrandingConfig["theme"]> & {
+      customLight?: Partial<BrandingConfig["theme"]["customLight"]>;
+      customDark?: Partial<BrandingConfig["theme"]["customDark"]>;
+    };
   };
   discovery?: Partial<DiscoveryConfig>;
   oidc?: Partial<RuntimePublicConfig["oidc"]>;

@@ -17,6 +17,11 @@ const createRuntimeConfig = (): RuntimePublicConfig =>
     discovery: {
       allowClientSessionCreation: false,
       aiAssistEnabled: false,
+      verificationCodeLength: 6,
+      verificationMaxAttempts: 5,
+      verificationLockMinutes: 10,
+      customGuardrailPrompts: [],
+      customGuardrailRules: [],
     },
     saml: {
       entryPoint: "https://idp.example/saml/start",

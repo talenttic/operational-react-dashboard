@@ -12,3 +12,10 @@ apps/api/data/app.sqlite
 apps/api/data/backups/
 e2e/ui/playwright-report/
 e2e/ui/test-results/
+# QA runner artifacts
+.qa-runner-daemon.pid
+tools/qa-runner.db
+tools/qa-runner.manifest.json
+tools/qa-runner.config.js
+
+e2e/generated/

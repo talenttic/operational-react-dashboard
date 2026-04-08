@@ -33,6 +33,11 @@ test("handleConfigAdminImport resolves patch, saves, audits, and returns respons
     discovery: {
       allowClientSessionCreation: false,
       aiAssistEnabled: false,
+      verificationCodeLength: 6,
+      verificationMaxAttempts: 5,
+      verificationLockMinutes: 10,
+      customGuardrailPrompts: [],
+      customGuardrailRules: [],
     },
     oidc: {
       discoveryUrl: "",

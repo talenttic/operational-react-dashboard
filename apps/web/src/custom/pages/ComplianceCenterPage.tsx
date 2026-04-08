@@ -26,6 +26,16 @@ type ComplianceControl = {
 
 type ComplianceSection = "overview" | "settings" | "info";
 
+const formatComplianceAction = (action: string): string => {
+  if (action === "discovery.guardrail.override") {
+    return "Discovery guardrail override set";
+  }
+  if (action === "discovery.guardrail.override_cleared") {
+    return "Discovery guardrail override cleared";
+  }
+  return action;
+};
+
 const resolveSection = (pathname: string): ComplianceSection => {
   if (pathname.includes("/plugins/compliance/settings")) {
     return "settings";
@@ -387,7 +397,7 @@ export const ComplianceCenterPage = () => {
                         <tr key={event.id} className="border-t border-ink-100 dark:border-slate-800">
                           <td className="px-2 py-2 text-ink-700 dark:text-slate-200">{event.timestamp}</td>
                           <td className="px-2 py-2 text-ink-700 dark:text-slate-200">{event.domain}</td>
-                          <td className="px-2 py-2 text-ink-700 dark:text-slate-200">{event.action}</td>
+                          <td className="px-2 py-2 text-ink-700 dark:text-slate-200">{formatComplianceAction(event.action)}</td>
                           <td className="px-2 py-2 text-ink-700 dark:text-slate-200">{event.actor ?? "n/a"}</td>
                           <td className="px-2 py-2">
                             <span

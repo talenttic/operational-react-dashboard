@@ -39,6 +39,11 @@ test("createDatabaseStatusResolver returns sqlite ready status", () => {
     discovery: {
       allowClientSessionCreation: false,
       aiAssistEnabled: false,
+      verificationCodeLength: 6,
+      verificationMaxAttempts: 5,
+      verificationLockMinutes: 10,
+      customGuardrailPrompts: [],
+      customGuardrailRules: [],
     },
     oidc: {
       discoveryUrl: "",
@@ -94,6 +99,11 @@ test("createDatabaseStatusResolver handles postgres and supabase readiness", () 
     discovery: {
       allowClientSessionCreation: false,
       aiAssistEnabled: false,
+      verificationCodeLength: 6,
+      verificationMaxAttempts: 5,
+      verificationLockMinutes: 10,
+      customGuardrailPrompts: [],
+      customGuardrailRules: [],
     },
     oidc: {
       discoveryUrl: "",
@@ -140,6 +150,11 @@ test("createDatabaseStatusResolver handles postgres and supabase readiness", () 
     discovery: {
       allowClientSessionCreation: false,
       aiAssistEnabled: false,
+      verificationCodeLength: 6,
+      verificationMaxAttempts: 5,
+      verificationLockMinutes: 10,
+      customGuardrailPrompts: [],
+      customGuardrailRules: [],
     },
     oidc: {
       discoveryUrl: "",

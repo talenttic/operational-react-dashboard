@@ -11,6 +11,7 @@ date: 2026-03-28
 - Expected: Run is created and cases are visible for execution.
 - Notes:
 - FailureReason:
+
 ### Steps
 - [ ] Open /manual-testing
 - [ ] Select suite
@@ -28,6 +29,7 @@ date: 2026-03-28
 - Expected: Step checks, notes, and finalize status persist to UI and markdown file.
 - Notes:
 - FailureReason:
+
 ### Steps
 - [ ] Open an existing run
 - [ ] Toggle at least one step checkbox

@@ -6,6 +6,7 @@ import { API_URL, fetchPublicRuntimeConfig } from "../config/runtime";
 import { apiFetch } from "../auth/apiFetch";
 import { setSession } from "../auth/session";
 import { ThemeToggle } from "../theme/ThemeToggle";
+import { buildThemeStyle, defaultBranding } from "../theme/themeBranding";
 
 const EyeIcon = ({ open }: { open: boolean }) => (
   <svg viewBox="0 0 24 24" aria-hidden="true" className="h-5 w-5 fill-current">
@@ -44,6 +45,8 @@ export const LoginPage = () => {
   const [password, setPassword] = useState("admin123!");
   const [showPassword, setShowPassword] = useState(false);
   const [rememberMe, setRememberMe] = useState(false);
+  const branding = config?.branding ?? defaultBranding;
+  const themeStyle = useMemo(() => buildThemeStyle(branding), [branding]);
 
   useEffect(() => {
     void fetchPublicRuntimeConfig()
@@ -52,6 +55,18 @@ export const LoginPage = () => {
         setError(err.message);
       });
   }, []);
+
+  useEffect(() => {
+    const root = document.documentElement;
+    for (const [key, value] of Object.entries(themeStyle)) {
+      root.style.setProperty(key, String(value));
+    }
+    return () => {
+      for (const key of Object.keys(themeStyle)) {
+        root.style.removeProperty(key);
+      }
+    };
+  }, [themeStyle]);
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);

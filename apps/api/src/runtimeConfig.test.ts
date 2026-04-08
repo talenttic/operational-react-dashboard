@@ -42,6 +42,11 @@ const baseConfig: RuntimePublicConfig = {
     verificationCodeLength: 6,
     verificationMaxAttempts: 5,
     verificationLockMinutes: 10,
+      customGuardrailPrompts: [],
+      customGuardrailRules: [],
+      customGuardrailPrompts: [],
+      customGuardrailRules: [],
+  
   },
   oidc: {
     discoveryUrl: "",
@@ -88,7 +93,12 @@ test("sanitizeRuntimeConfigPatch keeps only allowed runtime config patch fields"
       verificationCodeLength: 7,
       verificationMaxAttempts: 6,
       verificationLockMinutes: 12,
+      customGuardrailPrompts: [],
+      customGuardrailRules: [],
+      customGuardrailPrompts: [],
+      customGuardrailRules: [],
       ignored: "x",
+    
     },
     oidc: {
       discoveryUrl: "https://issuer/.well-known/openid-configuration",
@@ -124,6 +134,11 @@ test("sanitizeRuntimeConfigPatch keeps only allowed runtime config patch fields"
       verificationCodeLength: 7,
       verificationMaxAttempts: 6,
       verificationLockMinutes: 12,
+      customGuardrailPrompts: [],
+      customGuardrailRules: [],
+      customGuardrailPrompts: [],
+      customGuardrailRules: [],
+    
     },
     oidc: {
       discoveryUrl: "https://issuer/.well-known/openid-configuration",

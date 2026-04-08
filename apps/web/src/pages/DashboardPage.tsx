@@ -62,6 +62,16 @@ interface SessionEntry {
 type DashboardRange = "24h" | "7d" | "30d";
 type DashboardViewMode = "operations" | "security" | "delivery";
 
+const formatActivityAction = (action: string): string => {
+  if (action === "discovery.guardrail.override") {
+    return "Discovery guardrail override set";
+  }
+  if (action === "discovery.guardrail.override_cleared") {
+    return "Discovery guardrail override cleared";
+  }
+  return action;
+};
+
 const rangeStartIso = (range: DashboardRange): string => {
   const now = Date.now();
   const ms =
@@ -444,7 +454,7 @@ export const DashboardPage = ({ activePlugins }: DashboardPageProps) => {
                     <tr key={entry.id} className="border-t border-surface-200 dark:border-slate-800">
                       <td className="px-3 py-3">{new Date(entry.timestamp).toLocaleString()}</td>
                       <td className="px-3 py-3">{entry.category}</td>
-                      <td className="px-3 py-3">{entry.action}</td>
+                      <td className="px-3 py-3">{formatActivityAction(entry.action)}</td>
                       <td className="px-3 py-3">{entry.actorEmail ?? "-"}</td>
                       <td className="px-3 py-3">
                         <span

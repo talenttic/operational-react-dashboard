@@ -33,6 +33,11 @@ test("buildRuntimeAdminConfig appends allowConfigWrites to runtime config", () =
     discovery: {
       allowClientSessionCreation: false,
       aiAssistEnabled: false,
+      verificationCodeLength: 6,
+      verificationMaxAttempts: 5,
+      verificationLockMinutes: 10,
+      customGuardrailPrompts: [],
+      customGuardrailRules: [],
     },
     oidc: {
       discoveryUrl: "",
@@ -80,6 +85,11 @@ test("handleConfigAdminRead resolves profile, audits success, and returns admin 
     discovery: {
       allowClientSessionCreation: false,
       aiAssistEnabled: false,
+      verificationCodeLength: 6,
+      verificationMaxAttempts: 5,
+      verificationLockMinutes: 10,
+      customGuardrailPrompts: [],
+      customGuardrailRules: [],
     },
     oidc: {
       discoveryUrl: "",

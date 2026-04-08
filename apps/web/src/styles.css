@@ -7,10 +7,44 @@
 @layer base {
   :root {
     color-scheme: light;
+    --surface-50: var(--surface-50-light, #f3f4f8);
+    --surface-100: var(--surface-100-light, #eceef4);
+    --surface-200: var(--surface-200-light, #e3e6ef);
+    --ink-900: var(--ink-900-light, #3f4465);
+    --ink-800: var(--ink-800-light, #505679);
+    --ink-700: var(--ink-700-light, #61688c);
+    --ink-500: var(--ink-500-light, #8f96ab);
+    --ink-400: var(--ink-400-light, #a5abbb);
+    --brand-50: var(--brand-50-light, #f0f2ff);
+    --brand-100: var(--brand-100-light, #e2e6ff);
+    --brand-200: var(--brand-200-light, #c6ceff);
+    --brand-300: var(--brand-300-light, #a7b3fb);
+    --brand-400: var(--brand-400-light, #7f8eef);
+    --brand-500: var(--brand-500-light, #6372e6);
+    --brand-600: var(--brand-600-light, #5766d6);
+    --brand-700: var(--brand-700-light, #4b59be);
+    --brand-primary: var(--brand-500);
   }
 
   .dark {
     color-scheme: dark;
+    --surface-50: var(--surface-50-dark, #0b1120);
+    --surface-100: var(--surface-100-dark, #0f172a);
+    --surface-200: var(--surface-200-dark, #1e293b);
+    --ink-900: var(--ink-900-dark, #f8fafc);
+    --ink-800: var(--ink-800-dark, #e2e8f0);
+    --ink-700: var(--ink-700-dark, #cbd5f5);
+    --ink-500: var(--ink-500-dark, #94a3b8);
+    --ink-400: var(--ink-400-dark, #7c8aa3);
+    --brand-50: var(--brand-50-dark, #1e293b);
+    --brand-100: var(--brand-100-dark, #334155);
+    --brand-200: var(--brand-200-dark, #475569);
+    --brand-300: var(--brand-300-dark, #64748b);
+    --brand-400: var(--brand-400-dark, #7f8eef);
+    --brand-500: var(--brand-500-dark, #8da2ff);
+    --brand-600: var(--brand-600-dark, #a4b4ff);
+    --brand-700: var(--brand-700-dark, #bac6ff);
+    --brand-primary: var(--brand-500);
   }
 
   body {

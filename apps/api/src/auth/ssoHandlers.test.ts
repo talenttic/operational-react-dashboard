@@ -53,6 +53,11 @@ const runtimeConfig = {
   discovery: {
     allowClientSessionCreation: false,
       aiAssistEnabled: false,
+      verificationCodeLength: 6,
+      verificationMaxAttempts: 5,
+      verificationLockMinutes: 10,
+      customGuardrailPrompts: [],
+      customGuardrailRules: [],
   },
   saml: {
     entityId: "entity_1",

@@ -98,6 +98,11 @@ test("handleConfigAdminUpdate merges/saves patch, emits success audit, and retur
     discovery: {
       allowClientSessionCreation: false,
       aiAssistEnabled: false,
+      verificationCodeLength: 6,
+      verificationMaxAttempts: 5,
+      verificationLockMinutes: 10,
+      customGuardrailPrompts: [],
+      customGuardrailRules: [],
     },
     oidc: { discoveryUrl: "", clientId: "" },
     saml: { entryPoint: "", entityId: "" },

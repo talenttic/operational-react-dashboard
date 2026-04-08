@@ -4,7 +4,7 @@ import { DatabaseSync } from "node:sqlite";
 import { Router } from "express";
 import nodemailer from "nodemailer";
 import type { ApiPluginContext, ApiPluginDefinition } from "../../plugins/types";
-import type { AppUser } from "@shared";
+import type { AppUser, DiscoveryGuardrailRuleTemplate } from "@shared";
 import { SqliteActivityAuditStore } from "../../activityAudit";
 
 const MAX_PAYLOAD_BYTES = 400_000;
@@ -68,6 +68,20 @@ type DiscoveryDecision = {
 
 type DiscoverySessionStatus = "draft" | "requested" | "in_progress" | "review" | "completed" | "archived";
 
+type CustomGuardrailSeverity = "low" | "medium" | "high";
+type CustomGuardrailStatus = "pending" | "addressed" | "waived";
+
+type CustomGuardrailRule = {
+  id: string;
+  label: string;
+  description: string;
+  severity: CustomGuardrailSeverity;
+  required: boolean;
+  status: CustomGuardrailStatus;
+  evidence: string;
+  source: "session" | "global";
+};
+
 type DiscoveryTrigger = {
   channel: DiscoveryTriggerChannel;
   description: string;
@@ -96,6 +110,32 @@ type DiscoverySession = {
   automationDescription: string;
   automationVisibleToClient: boolean;
   reportSummary: string;
+  reportSummaryVisibleToClient: boolean;
+  architectureTool: string;
+  architectureDecisions: string;
+  architectureConstraints: string;
+  workflowDesign: string;
+  guardrailNotes: string;
+  customGuardrailNotes: string;
+  customGuardrailRules: CustomGuardrailRule[];
+  designPackId: string;
+  designPackData: Record<string, string>;
+  designPackIgnoredFields: string[];
+  guardrailOverrideReason: string;
+  guardrailOverrideAt: string | null;
+  guardrailOverrideEnabled: boolean;
+  guardrailPreRunStatus: "pass" | "warn" | "overridden" | "";
+  guardrailPreRunAt: string | null;
+  guardrailPreRunOverrideReason: string;
+  runtimeTimeoutMinutes: number | null;
+  runtimeMaxRuntimeMinutes: number | null;
+  runtimeRetryCount: number | null;
+  runtimeBackoffStrategy: string;
+  runtimeFailFast: boolean;
+  runtimeConcurrencyLimit: number | null;
+  debugTraceLevel: string;
+  debugTraceCorrelationId: boolean;
+  debugTraceNotes: string;
   status: DiscoverySessionStatus;
   steps: DiscoveryStep[];
   decisions: DiscoveryDecision[];
@@ -107,6 +147,13 @@ type DiscoverySession = {
   updatedAt: string;
   createdByUserId: string | null;
   updatedByUserId: string | null;
+  guardrailWarnings?: GuardrailWarning[];
+};
+
+type GuardrailWarning = {
+  id: string;
+  label: string;
+  detail: string;
 };
 
 type DiscoveryComment = {
@@ -130,13 +177,15 @@ type DiscoveryOutputItem = {
   approverRole: string;
 };
 
-type DiscoveryAiSuggestionKind = "step_automation" | "session_summary" | "workflow_draft";
+type DiscoveryAiSuggestionKind = "step_automation" | "session_summary" | "workflow_draft" | "guardrail_lint";
 
 type DiscoveryAiSuggestionPayload = {
   generatedAt: string;
   source: "heuristic";
   summary?: string;
   workflowDraft?: string;
+  lintNotes?: string;
+  lintItems?: string[];
   automation?: {
     automationType: "manual" | "partial" | "automated";
     automationTool: string;
@@ -201,6 +250,67 @@ const normalizeStringArray = (value: unknown): string[] => {
   return value
     .map((item) => (typeof item === "string" ? item.trim() : ""))
     .filter((item) => item.length > 0);
+};
+
+const normalizeStringRecord = (value: unknown): Record<string, string> => {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    return {};
+  }
+  return Object.entries(value as Record<string, unknown>).reduce<Record<string, string>>((acc, [key, item]) => {
+    const normalizedKey = normalizeText(key);
+    if (!normalizedKey) {
+      return acc;
+    }
+    const normalizedValue = normalizeText(item);
+    if (!normalizedValue) {
+      return acc;
+    }
+    acc[normalizedKey] = normalizedValue;
+    return acc;
+  }, {});
+};
+
+const normalizeCustomGuardrailSeverity = (value: unknown): CustomGuardrailSeverity => {
+  if (value === "low" || value === "medium" || value === "high") {
+    return value;
+  }
+  return "medium";
+};
+
+const normalizeCustomGuardrailStatus = (value: unknown): CustomGuardrailStatus => {
+  if (value === "pending" || value === "addressed" || value === "waived") {
+    return value;
+  }
+  return "pending";
+};
+
+const normalizeCustomGuardrailRules = (value: unknown): CustomGuardrailRule[] => {
+  if (!Array.isArray(value)) {
+    return [];
+  }
+  return value
+    .map((item) => {
+      if (typeof item !== "object" || item === null) {
+        return null;
+      }
+      const record = item as Record<string, unknown>;
+      const id = normalizeText(record.id);
+      const label = normalizeText(record.label);
+      if (!id || !label) {
+        return null;
+      }
+      return {
+        id,
+        label,
+        description: normalizeText(record.description),
+        severity: normalizeCustomGuardrailSeverity(record.severity),
+        required: Boolean(record.required),
+        status: normalizeCustomGuardrailStatus(record.status),
+        evidence: normalizeText(record.evidence),
+        source: record.source === "global" ? "global" : "session",
+      } satisfies CustomGuardrailRule;
+    })
+    .filter((item): item is CustomGuardrailRule => Boolean(item));
 };
 
 const normalizeStatus = (value: unknown): DiscoverySessionStatus => {
@@ -462,6 +572,28 @@ const buildWorkflowDraftSuggestion = (session: DiscoverySession): DiscoveryAiSug
   };
 };
 
+const buildGuardrailLintSuggestion = (
+  session: DiscoverySession,
+  globalRules: DiscoveryGuardrailRuleTemplate[] = [],
+  globalPrompts: string[] = [],
+): DiscoveryAiSuggestionPayload => {
+  const warnings = buildGuardrailWarnings(session, globalRules, globalPrompts);
+  if (warnings.length === 0) {
+    return {
+      generatedAt: new Date().toISOString(),
+      source: "heuristic",
+      lintNotes: "No guardrail issues detected based on the current planning notes.",
+      lintItems: [],
+    };
+  }
+  return {
+    generatedAt: new Date().toISOString(),
+    source: "heuristic",
+    lintNotes: "Guardrail gaps detected. Address the items below or document an override.",
+    lintItems: warnings.map((warning) => `${warning.label}: ${warning.detail}`),
+  };
+};
+
 const normalizeProcessFocusTeams = (value: unknown): string[] => {
   if (Array.isArray(value)) {
     return normalizeStringArray(value);
@@ -481,6 +613,154 @@ const normalizeProcessFocusTeams = (value: unknown): string[] => {
   }
   return [];
 };
+
+const normalizeInteger = (value: unknown): number | null => {
+  if (typeof value === "number" && Number.isFinite(value)) {
+    return Math.trunc(value);
+  }
+  if (typeof value === "string") {
+    const parsed = Number(value);
+    if (Number.isFinite(parsed)) {
+      return Math.trunc(parsed);
+    }
+  }
+  return null;
+};
+
+const mergeCustomGuardrailRules = (
+  sessionRules: CustomGuardrailRule[],
+  globalRules: DiscoveryGuardrailRuleTemplate[],
+): CustomGuardrailRule[] => {
+  const seen = new Set(sessionRules.map((rule) => rule.id));
+  const merged = [...sessionRules];
+  globalRules.forEach((rule) => {
+    if (seen.has(rule.id)) {
+      return;
+    }
+    merged.push({
+      id: rule.id,
+      label: rule.label,
+      description: rule.description,
+      severity: rule.severity,
+      required: rule.required,
+      status: "pending",
+      evidence: "",
+      source: "global",
+    });
+  });
+  return merged;
+};
+
+const buildGuardrailWarnings = (
+  session: DiscoverySession,
+  globalRules: DiscoveryGuardrailRuleTemplate[] = [],
+  globalPrompts: string[] = [],
+): GuardrailWarning[] => {
+  const text = [
+    session.architectureDecisions,
+    session.architectureConstraints,
+    session.workflowDesign,
+    session.guardrailNotes,
+    session.customGuardrailNotes,
+    ...session.customGuardrailRules.map((rule) => rule.evidence ?? ""),
+  ]
+    .join(" ")
+    .toLowerCase();
+  const hasErrorHandling = /(error|exception|failure|on error|error path|error node)/.test(text);
+  const hasLogging = /(log|logging|debug|trace|audit)/.test(text);
+  const hasTimeout = /(timeout|time out|time-out|deadline)/.test(text) || Boolean(session.runtimeTimeoutMinutes);
+  const hasRetry = /(retry|re-try|backoff)/.test(text) || Boolean(session.runtimeRetryCount);
+  const hasLoopLimit = /(loop limit|max iterations|iteration limit|exit condition|stop condition)/.test(text);
+  const hasConcurrency =
+    /(concurrency|rate limit|throttle|queue|parallel)/.test(text) || Boolean(session.runtimeConcurrencyLimit);
+  const hasFailFast = /(fail-fast|fail fast)/.test(text) || session.runtimeFailFast;
+  const warnings: GuardrailWarning[] = [];
+  if (!hasErrorHandling) {
+    warnings.push({
+      id: "error-handling",
+      label: "Missing error handling",
+      detail: "Describe the error path or error node for failed steps.",
+    });
+  }
+  if (!hasLogging) {
+    warnings.push({
+      id: "logging",
+      label: "Missing logging or debug trail",
+      detail: "Specify log/trace output for critical steps.",
+    });
+  }
+  if (!hasTimeout) {
+    warnings.push({
+      id: "timeout",
+      label: "Missing timeout policy",
+      detail: "Define timeouts for network or long-running steps.",
+    });
+  }
+  if (!hasRetry) {
+    warnings.push({
+      id: "retry",
+      label: "Missing retry/backoff",
+      detail: "Define retry and backoff behavior for transient failures.",
+    });
+  }
+  if (!hasLoopLimit) {
+    warnings.push({
+      id: "loop-limit",
+      label: "Missing loop or exit limits",
+      detail: "Define max iterations or explicit exit conditions.",
+    });
+  }
+  if (!hasConcurrency) {
+    warnings.push({
+      id: "concurrency",
+      label: "Missing concurrency/rate limits",
+      detail: "Define concurrency caps or rate limits.",
+    });
+  }
+  if (!hasFailFast) {
+    warnings.push({
+      id: "fail-fast",
+      label: "Missing fail-fast policy",
+      detail: "Specify fail-fast behavior for critical failures.",
+    });
+  }
+
+  if (globalPrompts.length > 0 && !session.customGuardrailNotes.trim()) {
+    warnings.push({
+      id: "custom-guardrail-notes",
+      label: "Missing custom guardrail notes",
+      detail: "Capture the global guardrail prompts in the custom guardrail notes.",
+    });
+  }
+
+  const mergedRules = mergeCustomGuardrailRules(session.customGuardrailRules, globalRules);
+  mergedRules.forEach((rule) => {
+    if (rule.required && rule.status === "pending") {
+      warnings.push({
+        id: `custom-${rule.id}`,
+        label: `Guardrail pending: ${rule.label}`,
+        detail: rule.description || "Address or waive this custom guardrail.",
+      });
+    }
+    if (rule.status === "waived" && !rule.evidence.trim()) {
+      warnings.push({
+        id: `custom-waiver-${rule.id}`,
+        label: `Waived guardrail missing reason`,
+        detail: `Provide a waiver reason for "${rule.label}".`,
+      });
+    }
+  });
+  return warnings;
+};
+
+const attachGuardrailWarnings = (
+  session: DiscoverySession,
+  globalRules: DiscoveryGuardrailRuleTemplate[] = [],
+  globalPrompts: string[] = [],
+): DiscoverySession => ({
+  ...session,
+  guardrailWarnings: buildGuardrailWarnings(session, globalRules, globalPrompts),
+});
 
 const parsePayload = (value: unknown): Omit<DiscoverySession, "createdAt" | "updatedAt" | "createdByUserId" | "updatedByUserId"> => {
   const record = typeof value === "object" && value !== null ? (value as Record<string, unknown>) : {};
@@ -514,6 +794,37 @@ const parsePayload = (value: unknown): Omit<DiscoverySession, "createdAt" | "upd
     automationDescription: normalizeText(record.automationDescription),
     automationVisibleToClient: Boolean(record.automationVisibleToClient),
     reportSummary: normalizeText(record.reportSummary),
+    reportSummaryVisibleToClient: Boolean(record.reportSummaryVisibleToClient),
+    architectureTool: normalizeText(record.architectureTool),
+    architectureDecisions: normalizeText(record.architectureDecisions),
+    architectureConstraints: normalizeText(record.architectureConstraints),
+    workflowDesign: normalizeText(record.workflowDesign),
+    guardrailNotes: normalizeText(record.guardrailNotes),
+    customGuardrailNotes: normalizeText(record.customGuardrailNotes),
+    customGuardrailRules: normalizeCustomGuardrailRules(record.customGuardrailRules),
+    designPackId: normalizeText(record.designPackId),
+    designPackData: normalizeStringRecord(record.designPackData),
+    designPackIgnoredFields: normalizeStringArray(record.designPackIgnoredFields ?? record.designPackIgnored),
+    guardrailOverrideReason: normalizeText(record.guardrailOverrideReason),
+    guardrailOverrideAt: normalizeText(record.guardrailOverrideAt) || null,
+    guardrailOverrideEnabled: Boolean(record.guardrailOverrideEnabled),
+    guardrailPreRunStatus:
+      record.guardrailPreRunStatus === "pass" ||
+      record.guardrailPreRunStatus === "warn" ||
+      record.guardrailPreRunStatus === "overridden"
+        ? record.guardrailPreRunStatus
+        : "",
+    guardrailPreRunAt: normalizeText(record.guardrailPreRunAt) || null,
+    guardrailPreRunOverrideReason: normalizeText(record.guardrailPreRunOverrideReason),
+    runtimeTimeoutMinutes: normalizeInteger(record.runtimeTimeoutMinutes),
+    runtimeMaxRuntimeMinutes: normalizeInteger(record.runtimeMaxRuntimeMinutes),
+    runtimeRetryCount: normalizeInteger(record.runtimeRetryCount),
+    runtimeBackoffStrategy: normalizeText(record.runtimeBackoffStrategy),
+    runtimeFailFast: Boolean(record.runtimeFailFast),
+    runtimeConcurrencyLimit: normalizeInteger(record.runtimeConcurrencyLimit),
+    debugTraceLevel: normalizeText(record.debugTraceLevel),
+    debugTraceCorrelationId: Boolean(record.debugTraceCorrelationId),
+    debugTraceNotes: normalizeText(record.debugTraceNotes),
     status: normalizeStatus(record.status),
     triggers: normalizeTriggers(record.triggers ?? record.trigger),
     steps: normalizeSteps(record.steps),
@@ -706,6 +1017,32 @@ const buildSessionInput = (session: DiscoverySession, status?: DiscoverySessionS
   automationDescription: session.automationDescription,
   automationVisibleToClient: session.automationVisibleToClient,
   reportSummary: session.reportSummary,
+  reportSummaryVisibleToClient: session.reportSummaryVisibleToClient,
+  architectureTool: session.architectureTool,
+  architectureDecisions: session.architectureDecisions,
+  architectureConstraints: session.architectureConstraints,
+  workflowDesign: session.workflowDesign,
+  guardrailNotes: session.guardrailNotes,
+  customGuardrailNotes: session.customGuardrailNotes,
+  customGuardrailRules: session.customGuardrailRules,
+  designPackId: session.designPackId,
+  designPackData: session.designPackData,
+  designPackIgnoredFields: session.designPackIgnoredFields,
+  guardrailOverrideReason: session.guardrailOverrideReason,
+  guardrailOverrideAt: session.guardrailOverrideAt,
+  guardrailOverrideEnabled: session.guardrailOverrideEnabled,
+  guardrailPreRunStatus: session.guardrailPreRunStatus,
+  guardrailPreRunAt: session.guardrailPreRunAt,
+  guardrailPreRunOverrideReason: session.guardrailPreRunOverrideReason,
+  runtimeTimeoutMinutes: session.runtimeTimeoutMinutes,
+  runtimeMaxRuntimeMinutes: session.runtimeMaxRuntimeMinutes,
+  runtimeRetryCount: session.runtimeRetryCount,
+  runtimeBackoffStrategy: session.runtimeBackoffStrategy,
+  runtimeFailFast: session.runtimeFailFast,
+  runtimeConcurrencyLimit: session.runtimeConcurrencyLimit,
+  debugTraceLevel: session.debugTraceLevel,
+  debugTraceCorrelationId: session.debugTraceCorrelationId,
+  debugTraceNotes: session.debugTraceNotes,
   status: status ?? session.status,
   steps: session.steps,
   decisions: session.decisions,
@@ -745,6 +1082,32 @@ class SqliteDiscoveryStore {
         automation_description TEXT,
         automation_visible_to_client INTEGER NOT NULL DEFAULT 0,
         report_summary TEXT,
+        report_summary_visible_to_client INTEGER NOT NULL DEFAULT 0,
+        architecture_tool TEXT,
+        architecture_decisions TEXT,
+        architecture_constraints TEXT,
+        workflow_design TEXT,
+        guardrail_notes TEXT,
+        custom_guardrail_notes TEXT,
+        custom_guardrail_rules_json TEXT NOT NULL DEFAULT '[]',
+        design_pack_id TEXT,
+        design_pack_data_json TEXT NOT NULL DEFAULT '{}',
+        design_pack_ignored_json TEXT NOT NULL DEFAULT '[]',
+        guardrail_override_reason TEXT,
+        guardrail_override_at TEXT,
+        guardrail_override_enabled INTEGER NOT NULL DEFAULT 0,
+        guardrail_prerun_status TEXT,
+        guardrail_prerun_at TEXT,
+        guardrail_prerun_override_reason TEXT,
+        runtime_timeout_minutes INTEGER,
+        runtime_max_runtime_minutes INTEGER,
+        runtime_retry_count INTEGER,
+        runtime_backoff_strategy TEXT,
+        runtime_fail_fast INTEGER NOT NULL DEFAULT 0,
+        runtime_concurrency_limit INTEGER,
+        debug_trace_level TEXT,
+        debug_trace_correlation_id INTEGER NOT NULL DEFAULT 0,
+        debug_trace_notes TEXT,
         status TEXT NOT NULL DEFAULT 'draft',
         trigger_json TEXT NOT NULL,
         steps_json TEXT NOT NULL,
@@ -857,6 +1220,32 @@ class SqliteDiscoveryStore {
             automation_description AS automationDescription,
             automation_visible_to_client AS automationVisibleToClient,
             report_summary AS reportSummary,
+            report_summary_visible_to_client AS reportSummaryVisibleToClient,
+            architecture_tool AS architectureTool,
+            architecture_decisions AS architectureDecisions,
+            architecture_constraints AS architectureConstraints,
+            workflow_design AS workflowDesign,
+            guardrail_notes AS guardrailNotes,
+            custom_guardrail_notes AS customGuardrailNotes,
+            custom_guardrail_rules_json AS customGuardrailRulesJson,
+            design_pack_id AS designPackId,
+            design_pack_data_json AS designPackDataJson,
+            design_pack_ignored_json AS designPackIgnoredJson,
+            guardrail_override_reason AS guardrailOverrideReason,
+            guardrail_override_at AS guardrailOverrideAt,
+            guardrail_override_enabled AS guardrailOverrideEnabled,
+            guardrail_prerun_status AS guardrailPreRunStatus,
+            guardrail_prerun_at AS guardrailPreRunAt,
+            guardrail_prerun_override_reason AS guardrailPreRunOverrideReason,
+            runtime_timeout_minutes AS runtimeTimeoutMinutes,
+            runtime_max_runtime_minutes AS runtimeMaxRuntimeMinutes,
+            runtime_retry_count AS runtimeRetryCount,
+            runtime_backoff_strategy AS runtimeBackoffStrategy,
+            runtime_fail_fast AS runtimeFailFast,
+            runtime_concurrency_limit AS runtimeConcurrencyLimit,
+            debug_trace_level AS debugTraceLevel,
+            debug_trace_correlation_id AS debugTraceCorrelationId,
+            debug_trace_notes AS debugTraceNotes,
             status,
             trigger_json AS triggerJson,
             steps_json AS stepsJson,
@@ -887,6 +1276,33 @@ class SqliteDiscoveryStore {
       projectHandlerVisibleToClient: number;
       automationDescription: string | null;
       automationVisibleToClient: number;
+      reportSummary?: string | null;
+      reportSummaryVisibleToClient?: number | null;
+      architectureTool?: string | null;
+      architectureDecisions?: string | null;
+      architectureConstraints?: string | null;
+      workflowDesign?: string | null;
+      guardrailNotes?: string | null;
+      customGuardrailNotes?: string | null;
+      customGuardrailRulesJson?: string | null;
+      designPackId?: string | null;
+      designPackDataJson?: string | null;
+      designPackIgnoredJson?: string | null;
+      guardrailOverrideReason?: string | null;
+      guardrailOverrideAt?: string | null;
+      guardrailOverrideEnabled?: number | null;
+      guardrailPreRunStatus?: string | null;
+      guardrailPreRunAt?: string | null;
+      guardrailPreRunOverrideReason?: string | null;
+      runtimeTimeoutMinutes?: number | null;
+      runtimeMaxRuntimeMinutes?: number | null;
+      runtimeRetryCount?: number | null;
+      runtimeBackoffStrategy?: string | null;
+      runtimeFailFast?: number | null;
+      runtimeConcurrencyLimit?: number | null;
+      debugTraceLevel?: string | null;
+      debugTraceCorrelationId?: number | null;
+      debugTraceNotes?: string | null;
       status: string;
       triggerJson: string;
       stepsJson: string;
@@ -930,6 +1346,30 @@ class SqliteDiscoveryStore {
             automation_description AS automationDescription,
             automation_visible_to_client AS automationVisibleToClient,
             report_summary AS reportSummary,
+            report_summary_visible_to_client AS reportSummaryVisibleToClient,
+            architecture_tool AS architectureTool,
+            architecture_decisions AS architectureDecisions,
+            architecture_constraints AS architectureConstraints,
+            workflow_design AS workflowDesign,
+            guardrail_notes AS guardrailNotes,
+            design_pack_id AS designPackId,
+            design_pack_data_json AS designPackDataJson,
+            design_pack_ignored_json AS designPackIgnoredJson,
+            guardrail_override_reason AS guardrailOverrideReason,
+            guardrail_override_at AS guardrailOverrideAt,
+            guardrail_override_enabled AS guardrailOverrideEnabled,
+            guardrail_prerun_status AS guardrailPreRunStatus,
+            guardrail_prerun_at AS guardrailPreRunAt,
+            guardrail_prerun_override_reason AS guardrailPreRunOverrideReason,
+            runtime_timeout_minutes AS runtimeTimeoutMinutes,
+            runtime_max_runtime_minutes AS runtimeMaxRuntimeMinutes,
+            runtime_retry_count AS runtimeRetryCount,
+            runtime_backoff_strategy AS runtimeBackoffStrategy,
+            runtime_fail_fast AS runtimeFailFast,
+            runtime_concurrency_limit AS runtimeConcurrencyLimit,
+            debug_trace_level AS debugTraceLevel,
+            debug_trace_correlation_id AS debugTraceCorrelationId,
+            debug_trace_notes AS debugTraceNotes,
             status,
             trigger_json AS triggerJson,
             steps_json AS stepsJson,
@@ -964,6 +1404,33 @@ class SqliteDiscoveryStore {
           projectHandlerVisibleToClient: number;
           automationDescription: string | null;
           automationVisibleToClient: number;
+          reportSummary?: string | null;
+          reportSummaryVisibleToClient?: number | null;
+          architectureTool?: string | null;
+          architectureDecisions?: string | null;
+          architectureConstraints?: string | null;
+          workflowDesign?: string | null;
+          guardrailNotes?: string | null;
+          customGuardrailNotes?: string | null;
+          customGuardrailRulesJson?: string | null;
+          designPackId?: string | null;
+          designPackDataJson?: string | null;
+          designPackIgnoredJson?: string | null;
+          guardrailOverrideReason?: string | null;
+          guardrailOverrideAt?: string | null;
+          guardrailOverrideEnabled?: number | null;
+          guardrailPreRunStatus?: string | null;
+          guardrailPreRunAt?: string | null;
+          guardrailPreRunOverrideReason?: string | null;
+          runtimeTimeoutMinutes?: number | null;
+          runtimeMaxRuntimeMinutes?: number | null;
+          runtimeRetryCount?: number | null;
+          runtimeBackoffStrategy?: string | null;
+          runtimeFailFast?: number | null;
+          runtimeConcurrencyLimit?: number | null;
+          debugTraceLevel?: string | null;
+          debugTraceCorrelationId?: number | null;
+          debugTraceNotes?: string | null;
           status: string;
           triggerJson: string;
           stepsJson: string;
@@ -1018,6 +1485,32 @@ class SqliteDiscoveryStore {
             automation_description,
             automation_visible_to_client,
             report_summary,
+            report_summary_visible_to_client,
+            architecture_tool,
+            architecture_decisions,
+            architecture_constraints,
+            workflow_design,
+            guardrail_notes,
+            custom_guardrail_notes,
+            custom_guardrail_rules_json,
+            design_pack_id,
+            design_pack_data_json,
+            design_pack_ignored_json,
+            guardrail_override_reason,
+            guardrail_override_at,
+            guardrail_override_enabled,
+            guardrail_prerun_status,
+            guardrail_prerun_at,
+            guardrail_prerun_override_reason,
+            runtime_timeout_minutes,
+            runtime_max_runtime_minutes,
+            runtime_retry_count,
+            runtime_backoff_strategy,
+            runtime_fail_fast,
+            runtime_concurrency_limit,
+            debug_trace_level,
+            debug_trace_correlation_id,
+            debug_trace_notes,
             status,
             trigger_json,
             steps_json,
@@ -1031,7 +1524,7 @@ class SqliteDiscoveryStore {
             created_by_user_id,
             updated_by_user_id
           )
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
           ON CONFLICT(id) DO UPDATE SET
             name = excluded.name,
             company_name = excluded.company_name,
@@ -1054,6 +1547,32 @@ class SqliteDiscoveryStore {
             automation_description = excluded.automation_description,
             automation_visible_to_client = excluded.automation_visible_to_client,
             report_summary = excluded.report_summary,
+            report_summary_visible_to_client = excluded.report_summary_visible_to_client,
+            architecture_tool = excluded.architecture_tool,
+            architecture_decisions = excluded.architecture_decisions,
+            architecture_constraints = excluded.architecture_constraints,
+            workflow_design = excluded.workflow_design,
+            guardrail_notes = excluded.guardrail_notes,
+            custom_guardrail_notes = excluded.custom_guardrail_notes,
+            custom_guardrail_rules_json = excluded.custom_guardrail_rules_json,
+            design_pack_id = excluded.design_pack_id,
+            design_pack_data_json = excluded.design_pack_data_json,
+            design_pack_ignored_json = excluded.design_pack_ignored_json,
+            guardrail_override_reason = excluded.guardrail_override_reason,
+            guardrail_override_at = excluded.guardrail_override_at,
+            guardrail_override_enabled = excluded.guardrail_override_enabled,
+            guardrail_prerun_status = excluded.guardrail_prerun_status,
+            guardrail_prerun_at = excluded.guardrail_prerun_at,
+            guardrail_prerun_override_reason = excluded.guardrail_prerun_override_reason,
+            runtime_timeout_minutes = excluded.runtime_timeout_minutes,
+            runtime_max_runtime_minutes = excluded.runtime_max_runtime_minutes,
+            runtime_retry_count = excluded.runtime_retry_count,
+            runtime_backoff_strategy = excluded.runtime_backoff_strategy,
+            runtime_fail_fast = excluded.runtime_fail_fast,
+            runtime_concurrency_limit = excluded.runtime_concurrency_limit,
+            debug_trace_level = excluded.debug_trace_level,
+            debug_trace_correlation_id = excluded.debug_trace_correlation_id,
+            debug_trace_notes = excluded.debug_trace_notes,
             status = excluded.status,
             trigger_json = excluded.trigger_json,
             steps_json = excluded.steps_json,
@@ -1089,6 +1608,32 @@ class SqliteDiscoveryStore {
         input.automationDescription,
         input.automationVisibleToClient ? 1 : 0,
         input.reportSummary,
+        input.reportSummaryVisibleToClient ? 1 : 0,
+        input.architectureTool,
+        input.architectureDecisions,
+        input.architectureConstraints,
+        input.workflowDesign,
+        input.guardrailNotes,
+        input.customGuardrailNotes,
+        JSON.stringify(input.customGuardrailRules ?? []),
+        input.designPackId,
+        JSON.stringify(input.designPackData ?? {}),
+        JSON.stringify(input.designPackIgnoredFields ?? []),
+        input.guardrailOverrideReason,
+        input.guardrailOverrideAt,
+        input.guardrailOverrideEnabled ? 1 : 0,
+        input.guardrailPreRunStatus,
+        input.guardrailPreRunAt,
+        input.guardrailPreRunOverrideReason,
+        input.runtimeTimeoutMinutes,
+        input.runtimeMaxRuntimeMinutes,
+        input.runtimeRetryCount,
+        input.runtimeBackoffStrategy,
+        input.runtimeFailFast ? 1 : 0,
+        input.runtimeConcurrencyLimit,
+        input.debugTraceLevel,
+        input.debugTraceCorrelationId ? 1 : 0,
+        input.debugTraceNotes,
         input.status,
         JSON.stringify(input.triggers),
         JSON.stringify(input.steps),
@@ -1858,6 +2403,32 @@ class SqliteDiscoveryStore {
     automationDescription: string | null;
     automationVisibleToClient: number;
     reportSummary?: string | null;
+    reportSummaryVisibleToClient?: number | null;
+    architectureTool?: string | null;
+    architectureDecisions?: string | null;
+      architectureConstraints?: string | null;
+      workflowDesign?: string | null;
+    guardrailNotes?: string | null;
+    customGuardrailNotes?: string | null;
+    customGuardrailRulesJson?: string | null;
+    designPackId?: string | null;
+    designPackDataJson?: string | null;
+    designPackIgnoredJson?: string | null;
+    guardrailOverrideReason?: string | null;
+    guardrailOverrideAt?: string | null;
+    guardrailOverrideEnabled?: number | null;
+    guardrailPreRunStatus?: string | null;
+    guardrailPreRunAt?: string | null;
+    guardrailPreRunOverrideReason?: string | null;
+    runtimeTimeoutMinutes?: number | null;
+    runtimeMaxRuntimeMinutes?: number | null;
+    runtimeRetryCount?: number | null;
+    runtimeBackoffStrategy?: string | null;
+    runtimeFailFast?: number | null;
+    runtimeConcurrencyLimit?: number | null;
+    debugTraceLevel?: string | null;
+    debugTraceCorrelationId?: number | null;
+    debugTraceNotes?: string | null;
     status: string;
     triggerJson: string;
     stepsJson: string;
@@ -1881,6 +2452,15 @@ class SqliteDiscoveryStore {
       : primaryRaw && processFocusTeams.includes(primaryRaw)
         ? primaryRaw
         : processFocusTeams[0] ?? "";
+    const designPackData = normalizeStringRecord(
+      this.parseJson<Record<string, string>>(row.designPackDataJson ?? "{}", {}),
+    );
+    const designPackIgnoredFields = normalizeStringArray(
+      this.parseJson<string[]>(row.designPackIgnoredJson ?? "[]", []),
+    );
+    const customGuardrailRules = normalizeCustomGuardrailRules(
+      this.parseJson<CustomGuardrailRule[]>(row.customGuardrailRulesJson ?? "[]", []),
+    );
     return {
       id: row.id,
       name: row.name,
@@ -1903,6 +2483,37 @@ class SqliteDiscoveryStore {
       automationDescription: row.automationDescription ?? "",
       automationVisibleToClient: Boolean(row.automationVisibleToClient),
       reportSummary: row.reportSummary ?? "",
+      reportSummaryVisibleToClient: Boolean(row.reportSummaryVisibleToClient),
+      architectureTool: row.architectureTool ?? "",
+      architectureDecisions: row.architectureDecisions ?? "",
+      architectureConstraints: row.architectureConstraints ?? "",
+      workflowDesign: row.workflowDesign ?? "",
+      guardrailNotes: row.guardrailNotes ?? "",
+      customGuardrailNotes: row.customGuardrailNotes ?? "",
+      customGuardrailRules,
+      designPackId: row.designPackId ?? "",
+      designPackData,
+      designPackIgnoredFields,
+      guardrailOverrideReason: row.guardrailOverrideReason ?? "",
+      guardrailOverrideAt: row.guardrailOverrideAt ?? null,
+      guardrailOverrideEnabled: Boolean(row.guardrailOverrideEnabled),
+      guardrailPreRunStatus:
+        row.guardrailPreRunStatus === "pass" ||
+        row.guardrailPreRunStatus === "warn" ||
+        row.guardrailPreRunStatus === "overridden"
+          ? row.guardrailPreRunStatus
+          : "",
+      guardrailPreRunAt: row.guardrailPreRunAt ?? null,
+      guardrailPreRunOverrideReason: row.guardrailPreRunOverrideReason ?? "",
+      runtimeTimeoutMinutes: row.runtimeTimeoutMinutes ?? null,
+      runtimeMaxRuntimeMinutes: row.runtimeMaxRuntimeMinutes ?? null,
+      runtimeRetryCount: row.runtimeRetryCount ?? null,
+      runtimeBackoffStrategy: row.runtimeBackoffStrategy ?? "",
+      runtimeFailFast: Boolean(row.runtimeFailFast),
+      runtimeConcurrencyLimit: row.runtimeConcurrencyLimit ?? null,
+      debugTraceLevel: row.debugTraceLevel ?? "",
+      debugTraceCorrelationId: Boolean(row.debugTraceCorrelationId),
+      debugTraceNotes: row.debugTraceNotes ?? "",
       status: normalizeStatus(row.status),
       triggers: normalizeTriggers(this.parseJson(row.triggerJson, [{ channel: "email", description: "" }])),
       steps: this.parseJson(row.stepsJson, []) as DiscoveryStep[],
@@ -1942,7 +2553,10 @@ class SqliteDiscoveryStore {
       source: "heuristic",
     });
     const kind =
-      row.kind === "workflow_draft" || row.kind === "session_summary" || row.kind === "step_automation"
+      row.kind === "workflow_draft" ||
+      row.kind === "session_summary" ||
+      row.kind === "step_automation" ||
+      row.kind === "guardrail_lint"
         ? row.kind
         : "session_summary";
     return {
@@ -1986,8 +2600,17 @@ const buildRouter = (context: ApiPluginContext) => {
   const auditStore = getAuditStore(context.sqlitePath);
   const emailDb = new DatabaseSync(context.sqlitePath);
 
+  const resolveGlobalGuardrails = () => {
+    const discovery = context.resolveRuntimeConfig().discovery;
+    return {
+      rules: discovery.customGuardrailRules ?? [],
+      prompts: discovery.customGuardrailPrompts ?? [],
+    };
+  };
+
   router.get("/sessions", context.guards.permission("discovery:list"), (_req, res) => {
-    res.json({ data: store.listSessions() });
+    const { rules, prompts } = resolveGlobalGuardrails();
+    res.json({ data: store.listSessions().map((session) => attachGuardrailWarnings(session, rules, prompts)) });
   });
 
   router.get("/sessions/:id", context.guards.permission("discovery:read"), (req, res) => {
@@ -2001,7 +2624,8 @@ const buildRouter = (context: ApiPluginContext) => {
       res.status(404).json({ ok: false, error: "Session not found" });
       return;
     }
-    res.json({ data: session });
+    const { rules, prompts } = resolveGlobalGuardrails();
+    res.json({ data: attachGuardrailWarnings(session, rules, prompts) });
   });
 
   router.get("/ai/status", context.guards.permission("discovery:read"), (_req, res) => {
@@ -2105,6 +2729,78 @@ const buildRouter = (context: ApiPluginContext) => {
     res.json({ ok: true, data: suggestion });
   });
 
+  router.post("/sessions/:id/ai/guardrails", context.guards.permission("discovery:update"), (req: any, res) => {
+    if (!isAiAssistEnabled()) {
+      res.status(404).json({ ok: false, error: "AI assistance disabled", errorInfo: { code: "ai_assist_disabled" } });
+      return;
+    }
+    const id = String(req.params.id ?? "").trim();
+    if (!id) {
+      res.status(400).json({ ok: false, error: "Session id is required" });
+      return;
+    }
+    const session = store.getSession(id);
+    if (!session) {
+      res.status(404).json({ ok: false, error: "Session not found" });
+      return;
+    }
+    const { rules, prompts } = resolveGlobalGuardrails();
+    const payload = buildGuardrailLintSuggestion(session, rules, prompts);
+    const user = req.authUser ? (req.authUser as AppUser) : null;
+    const suggestion = store.upsertAiSuggestion(
+      { sessionId: session.id, stepId: null, kind: "guardrail_lint", payload },
+      user?.id ?? null,
+    );
+    res.json({ ok: true, data: suggestion });
+  });
+
+  router.post("/sessions/:id/guardrails/validate", context.guards.permission("discovery:update"), (req: any, res) => {
+    const id = String(req.params.id ?? "").trim();
+    if (!id) {
+      res.status(400).json({ ok: false, error: "Session id is required" });
+      return;
+    }
+    const session = store.getSession(id);
+    if (!session) {
+      res.status(404).json({ ok: false, error: "Session not found" });
+      return;
+    }
+    const overrideReason = normalizeText(req.body?.overrideReason);
+    if (req.body?.overrideReason !== undefined && !overrideReason) {
+      res.status(400).json({ ok: false, error: "Override reason is required." });
+      return;
+    }
+    const { rules, prompts } = resolveGlobalGuardrails();
+    const warnings = buildGuardrailWarnings(session, rules, prompts);
+    const status = warnings.length === 0 ? "pass" : overrideReason ? "overridden" : "warn";
+    const now = new Date().toISOString();
+    const user = req.authUser ? (req.authUser as AppUser) : null;
+    const saved = store.upsertSession(
+      {
+        ...session,
+        guardrailPreRunStatus: status,
+        guardrailPreRunAt: now,
+        guardrailPreRunOverrideReason: overrideReason,
+      },
+      user?.id ?? null,
+    );
+    auditStore.record({
+      category: "admin",
+      action: "discovery.guardrail.prerun",
+      status: "success",
+      actor: user,
+      sourceIp: req.ip ?? "",
+      payload: {
+        sessionId: saved.id,
+        name: saved.name,
+        result: status,
+        warningsCount: warnings.length,
+        overrideReason,
+      },
+    });
+    res.json({ ok: true, data: { status, warnings, session: saved } });
+  });
+
   router.put("/sessions/:id", context.guards.permission("discovery:update"), (req: any, res) => {
     const id = String(req.params.id ?? "").trim();
     if (!id) {
@@ -2118,6 +2814,13 @@ const buildRouter = (context: ApiPluginContext) => {
     }
     const existing = store.getSession(id);
     const parsed = parsePayload({ ...req.body, id });
+    if (parsed.guardrailOverrideEnabled && !parsed.guardrailOverrideReason.trim()) {
+      res.status(400).json({ ok: false, error: "Guardrail override requires a reason." });
+      return;
+    }
+    if (parsed.guardrailOverrideEnabled && !parsed.guardrailOverrideAt) {
+      parsed.guardrailOverrideAt = new Date().toISOString();
+    }
     const user = req.authUser ? (req.authUser as AppUser) : null;
     const saved = store.upsertSession(parsed, user?.id ?? null);
     const isAutosave = String(req.header("x-discovery-autosave") ?? "") === "1";
@@ -2134,6 +2837,40 @@ const buildRouter = (context: ApiPluginContext) => {
           status: saved.status,
         },
       });
+      if (saved.guardrailOverrideEnabled && saved.guardrailOverrideReason.trim()) {
+        const wasEnabled = Boolean(existing?.guardrailOverrideEnabled);
+        const reasonChanged = (existing?.guardrailOverrideReason ?? "") !== saved.guardrailOverrideReason;
+        if (!wasEnabled || reasonChanged) {
+          auditStore.record({
+            category: "admin",
+            action: "discovery.guardrail.override",
+            status: "success",
+            actor: user,
+            sourceIp: req.ip ?? "",
+            payload: {
+              sessionId: saved.id,
+              name: saved.name,
+              reason: saved.guardrailOverrideReason,
+              overrideAt: saved.guardrailOverrideAt,
+            },
+          });
+        }
+      }
+      if (existing?.guardrailOverrideEnabled && !saved.guardrailOverrideEnabled) {
+        auditStore.record({
+          category: "admin",
+          action: "discovery.guardrail.override_cleared",
+          status: "success",
+          actor: user,
+          sourceIp: req.ip ?? "",
+          payload: {
+            sessionId: saved.id,
+            name: saved.name,
+            previousReason: existing.guardrailOverrideReason ?? "",
+            clearedAt: new Date().toISOString(),
+          },
+        });
+      }
     } else if (Math.random() < AUTOSAVE_LOG_SAMPLE_RATE) {
       auditStore.record({
         category: "admin",

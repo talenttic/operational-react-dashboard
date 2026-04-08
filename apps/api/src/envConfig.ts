@@ -317,6 +317,27 @@ export const loadEnvConfig = (projectRoot: string, env: NodeJS.ProcessEnv = proc
         appName: env.BRANDING_APP_NAME ?? "Admin Console",
         logoUrl: env.BRANDING_LOGO_URL ?? "",
         primaryColor: env.BRANDING_PRIMARY_COLOR ?? "#0f766e",
+        theme: {
+          preset: "default",
+          highContrast: false,
+          useCustom: false,
+          customLight: {
+            surface50: "#f3f4f8",
+            surface100: "#eceef4",
+            surface200: "#e3e6ef",
+            ink900: "#3f4465",
+            ink700: "#61688c",
+            ink500: "#8f96ab",
+          },
+          customDark: {
+            surface50: "#0b1120",
+            surface100: "#0f172a",
+            surface200: "#1e293b",
+            ink900: "#f8fafc",
+            ink700: "#e2e8f0",
+            ink500: "#94a3b8",
+          },
+        },
         navLabels: {
           dashboard: env.BRANDING_NAV_DASHBOARD ?? "Dashboard",
           workflows: env.BRANDING_NAV_WORKFLOWS ?? "Workflows",
@@ -340,6 +361,8 @@ export const loadEnvConfig = (projectRoot: string, env: NodeJS.ProcessEnv = proc
           1,
           Math.min(60, Math.floor(asPositiveNumber(env.DISCOVERY_VERIFICATION_LOCK_MINUTES, 10))),
         ),
+        customGuardrailPrompts: [],
+        customGuardrailRules: [],
       },
       oidc: {
         discoveryUrl: env.OIDC_DISCOVERY_URL ?? "",

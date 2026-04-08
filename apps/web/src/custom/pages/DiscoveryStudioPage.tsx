@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { apiFetch } from "../../auth/apiFetch";
-import { API_URL } from "../../config/runtime";
+import { API_URL, fetchPublicRuntimeConfig } from "../../config/runtime";
+import type { RuntimePublicConfig, DiscoveryGuardrailRuleTemplate } from "@shared";
 
 type DiscoveryTriggerChannel = "email" | "whatsapp" | "telegram" | "phone" | "form" | "spreadsheet" | "other";
 
@@ -117,6 +118,32 @@ interface DiscoverySession {
   automationDescription: string;
   automationVisibleToClient: boolean;
   reportSummary: string;
+  reportSummaryVisibleToClient: boolean;
+  architectureTool: string;
+  architectureDecisions: string;
+  architectureConstraints: string;
+  workflowDesign: string;
+  guardrailNotes: string;
+  customGuardrailNotes: string;
+  customGuardrailRules: CustomGuardrailRule[];
+  designPackId: string;
+  designPackData: Record<string, string>;
+  designPackIgnoredFields: string[];
+  guardrailOverrideReason: string;
+  guardrailOverrideAt: string | null;
+  guardrailOverrideEnabled: boolean;
+  guardrailPreRunStatus: "pass" | "warn" | "overridden" | "";
+  guardrailPreRunAt: string | null;
+  guardrailPreRunOverrideReason: string;
+  runtimeTimeoutMinutes: number | null;
+  runtimeMaxRuntimeMinutes: number | null;
+  runtimeRetryCount: number | null;
+  runtimeBackoffStrategy: string;
+  runtimeFailFast: boolean;
+  runtimeConcurrencyLimit: number | null;
+  debugTraceLevel: string;
+  debugTraceCorrelationId: boolean;
+  debugTraceNotes: string;
   status: DiscoverySessionStatus;
   triggers: DiscoveryTrigger[];
   steps: DiscoveryStep[];
@@ -127,7 +154,228 @@ interface DiscoverySession {
   evidence: DiscoveryEvidence[];
   createdAt: string;
   updatedAt: string;
+  guardrailWarnings?: Array<{ id: string; label: string; detail: string }>;
 }
+
+type CustomGuardrailSeverity = "low" | "medium" | "high";
+type CustomGuardrailStatus = "pending" | "addressed" | "waived";
+
+type CustomGuardrailRule = {
+  id: string;
+  label: string;
+  description: string;
+  severity: CustomGuardrailSeverity;
+  required: boolean;
+  status: CustomGuardrailStatus;
+  evidence: string;
+  source: "session" | "global";
+};
+
+type DesignPackField = {
+  id: string;
+  label: string;
+  placeholder?: string;
+  helper?: string;
+  type?: "text" | "textarea" | "select";
+  options?: string[];
+};
+
+type DesignPackSection = {
+  id: string;
+  title: string;
+  description?: string;
+  fields: DesignPackField[];
+};
+
+type DesignPack = {
+  id: string;
+  label: string;
+  description: string;
+  sections: DesignPackSection[];
+};
+
+const DESIGN_PACKS: DesignPack[] = [
+  {
+    id: "rag",
+    label: "RAG Stack",
+    description: "Design a full-stack retrieval-augmented generation system.",
+    sections: [
+      {
+        id: "rag-scope",
+        title: "Scope",
+        description: "Clarify the problem, users, and success criteria.",
+        fields: [
+          { id: "rag_problem", label: "Problem statement", placeholder: "What question(s) does the RAG system solve?" },
+          { id: "rag_users", label: "Primary users", placeholder: "Who will use the system?" },
+          { id: "rag_success", label: "Success metrics", placeholder: "Accuracy, latency, adoption, cost targets." },
+        ],
+      },
+      {
+        id: "rag-data",
+        title: "Data & Ingestion",
+        description: "Define sources, refresh cadence, and access method.",
+        fields: [
+          { id: "rag_sources", label: "Source systems", placeholder: "Docs, tickets, CRM, internal wikis." },
+          { id: "rag_ingestion", label: "Ingestion strategy", placeholder: "Batch, streaming, delta syncs." },
+          { id: "rag_refresh", label: "Refresh cadence", placeholder: "Hourly, nightly, on-demand." },
+        ],
+      },
+      {
+        id: "rag-retrieval",
+        title: "Retrieval Pipeline",
+        description: "Outline embeddings, vector store, and ranking.",
+        fields: [
+          { id: "rag_embeddings", label: "Embedding model", placeholder: "Model family, dimensionality." },
+          { id: "rag_vector_store", label: "Vector store", placeholder: "Pinecone, pgvector, Weaviate." },
+          { id: "rag_ranking", label: "Ranking strategy", placeholder: "Hybrid search, reranker model." },
+        ],
+      },
+      {
+        id: "rag-generation",
+        title: "Generation & Safety",
+        description: "Define response formatting and guardrails.",
+        fields: [
+          { id: "rag_prompting", label: "Prompting strategy", placeholder: "System + retrieval + user prompt format." },
+          { id: "rag_citations", label: "Citation policy", placeholder: "How to cite sources and handle uncertainty." },
+          { id: "rag_safety", label: "Safety controls", placeholder: "PII redaction, policy checks." },
+        ],
+      },
+      {
+        id: "rag-eval",
+        title: "Evaluation & Monitoring",
+        description: "Plan for testing and operations.",
+        fields: [
+          { id: "rag_eval", label: "Evaluation plan", placeholder: "Golden sets, human review, regression." },
+          { id: "rag_monitoring", label: "Monitoring signals", placeholder: "Latency, answer quality, cost." },
+          { id: "rag_feedback", label: "User feedback loop", placeholder: "Thumbs, annotations, ticketing." },
+        ],
+      },
+    ],
+  },
+  {
+    id: "n8n",
+    label: "n8n Workflow",
+    description: "Design an automation workflow with nodes, triggers, and retries.",
+    sections: [
+      {
+        id: "n8n-triggers",
+        title: "Trigger & Inputs",
+        description: "Specify entry points and input payloads.",
+        fields: [
+          { id: "n8n_trigger", label: "Trigger type", placeholder: "Webhook, cron, app event." },
+          { id: "n8n_inputs", label: "Input payload shape", placeholder: "Required fields and validation." },
+        ],
+      },
+      {
+        id: "n8n-flow",
+        title: "Workflow Design",
+        description: "Map the core steps and external integrations.",
+        fields: [
+          { id: "n8n_nodes", label: "Key nodes", placeholder: "List of nodes and purpose." },
+          { id: "n8n_integrations", label: "External systems", placeholder: "APIs, databases, SaaS." },
+          { id: "n8n_branching", label: "Branching logic", placeholder: "IF/ELSE, loops, routing." },
+        ],
+      },
+      {
+        id: "n8n-guardrails",
+        title: "Guardrails & Reliability",
+        description: "Capture error handling, retries, and observability.",
+        fields: [
+          { id: "n8n_errors", label: "Error handling", placeholder: "Error nodes, fallback paths." },
+          { id: "n8n_retries", label: "Retry strategy", placeholder: "Backoff, max attempts." },
+          { id: "n8n_logging", label: "Logging/alerts", placeholder: "Logs, alerts, debug." },
+        ],
+      },
+    ],
+  },
+  {
+    id: "chatbot",
+    label: "Chatbot Experience",
+    description: "Define channels, tone, and human handoff.",
+    sections: [
+      {
+        id: "chatbot-channel",
+        title: "Channels & Access",
+        description: "Where the bot lives and who can access it.",
+        fields: [
+          { id: "chatbot_channels", label: "Channels", placeholder: "Web, Slack, WhatsApp, SMS." },
+          { id: "chatbot_auth", label: "Authentication", placeholder: "SSO, invite-only, public." },
+        ],
+      },
+      {
+        id: "chatbot-personality",
+        title: "Personality & UX",
+        description: "Define tone, UI, and escalation behavior.",
+        fields: [
+          { id: "chatbot_tone", label: "Tone of voice", placeholder: "Formal, friendly, concise." },
+          { id: "chatbot_handoff", label: "Human handoff", placeholder: "Escalation triggers, routing." },
+          { id: "chatbot_fallback", label: "Fallback behavior", placeholder: "When to refuse or ask clarifying questions." },
+        ],
+      },
+      {
+        id: "chatbot-knowledge",
+        title: "Knowledge & Context",
+        description: "Identify knowledge sources and context retention.",
+        fields: [
+          { id: "chatbot_sources", label: "Knowledge sources", placeholder: "FAQ, docs, CRM, tickets." },
+          { id: "chatbot_context", label: "Context window", placeholder: "Session memory and retention." },
+        ],
+      },
+    ],
+  },
+  {
+    id: "wordpress",
+    label: "WordPress Automation",
+    description: "Capture the setup for a WordPress workflow or migration.",
+    sections: [
+      {
+        id: "wp-site",
+        title: "Site Setup",
+        description: "Access, hosting, and core configuration.",
+        fields: [
+          { id: "wp_access", label: "Site access", placeholder: "Admin access, staging, SSH." },
+          { id: "wp_hosting", label: "Hosting environment", placeholder: "Managed hosting, VPS, shared." },
+          { id: "wp_themes", label: "Themes & builders", placeholder: "Theme, page builder, child themes." },
+        ],
+      },
+      {
+        id: "wp-content",
+        title: "Content & Migration",
+        description: "Define content sources and migration needs.",
+        fields: [
+          { id: "wp_content", label: "Content inventory", placeholder: "Posts, pages, media, custom types." },
+          { id: "wp_migration", label: "Migration strategy", placeholder: "Manual, plugin, API export." },
+        ],
+      },
+      {
+        id: "wp-automation",
+        title: "Automation & Integrations",
+        description: "List automation or integration requirements.",
+        fields: [
+          { id: "wp_integrations", label: "Integrations", placeholder: "CRM, analytics, email, payments." },
+          { id: "wp_security", label: "Security & backups", placeholder: "Plugins, backups, monitoring." },
+        ],
+      },
+    ],
+  },
+  {
+    id: "custom",
+    label: "Custom Blueprint",
+    description: "Use a lightweight template for other automation types.",
+    sections: [
+      {
+        id: "custom-core",
+        title: "Core Requirements",
+        description: "Capture the essentials for any automation build.",
+        fields: [
+          { id: "custom_outcome", label: "Desired outcome", placeholder: "What should the automation achieve?" },
+          { id: "custom_dependencies", label: "Dependencies", placeholder: "APIs, teams, access requirements." },
+          { id: "custom_risks", label: "Risks & constraints", placeholder: "Compliance, latency, cost." },
+        ],
+      },
+    ],
+  },
+];
 
 interface DiscoveryOutputItem {
   id: string;
@@ -137,13 +385,15 @@ interface DiscoveryOutputItem {
   approverRole: string;
 }
 
-type DiscoveryAiSuggestionKind = "step_automation" | "session_summary" | "workflow_draft";
+type DiscoveryAiSuggestionKind = "step_automation" | "session_summary" | "workflow_draft" | "guardrail_lint";
 
 interface DiscoveryAiSuggestionPayload {
   generatedAt: string;
   source: "heuristic";
   summary?: string;
   workflowDraft?: string;
+  lintNotes?: string;
+  lintItems?: string[];
   automation?: {
     automationType: "manual" | "partial" | "automated";
     automationTool: string;
@@ -252,6 +502,137 @@ const splitText = (value: string, maxPerLine = 22) => {
     lines[lines.length - 1] = last.length > maxPerLine - 1 ? `${last.slice(0, maxPerLine - 1)}…` : `${last}…`;
   }
   return lines.slice(0, 2);
+};
+
+type GuardrailIssue = {
+  id: string;
+  label: string;
+  detail: string;
+};
+
+const mergeCustomGuardrailRules = (
+  sessionRules: CustomGuardrailRule[],
+  globalRules: DiscoveryGuardrailRuleTemplate[],
+): CustomGuardrailRule[] => {
+  const seen = new Set(sessionRules.map((rule) => rule.id));
+  const merged = [...sessionRules];
+  globalRules.forEach((rule) => {
+    if (seen.has(rule.id)) {
+      return;
+    }
+    merged.push({
+      id: rule.id,
+      label: rule.label,
+      description: rule.description,
+      severity: rule.severity,
+      required: rule.required,
+      status: "pending",
+      evidence: "",
+      source: "global",
+    });
+  });
+  return merged;
+};
+
+const collectGuardrailIssues = (
+  session: DiscoverySession,
+  globalRules: DiscoveryGuardrailRuleTemplate[],
+  globalPrompts: string[],
+): GuardrailIssue[] => {
+  const text = [
+    session.architectureDecisions,
+    session.architectureConstraints,
+    session.workflowDesign,
+    session.guardrailNotes,
+    session.customGuardrailNotes,
+    ...session.customGuardrailRules.map((rule) => rule.evidence ?? ""),
+  ]
+    .join(" ")
+    .toLowerCase();
+  const hasErrorHandling = /(error|exception|failure|on error|error path|error node)/.test(text);
+  const hasLogging = /(log|logging|debug|trace|audit)/.test(text);
+  const hasTimeout = /(timeout|time out|time-out|deadline)/.test(text) || Boolean(session.runtimeTimeoutMinutes);
+  const hasRetry = /(retry|re-try|backoff)/.test(text) || Boolean(session.runtimeRetryCount);
+  const hasLoopLimit = /(loop limit|max iterations|iteration limit|exit condition|stop condition)/.test(text);
+  const hasConcurrency = /(concurrency|rate limit|throttle|queue|parallel)/.test(text) || Boolean(session.runtimeConcurrencyLimit);
+  const hasFailFast = /(fail-fast|fail fast)/.test(text) || session.runtimeFailFast;
+  const issues: GuardrailIssue[] = [];
+  if (!hasErrorHandling) {
+    issues.push({
+      id: "error-handling",
+      label: "Missing error handling",
+      detail: "Describe the error path or error node for failed steps.",
+    });
+  }
+  if (!hasLogging) {
+    issues.push({
+      id: "logging",
+      label: "Missing logging or debug trail",
+      detail: "Specify log/trace output for critical steps.",
+    });
+  }
+  if (!hasTimeout) {
+    issues.push({
+      id: "timeout",
+      label: "Missing timeout policy",
+      detail: "Define timeouts for network or long-running steps.",
+    });
+  }
+  if (!hasRetry) {
+    issues.push({
+      id: "retry",
+      label: "Missing retry/backoff",
+      detail: "Define retry and backoff behavior for transient failures.",
+    });
+  }
+  if (!hasLoopLimit) {
+    issues.push({
+      id: "loop-limit",
+      label: "Missing loop or exit limits",
+      detail: "Define max iterations or explicit exit conditions.",
+    });
+  }
+  if (!hasConcurrency) {
+    issues.push({
+      id: "concurrency",
+      label: "Missing concurrency/rate limits",
+      detail: "Define concurrency caps or rate limits.",
+    });
+  }
+  if (!hasFailFast) {
+    issues.push({
+      id: "fail-fast",
+      label: "Missing fail-fast policy",
+      detail: "Specify fail-fast behavior for critical failures.",
+    });
+  }
+
+  if (globalPrompts.length > 0 && !session.customGuardrailNotes.trim()) {
+    issues.push({
+      id: "custom-guardrail-notes",
+      label: "Missing custom guardrail notes",
+      detail: "Document the global guardrail prompts in the custom guardrail notes.",
+    });
+  }
+
+  const mergedRules = mergeCustomGuardrailRules(session.customGuardrailRules, globalRules);
+  mergedRules.forEach((rule) => {
+    if (rule.required && rule.status === "pending") {
+      issues.push({
+        id: `custom-${rule.id}`,
+        label: `Guardrail pending: ${rule.label}`,
+        detail: rule.description || "Address or waive this custom guardrail.",
+      });
+    }
+    if (rule.status === "waived" && !rule.evidence.trim()) {
+      issues.push({
+        id: `custom-waiver-${rule.id}`,
+        label: "Waived guardrail missing reason",
+        detail: `Provide a waiver reason for "${rule.label}".`,
+      });
+    }
+  });
+  return issues;
 };
 
 const buildDecisionLayout = (decisions: DiscoveryDecision[]) => {
@@ -382,6 +763,72 @@ const statusOptions: Array<{ id: DiscoverySessionStatus; label: string }> = [
   { id: "archived", label: "Archived" },
 ];
 
+const renderMarkdownBlocks = (markdown: string) => {
+  const lines = markdown.split(/\r?\n/);
+  const blocks: Array<{ type: "heading" | "paragraph" | "list"; content: string | string[]; level?: number }> = [];
+  let listBuffer: string[] = [];
+
+  const flushList = () => {
+    if (listBuffer.length === 0) return;
+    blocks.push({ type: "list", content: listBuffer });
+    listBuffer = [];
+  };
+
+  for (const rawLine of lines) {
+    const line = rawLine.trimEnd();
+    if (!line.trim()) {
+      flushList();
+      continue;
+    }
+    if (line.startsWith("#")) {
+      flushList();
+      const match = line.match(/^(#+)\s+(.*)$/);
+      if (match) {
+        blocks.push({ type: "heading", content: match[2], level: Math.min(match[1].length, 3) });
+        continue;
+      }
+    }
+    if (line.startsWith("- ") || line.startsWith("* ")) {
+      listBuffer.push(line.slice(2).trim());
+      continue;
+    }
+    flushList();
+    blocks.push({ type: "paragraph", content: line });
+  }
+  flushList();
+
+  return blocks.map((block, index) => {
+    if (block.type === "heading") {
+      const level = block.level ?? 2;
+      const className =
+        level === 1
+          ? "text-lg font-semibold text-slate-900 dark:text-white"
+          : level === 2
+            ? "text-base font-semibold text-slate-800 dark:text-slate-100"
+            : "text-sm font-semibold text-slate-700 dark:text-slate-200";
+      return (
+        <div key={`heading-${index}`} className={className}>
+          {block.content as string}
+        </div>
+      );
+    }
+    if (block.type === "list") {
+      return (
+        <ul key={`list-${index}`} className="list-disc pl-5 text-sm text-slate-600 dark:text-slate-300">
+          {(block.content as string[]).map((item, itemIndex) => (
+            <li key={`${index}-${itemIndex}`}>{item}</li>
+          ))}
+        </ul>
+      );
+    }
+    return (
+      <p key={`paragraph-${index}`} className="text-sm text-slate-600 dark:text-slate-300">
+        {block.content as string}
+      </p>
+    );
+  });
+};
+
 const emptySession = (): DiscoverySession => {
   const now = new Date().toISOString();
   return {
@@ -406,6 +853,32 @@ const emptySession = (): DiscoverySession => {
     automationDescription: "",
     automationVisibleToClient: false,
     reportSummary: "",
+    reportSummaryVisibleToClient: false,
+    architectureTool: "",
+    architectureDecisions: "",
+    architectureConstraints: "",
+    workflowDesign: "",
+    guardrailNotes: "",
+    customGuardrailNotes: "",
+    customGuardrailRules: [],
+    designPackId: "",
+    designPackData: {},
+    designPackIgnoredFields: [],
+    guardrailOverrideReason: "",
+    guardrailOverrideAt: null,
+    guardrailOverrideEnabled: false,
+    guardrailPreRunStatus: "",
+    guardrailPreRunAt: null,
+    guardrailPreRunOverrideReason: "",
+    runtimeTimeoutMinutes: null,
+    runtimeMaxRuntimeMinutes: null,
+    runtimeRetryCount: null,
+    runtimeBackoffStrategy: "",
+    runtimeFailFast: false,
+    runtimeConcurrencyLimit: null,
+    debugTraceLevel: "",
+    debugTraceCorrelationId: false,
+    debugTraceNotes: "",
     status: "draft",
     triggers: [{ channel: "email", description: "" }],
     steps: [],
@@ -1007,6 +1480,54 @@ const useDiscoveryApi = (
     return json.data;
   };
 
+  const suggestGuardrailLint = async (sessionId: string): Promise<DiscoveryAiSuggestion> => {
+    if (inviteToken) {
+      throw new Error("Invite token missing");
+    }
+    const response = await apiFetch(
+      `${API_URL}/plugin/discovery-studio/sessions/${encodeURIComponent(sessionId)}/ai/guardrails`,
+      { method: "POST" },
+    );
+    if (!response.ok) {
+      const json = (await response.json().catch(() => ({}))) as { error?: string };
+      throw new Error(json.error ?? `Failed to generate guardrail lint (${response.status})`);
+    }
+    const json = (await response.json()) as { data?: DiscoveryAiSuggestion };
+    if (!json.data) {
+      throw new Error("Invalid AI guardrail response");
+    }
+    return json.data;
+  };
+
+  const runGuardrailPrecheck = async (sessionId: string, overrideReason?: string): Promise<{
+    status: "pass" | "warn" | "overridden";
+    warnings: Array<{ id: string; label: string; detail: string }>;
+    session: DiscoverySession;
+  }> => {
+    if (inviteToken) {
+      throw new Error("Invite token missing");
+    }
+    const response = await apiFetch(
+      `${API_URL}/plugin/discovery-studio/sessions/${encodeURIComponent(sessionId)}/guardrails/validate`,
+      {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ overrideReason }),
+      },
+    );
+    if (!response.ok) {
+      const json = (await response.json().catch(() => ({}))) as { error?: string };
+      throw new Error(json.error ?? `Failed to run guardrail precheck (${response.status})`);
+    }
+    const json = (await response.json()) as {
+      data?: { status?: "pass" | "warn" | "overridden"; warnings?: Array<{ id: string; label: string; detail: string }>; session?: DiscoverySession };
+    };
+    if (!json.data?.status || !json.data?.session) {
+      throw new Error("Invalid guardrail precheck response");
+    }
+    return { status: json.data.status, warnings: json.data.warnings ?? [], session: json.data.session };
+  };
+
   return {
     list,
     get,
@@ -1034,6 +1555,8 @@ const useDiscoveryApi = (
     suggestStepAutomation,
     suggestSessionSummary,
     suggestWorkflowDraft,
+    suggestGuardrailLint,
+    runGuardrailPrecheck,
   };
 };
 
@@ -1138,6 +1661,8 @@ export const DiscoveryStudioPage = ({
   const [activeSession, setActiveSession] = useState<DiscoverySession | null>(null);
   const [view, setView] = useState<"list" | "edit" | "detail">("list");
   const [error, setError] = useState("");
+  const [runtimeConfig, setRuntimeConfig] = useState<RuntimePublicConfig | null>(null);
+  const [runtimeConfigError, setRuntimeConfigError] = useState("");
   const [comments, setComments] = useState<DiscoveryComment[]>([]);
   const [commentDraft, setCommentDraft] = useState("");
   const [commentEditingId, setCommentEditingId] = useState<string | null>(null);
@@ -1171,6 +1696,12 @@ export const DiscoveryStudioPage = ({
   const [collaboratorEmail, setCollaboratorEmail] = useState("");
   const [collaboratorRole, setCollaboratorRole] = useState<DiscoveryCollaboratorRole>("collaborator");
   const [collaboratorSending, setCollaboratorSending] = useState(false);
+
+  useEffect(() => {
+    void fetchPublicRuntimeConfig()
+      .then(setRuntimeConfig)
+      .catch((err: Error) => setRuntimeConfigError(err.message));
+  }, []);
   const [collaboratorRevoking, setCollaboratorRevoking] = useState<string | null>(null);
   const [collaboratorUpdating, setCollaboratorUpdating] = useState<string | null>(null);
   const [showDecisionMap, setShowDecisionMap] = useState(true);
@@ -1190,8 +1721,12 @@ export const DiscoveryStudioPage = ({
   const [aiStepBusy, setAiStepBusy] = useState<Record<string, boolean>>({});
   const [aiSummarySuggestion, setAiSummarySuggestion] = useState<DiscoveryAiSuggestionPayload | null>(null);
   const [aiWorkflowSuggestion, setAiWorkflowSuggestion] = useState<DiscoveryAiSuggestionPayload | null>(null);
+  const [aiGuardrailSuggestion, setAiGuardrailSuggestion] = useState<DiscoveryAiSuggestionPayload | null>(null);
   const [aiSummaryBusy, setAiSummaryBusy] = useState(false);
   const [aiWorkflowBusy, setAiWorkflowBusy] = useState(false);
+  const [aiGuardrailBusy, setAiGuardrailBusy] = useState(false);
+  const [guardrailPrecheckBusy, setGuardrailPrecheckBusy] = useState(false);
+  const [guardrailPrecheckError, setGuardrailPrecheckError] = useState("");
   useEffect(() => {
     const handler = (event: KeyboardEvent) => {
       if (!activeStepId || !activeSession) return;
@@ -1669,6 +2204,13 @@ export const DiscoveryStudioPage = ({
     if (sessionOutputMissingApproval) {
       return "Please specify who approves each additional output that requires approval.";
     }
+    const customGuardrailMissingLabel = session.customGuardrailRules.find((rule) => !rule.label.trim());
+    if (customGuardrailMissingLabel) {
+      return "Please provide a label for each custom guardrail rule.";
+    }
+    if (session.guardrailOverrideEnabled && !session.guardrailOverrideReason.trim()) {
+      return "Guardrail override requires a reason.";
+    }
     return null;
   };
 
@@ -1683,6 +2225,10 @@ export const DiscoveryStudioPage = ({
         : session.processFocusTeams.includes(session.processFocusPrimary)
           ? session.processFocusPrimary
           : session.processFocusTeams[0] ?? "";
+    const guardrailOverrideAt =
+      session.guardrailOverrideEnabled && session.guardrailOverrideReason.trim().length > 0
+        ? session.guardrailOverrideAt || now
+        : null;
     return {
       ...session,
       ...patch,
@@ -1692,6 +2238,7 @@ export const DiscoveryStudioPage = ({
       processFocusPrimary: resolvedPrimary,
       updatedAt: now,
       createdAt: session.createdAt || now,
+      guardrailOverrideAt,
     };
   };
 
@@ -1777,6 +2324,49 @@ export const DiscoveryStudioPage = ({
       return;
     }
     setActiveSession((prev) => (prev ? { ...prev, ...patch } : prev));
+  };
+
+  const updateDesignPackField = (fieldId: string, value: string) => {
+    if (!activeSession) return;
+    const next = { ...(activeSession.designPackData ?? {}) };
+    const trimmed = value.trim();
+    if (!trimmed) {
+      delete next[fieldId];
+    } else {
+      next[fieldId] = value;
+    }
+    updateSession({ designPackData: next });
+  };
+
+  const ignoreDesignPackField = (fieldId: string) => {
+    if (!activeSession) return;
+    if (activeSession.designPackIgnoredFields.includes(fieldId)) {
+      return;
+    }
+    updateSession({ designPackIgnoredFields: [...activeSession.designPackIgnoredFields, fieldId] });
+  };
+
+  const restoreDesignPackField = (fieldId: string) => {
+    if (!activeSession) return;
+    updateSession({
+      designPackIgnoredFields: activeSession.designPackIgnoredFields.filter((item) => item !== fieldId),
+    });
+  };
+
+  const upsertCustomGuardrailRule = (rule: CustomGuardrailRule) => {
+    if (!activeSession) return;
+    const existing = activeSession.customGuardrailRules.find((item) => item.id === rule.id);
+    const next = existing
+      ? activeSession.customGuardrailRules.map((item) => (item.id === rule.id ? rule : item))
+      : [...activeSession.customGuardrailRules, rule];
+    updateSession({ customGuardrailRules: next });
+  };
+
+  const removeCustomGuardrailRule = (ruleId: string) => {
+    if (!activeSession) return;
+    updateSession({
+      customGuardrailRules: activeSession.customGuardrailRules.filter((rule) => rule.id !== ruleId),
+    });
   };
 
   const toggleProcessFocusTeam = (team: string) => {
@@ -2276,6 +2866,50 @@ export const DiscoveryStudioPage = ({
     updateSession({ reportSummary: next });
   };
 
+  const requestAiGuardrailLint = async () => {
+    if (!activeSession || !aiEnabled) return;
+    setAiError("");
+    setAiGuardrailBusy(true);
+    try {
+      const suggestion = await api.suggestGuardrailLint(activeSession.id);
+      setAiGuardrailSuggestion(suggestion.payload);
+    } catch (error) {
+      setAiError(error instanceof Error ? error.message : "Failed to generate guardrail lint");
+    } finally {
+      setAiGuardrailBusy(false);
+    }
+  };
+
+  const runGuardrailPrecheck = async (overrideReason?: string) => {
+    if (!activeSession) return;
+    setGuardrailPrecheckError("");
+    setGuardrailPrecheckBusy(true);
+    try {
+      const result = await api.runGuardrailPrecheck(activeSession.id, overrideReason);
+      setActiveSession(result.session);
+    } catch (error) {
+      setGuardrailPrecheckError(error instanceof Error ? error.message : "Failed to run guardrail precheck");
+    } finally {
+      setGuardrailPrecheckBusy(false);
+    }
+  };
+
+  const applyAiGuardrailLint = () => {
+    if (!activeSession || !aiGuardrailSuggestion) return;
+    const lintLines: string[] = ["Guardrail Lint:"];
+    if (aiGuardrailSuggestion.lintNotes) {
+      lintLines.push(aiGuardrailSuggestion.lintNotes);
+    }
+    if (aiGuardrailSuggestion.lintItems && aiGuardrailSuggestion.lintItems.length > 0) {
+      lintLines.push(...aiGuardrailSuggestion.lintItems.map((item) => `- ${item}`));
+    }
+    const block = lintLines.join("\n");
+    const next = activeSession.reportSummary.trim()
+      ? `${activeSession.reportSummary.trim()}\n\n${block}`
+      : block;
+    updateSession({ reportSummary: next });
+  };
+
   const addStepDecision = (stepId: string) => {
     if (!activeSession) return;
     updateSession({
@@ -2578,6 +3212,65 @@ export const DiscoveryStudioPage = ({
     );
   };
 
+  const filteredComments = useMemo(() => {
+    const filtered =
+      commentFilter === "all"
+        ? comments
+        : comments.filter((comment) => comment.targetType === commentFilter);
+    return [...filtered].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  }, [comments, commentFilter]);
+  const globalGuardrailRules = runtimeConfig?.discovery.customGuardrailRules ?? [];
+  const globalGuardrailPrompts = runtimeConfig?.discovery.customGuardrailPrompts ?? [];
+  const mergedCustomGuardrailRules = useMemo(() => {
+    if (!activeSession) {
+      return [];
+    }
+    return mergeCustomGuardrailRules(activeSession.customGuardrailRules, globalGuardrailRules);
+  }, [activeSession, globalGuardrailRules]);
+  const guardrailIssues = useMemo(() => {
+    if (!activeSession) return [];
+    return collectGuardrailIssues(activeSession, globalGuardrailRules, globalGuardrailPrompts);
+  }, [activeSession, globalGuardrailRules, globalGuardrailPrompts]);
+  const guardrailOverrideActive =
+    Boolean(activeSession?.guardrailOverrideEnabled) && Boolean(activeSession?.guardrailOverrideReason?.trim());
+  const guardrailStatusLabel =
+    guardrailIssues.length === 0
+      ? "All guardrails satisfied"
+      : guardrailOverrideActive
+        ? "Warnings overridden"
+        : "Guardrail warnings";
+
+  const activeDesignPack = DESIGN_PACKS.find((pack) => pack.id === activeSession?.designPackId);
+  const designPackIgnoredSet = new Set(activeSession?.designPackIgnoredFields ?? []);
+  const designPackFieldLookup = new Map(
+    activeDesignPack?.sections.flatMap((section) => section.fields.map((field) => [field.id, field])) ?? [],
+  );
+
+  const activeSteps = activeSession?.steps ?? [];
+  const activeTriggers = activeSession?.triggers ?? [];
+  const stepOutputsDetailed = activeSteps.flatMap((step, index) =>
+    (step.outputs ?? []).map((output) => ({
+      ...output,
+      stepTitle: step.title.trim() || `Step ${index + 1}`,
+    })),
+  );
+  const derivedDecisions = activeSteps.flatMap((step) => step.decisions ?? []);
+  const stepPainPoints = activeSteps.flatMap((step, index) =>
+    (step.painPoints ?? []).map((painPoint) => ({
+      painPoint,
+      stepTitle: step.title.trim() || `Step ${index + 1}`,
+    })),
+  );
+  const decisionLookup = useMemo(() => {
+    const entries = activeSteps.flatMap((step) => step.decisions ?? []);
+    return new Map(entries.map((decision) => [decision.id, decision]));
+  }, [activeSteps]);
+  const stepLookup = useMemo(() => new Map(activeSteps.map((step) => [step.id, step])), [activeSteps]);
+  const triggerLookup = useMemo(
+    () => new Map(activeTriggers.map((trigger) => [trigger.channel, trigger])),
+    [activeTriggers],
+  );
+
   if (view === "list") {
     const recentSession = sessions[0];
     const isClientView = variant === "client";
@@ -2866,6 +3559,14 @@ export const DiscoveryStudioPage = ({
                 <span className="rounded-full bg-slate-100 dark:bg-slate-800 px-2 py-0.5 text-[11px] font-semibold uppercase tracking-[0.12em] text-slate-600 dark:text-slate-300">
                   {session.status.replace("_", " ")}
                 </span>
+                {variant === "internal" && (session.guardrailWarnings?.length ?? 0) > 0 && (
+                  <span
+                    className="rounded-full bg-rose-100 px-2 py-0.5 text-[11px] font-semibold uppercase tracking-[0.12em] text-rose-700 dark:bg-rose-900/40 dark:text-rose-200"
+                    data-testid={`discovery-session-guardrail-${session.id}`}
+                  >
+                    Guardrails {session.guardrailWarnings?.length}
+                  </span>
+                )}
               </div>
               {variant === "client" && (session.clientStatus || session.clientNotes) && (
                 <div className="mt-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 p-3 text-xs text-slate-600 dark:text-slate-300">
@@ -3360,9 +4061,7 @@ export const DiscoveryStudioPage = ({
               <h2 className="text-sm font-semibold uppercase tracking-[0.2em] text-slate-500 dark:text-slate-400">
                 Discovery Report
               </h2>
-              <pre className="mt-3 whitespace-pre-wrap text-sm text-slate-600 dark:text-slate-300">
-                {activeSession.reportSummary}
-              </pre>
+              <div className="mt-3 flex flex-col gap-2">{renderMarkdownBlocks(activeSession.reportSummary)}</div>
             </div>
           )}
           <div className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-5">
@@ -3502,36 +4201,6 @@ export const DiscoveryStudioPage = ({
     );
   }
 
-  const stepOutputsDetailed = activeSession.steps.flatMap((step, index) =>
-    (step.outputs ?? []).map((output) => ({
-      ...output,
-      stepTitle: step.title.trim() || `Step ${index + 1}`,
-    })),
-  );
-  const derivedDecisions = activeSession.steps.flatMap((step) => step.decisions ?? []);
-  const stepPainPoints = activeSession.steps.flatMap((step, index) =>
-    (step.painPoints ?? []).map((painPoint) => ({
-      painPoint,
-      stepTitle: step.title.trim() || `Step ${index + 1}`,
-    })),
-  );
-  const decisionLookup = useMemo(() => {
-    const entries = activeSession.steps.flatMap((step) => step.decisions ?? []);
-    return new Map(entries.map((decision) => [decision.id, decision]));
-  }, [activeSession.steps]);
-  const stepLookup = useMemo(() => new Map(activeSession.steps.map((step) => [step.id, step])), [activeSession.steps]);
-  const triggerLookup = useMemo(
-    () => new Map(activeSession.triggers.map((trigger) => [trigger.channel, trigger])),
-    [activeSession.triggers],
-  );
-  const filteredComments = useMemo(() => {
-    const filtered =
-      commentFilter === "all"
-        ? comments
-        : comments.filter((comment) => comment.targetType === commentFilter);
-    return [...filtered].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-  }, [comments, commentFilter]);
-
   return (
     <div className="mx-auto flex w-full max-w-5xl flex-col gap-6 px-6 py-10">
       <header className="flex flex-wrap items-start justify-between gap-6">
@@ -3652,6 +4321,15 @@ export const DiscoveryStudioPage = ({
         </div>
       )}
 
+      {variant === "client" && activeSession.reportSummary && activeSession.reportSummaryVisibleToClient && (
+        <div className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-5">
+          <h2 className="text-sm font-semibold uppercase tracking-[0.2em] text-slate-500 dark:text-slate-400">
+            Discovery Report
+          </h2>
+          <div className="mt-3 flex flex-col gap-2">{renderMarkdownBlocks(activeSession.reportSummary)}</div>
+        </div>
+      )}
+
       {variant === "client" && inviteToken && accessToken && (
         <section className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-5">
           <div className="flex flex-wrap items-start justify-between gap-4">
@@ -3751,12 +4429,6 @@ export const DiscoveryStudioPage = ({
           )}
         </section>
       )}
-
-      <div className="rounded-2xl border border-amber-200 dark:border-amber-700 bg-amber-50 dark:bg-amber-900/30 p-4 text-sm text-amber-900 dark:text-amber-200">
-        <strong>Security note:</strong> Drafts auto-save to <strong>{serverHost}</strong> and can be resumed later. Data
-        location depends on your hosting region. Transport encryption is enabled when HTTPS is configured. End-to-end
-        encryption is not enabled by default; at-rest encryption depends on your database configuration.
-      </div>
 
       <section className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-5">
         <h2 className="text-sm font-semibold uppercase tracking-[0.2em] text-slate-500 dark:text-slate-400">
@@ -4072,6 +4744,655 @@ export const DiscoveryStudioPage = ({
 
       {variant === "internal" && (
         <section className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-5">
+          <h2 className="text-sm font-semibold uppercase tracking-[0.2em] text-slate-500 dark:text-slate-400">
+            Planning & Design
+          </h2>
+          <p className="mt-2 text-sm text-slate-500 dark:text-slate-400">
+            Capture the architecture decision, workflow design, and guardrail notes before implementation.
+          </p>
+          <div className="mt-4 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 p-4">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <p className="text-xs font-semibold uppercase tracking-[0.18em] text-slate-400 dark:text-slate-500">
+                  Design Pack
+                </p>
+                <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">
+                  Choose a template to render the right planning fields. Switching packs resets the template fields.
+                </p>
+              </div>
+              <select
+                className="min-w-[220px] rounded-lg border border-slate-200 dark:border-slate-700 px-3 py-2 text-sm"
+                value={activeSession.designPackId}
+                onChange={(event) =>
+                  updateSession({
+                    designPackId: event.target.value,
+                    designPackData: {},
+                    designPackIgnoredFields: [],
+                  })
+                }
+                data-testid="discovery-design-pack-select"
+                disabled={fieldDisabled}
+              >
+                <option value="">Select a design pack</option>
+                {DESIGN_PACKS.map((pack) => (
+                  <option key={pack.id} value={pack.id}>
+                    {pack.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+            {activeDesignPack ? (
+              <div className="mt-4">
+                <p className="text-sm font-semibold text-slate-700 dark:text-slate-200">{activeDesignPack.label}</p>
+                <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">{activeDesignPack.description}</p>
+                <div className="mt-4 space-y-4">
+                  {activeDesignPack.sections.map((section) => (
+                    <div key={section.id} className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-4">
+                      <p className="text-sm font-semibold text-slate-800 dark:text-slate-100">{section.title}</p>
+                      {section.description && (
+                        <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">{section.description}</p>
+                      )}
+                      <div className="mt-3 grid gap-3 md:grid-cols-2">
+                        {section.fields.map((field) => {
+                          if (designPackIgnoredSet.has(field.id)) {
+                            return null;
+                          }
+                          const value = activeSession.designPackData[field.id] ?? "";
+                          return (
+                            <div
+                              key={field.id}
+                              className="rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 p-3"
+                            >
+                              <div className="flex items-center justify-between gap-2">
+                                <label className="text-xs font-semibold text-slate-600 dark:text-slate-300">
+                                  {field.label}
+                                </label>
+                                <button
+                                  className="text-[11px] font-semibold uppercase tracking-[0.14em] text-slate-400 hover:text-slate-600 dark:text-slate-500 dark:hover:text-slate-300"
+                                  onClick={() => ignoreDesignPackField(field.id)}
+                                  disabled={fieldDisabled}
+                                  data-testid={`discovery-design-pack-ignore-${field.id}`}
+                                >
+                                  Remove
+                                </button>
+                              </div>
+                              {field.type === "textarea" ? (
+                                <textarea
+                                  className="mt-2 min-h-[90px] w-full rounded-lg border border-slate-200 dark:border-slate-700 px-3 py-2 text-sm"
+                                  value={value}
+                                  onChange={(event) => updateDesignPackField(field.id, event.target.value)}
+                                  placeholder={field.placeholder}
+                                  data-testid={`discovery-design-pack-field-${field.id}`}
+                                  disabled={fieldDisabled}
+                                />
+                              ) : field.type === "select" ? (
+                                <select
+                                  className="mt-2 w-full rounded-lg border border-slate-200 dark:border-slate-700 px-3 py-2 text-sm"
+                                  value={value}
+                                  onChange={(event) => updateDesignPackField(field.id, event.target.value)}
+                                  data-testid={`discovery-design-pack-field-${field.id}`}
+                                  disabled={fieldDisabled}
+                                >
+                                  <option value="">Select</option>
+                                  {(field.options ?? []).map((option) => (
+                                    <option key={option} value={option}>
+                                      {option}
+                                    </option>
+                                  ))}
+                                </select>
+                              ) : (
+                                <input
+                                  className="mt-2 w-full rounded-lg border border-slate-200 dark:border-slate-700 px-3 py-2 text-sm"
+                                  value={value}
+                                  onChange={(event) => updateDesignPackField(field.id, event.target.value)}
+                                  placeholder={field.placeholder}
+                                  data-testid={`discovery-design-pack-field-${field.id}`}
+                                  disabled={fieldDisabled}
+                                />
+                              )}
+                              {field.helper && (
+                                <p className="mt-2 text-[11px] text-slate-500 dark:text-slate-400">{field.helper}</p>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+                {activeSession.designPackIgnoredFields.length > 0 && (
+                  <div className="mt-4 rounded-xl border border-dashed border-slate-300 dark:border-slate-600 p-3">
+                    <p className="text-xs font-semibold uppercase tracking-[0.18em] text-slate-400 dark:text-slate-500">
+                      Ignored fields
+                    </p>
+                    <div className="mt-2 flex flex-wrap gap-2">
+                      {activeSession.designPackIgnoredFields.map((fieldId) => {
+                        const field = designPackFieldLookup.get(fieldId);
+                        return (
+                          <button
+                            key={fieldId}
+                            className="rounded-full border border-slate-200 dark:border-slate-700 px-3 py-1 text-[11px] font-semibold text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200"
+                            onClick={() => restoreDesignPackField(fieldId)}
+                            disabled={fieldDisabled}
+                            data-testid={`discovery-design-pack-restore-${fieldId}`}
+                          >
+                            Restore {field?.label ?? fieldId}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+              </div>
+            ) : (
+              <p className="mt-4 text-xs text-slate-500 dark:text-slate-400">
+                Select a design pack to render architecture templates for RAG, n8n, chatbots, WordPress, or custom builds.
+              </p>
+            )}
+          </div>
+          <div className="mt-4 grid gap-3 md:grid-cols-2">
+            <input
+              className="w-full rounded-xl border border-slate-200 dark:border-slate-700 px-4 py-2 text-sm"
+              value={activeSession.architectureTool}
+              onChange={(event) => updateSession({ architectureTool: event.target.value })}
+              placeholder="Architecture platform (e.g. n8n)"
+              data-testid="discovery-planning-tool"
+            />
+            <input
+              className="w-full rounded-xl border border-slate-200 dark:border-slate-700 px-4 py-2 text-sm"
+              value={activeSession.architectureConstraints}
+              onChange={(event) => updateSession({ architectureConstraints: event.target.value })}
+              placeholder="Key constraints (e.g. data residency, SLA, rate limits)"
+              data-testid="discovery-planning-constraints"
+            />
+          </div>
+          <textarea
+            className="mt-3 min-h-[140px] w-full rounded-xl border border-slate-200 dark:border-slate-700 px-4 py-3 text-sm"
+            value={activeSession.architectureDecisions}
+            onChange={(event) => updateSession({ architectureDecisions: event.target.value })}
+            placeholder="Architecture decisions, rationale, and ownership."
+            data-testid="discovery-planning-decisions"
+          />
+          <textarea
+            className="mt-3 min-h-[160px] w-full rounded-xl border border-slate-200 dark:border-slate-700 px-4 py-3 text-sm"
+            value={activeSession.workflowDesign}
+            onChange={(event) => updateSession({ workflowDesign: event.target.value })}
+            placeholder="Workflow design notes (nodes, branches, retries, timeouts)."
+            data-testid="discovery-planning-workflow"
+          />
+          <textarea
+            className="mt-3 min-h-[120px] w-full rounded-xl border border-slate-200 dark:border-slate-700 px-4 py-3 text-sm"
+            value={activeSession.guardrailNotes}
+            onChange={(event) => updateSession({ guardrailNotes: event.target.value })}
+            placeholder="Guardrail notes (error handling, logging, loop limits, etc.)."
+            data-testid="discovery-planning-guardrails"
+          />
+          <div className="mt-4 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-xs font-semibold uppercase tracking-[0.18em] text-slate-400 dark:text-slate-500">
+                Custom guardrails
+              </p>
+              <button
+                className="rounded-lg border border-slate-200 dark:border-slate-700 px-3 py-1 text-[11px] font-semibold uppercase tracking-[0.14em] text-slate-700 dark:text-slate-200 disabled:opacity-60"
+                onClick={() =>
+                  upsertCustomGuardrailRule({
+                    id: `custom_${crypto.randomUUID()}`,
+                    label: "",
+                    description: "",
+                    severity: "medium",
+                    required: true,
+                    status: "pending",
+                    evidence: "",
+                    source: "session",
+                  })
+                }
+                disabled={fieldDisabled}
+                data-testid="discovery-custom-guardrail-add"
+              >
+                Add guardrail
+              </button>
+            </div>
+            {runtimeConfigError && (
+              <p className="mt-2 text-xs text-rose-500">Failed to load global guardrails: {runtimeConfigError}</p>
+            )}
+            {globalGuardrailPrompts.length > 0 && (
+              <div className="mt-3 rounded-lg border border-slate-200 dark:border-slate-700 bg-white/70 dark:bg-slate-900/70 p-3">
+                <p className="text-xs font-semibold text-slate-600 dark:text-slate-300">Global guardrail prompts</p>
+                <ul className="mt-2 list-disc space-y-1 pl-5 text-xs text-slate-500 dark:text-slate-400">
+                  {globalGuardrailPrompts.map((prompt, index) => (
+                    <li key={`${prompt}-${index}`}>{prompt}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
+            <textarea
+              className="mt-3 min-h-[120px] w-full rounded-lg border border-slate-200 dark:border-slate-700 px-3 py-2 text-sm"
+              value={activeSession.customGuardrailNotes}
+              onChange={(event) => updateSession({ customGuardrailNotes: event.target.value })}
+              placeholder="Capture custom guardrail notes or requirements."
+              data-testid="discovery-custom-guardrail-notes"
+              disabled={fieldDisabled}
+            />
+            {mergedCustomGuardrailRules.length > 0 ? (
+              <div className="mt-4 space-y-3">
+                {mergedCustomGuardrailRules.map((rule, index) => {
+                  const isGlobal = rule.source === "global";
+                  return (
+                    <div
+                      key={rule.id}
+                      className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-3"
+                    >
+                      <div className="flex flex-wrap items-start justify-between gap-2">
+                        <div className="flex-1 space-y-2">
+                          <input
+                            className="w-full rounded-md border border-slate-200 dark:border-slate-700 px-3 py-2 text-sm"
+                            value={rule.label}
+                            onChange={(event) =>
+                              upsertCustomGuardrailRule({ ...rule, label: event.target.value, source: rule.source })
+                            }
+                            placeholder="Guardrail label"
+                            disabled={fieldDisabled || isGlobal}
+                            data-testid={`discovery-custom-guardrail-label-${index}`}
+                          />
+                          <input
+                            className="w-full rounded-md border border-slate-200 dark:border-slate-700 px-3 py-2 text-sm"
+                            value={rule.description}
+                            onChange={(event) =>
+                              upsertCustomGuardrailRule({ ...rule, description: event.target.value, source: rule.source })
+                            }
+                            placeholder="Guardrail description"
+                            disabled={fieldDisabled || isGlobal}
+                            data-testid={`discovery-custom-guardrail-description-${index}`}
+                          />
+                        </div>
+                        {!isGlobal && (
+                          <button
+                            className="text-[11px] font-semibold uppercase tracking-[0.14em] text-rose-500 hover:text-rose-600"
+                            onClick={() => removeCustomGuardrailRule(rule.id)}
+                            disabled={fieldDisabled}
+                            data-testid={`discovery-custom-guardrail-remove-${index}`}
+                          >
+                            Remove
+                          </button>
+                        )}
+                      </div>
+                      <div className="mt-3 grid gap-3 md:grid-cols-3">
+                        <select
+                          className="w-full rounded-md border border-slate-200 dark:border-slate-700 px-3 py-2 text-sm"
+                          value={rule.severity}
+                          onChange={(event) =>
+                            upsertCustomGuardrailRule({
+                              ...rule,
+                              severity: event.target.value as CustomGuardrailSeverity,
+                              source: rule.source,
+                            })
+                          }
+                          disabled={fieldDisabled || isGlobal}
+                          data-testid={`discovery-custom-guardrail-severity-${index}`}
+                        >
+                          <option value="low">Low severity</option>
+                          <option value="medium">Medium severity</option>
+                          <option value="high">High severity</option>
+                        </select>
+                        <select
+                          className="w-full rounded-md border border-slate-200 dark:border-slate-700 px-3 py-2 text-sm"
+                          value={rule.status}
+                          onChange={(event) =>
+                            upsertCustomGuardrailRule({
+                              ...rule,
+                              status: event.target.value as CustomGuardrailStatus,
+                              source: rule.source,
+                            })
+                          }
+                          disabled={fieldDisabled}
+                          data-testid={`discovery-custom-guardrail-status-${index}`}
+                        >
+                          <option value="pending">Pending</option>
+                          <option value="addressed">Addressed</option>
+                          <option value="waived">Waived</option>
+                        </select>
+                        <label className="flex items-center gap-2 text-xs text-slate-600 dark:text-slate-300">
+                          <input
+                            type="checkbox"
+                            checked={rule.required}
+                            onChange={(event) =>
+                              upsertCustomGuardrailRule({
+                                ...rule,
+                                required: event.target.checked,
+                                source: rule.source,
+                              })
+                            }
+                            disabled={fieldDisabled || isGlobal}
+                            data-testid={`discovery-custom-guardrail-required-${index}`}
+                          />
+                          Required
+                        </label>
+                      </div>
+                      <textarea
+                        className="mt-3 min-h-[80px] w-full rounded-md border border-slate-200 dark:border-slate-700 px-3 py-2 text-sm"
+                        value={rule.evidence}
+                        onChange={(event) =>
+                          upsertCustomGuardrailRule({ ...rule, evidence: event.target.value, source: rule.source })
+                        }
+                        placeholder="Evidence, waiver reason, or implementation notes."
+                        disabled={fieldDisabled}
+                        data-testid={`discovery-custom-guardrail-evidence-${index}`}
+                      />
+                      {isGlobal && (
+                        <p className="mt-2 text-[11px] text-slate-500 dark:text-slate-400">
+                          Global guardrail template
+                        </p>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            ) : (
+              <p className="mt-3 text-xs text-slate-500 dark:text-slate-400">
+                Add custom guardrails to capture project-specific requirements, risk controls, or compliance rules.
+              </p>
+            )}
+          </div>
+          <div className="mt-4 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 p-4">
+            <p className="text-xs font-semibold uppercase tracking-[0.18em] text-slate-400 dark:text-slate-500">
+              Runtime guardrails
+            </p>
+            <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">
+              Define execution limits for production runs (timeouts, retries, backoff, fail-fast).
+            </p>
+            <div className="mt-3 grid gap-3 md:grid-cols-3">
+              <input
+                className="w-full rounded-lg border border-slate-200 dark:border-slate-700 px-3 py-2 text-sm"
+                type="number"
+                min={1}
+                value={activeSession.runtimeTimeoutMinutes ?? ""}
+                onChange={(event) =>
+                  updateSession({ runtimeTimeoutMinutes: event.target.value ? Number(event.target.value) : null })
+                }
+                placeholder="Timeout (min)"
+                data-testid="discovery-runtime-timeout"
+              />
+              <input
+                className="w-full rounded-lg border border-slate-200 dark:border-slate-700 px-3 py-2 text-sm"
+                type="number"
+                min={1}
+                value={activeSession.runtimeMaxRuntimeMinutes ?? ""}
+                onChange={(event) =>
+                  updateSession({ runtimeMaxRuntimeMinutes: event.target.value ? Number(event.target.value) : null })
+                }
+                placeholder="Max runtime (min)"
+                data-testid="discovery-runtime-max-runtime"
+              />
+              <input
+                className="w-full rounded-lg border border-slate-200 dark:border-slate-700 px-3 py-2 text-sm"
+                type="number"
+                min={0}
+                value={activeSession.runtimeRetryCount ?? ""}
+                onChange={(event) =>
+                  updateSession({ runtimeRetryCount: event.target.value ? Number(event.target.value) : null })
+                }
+                placeholder="Retry count"
+                data-testid="discovery-runtime-retry-count"
+              />
+            </div>
+            <div className="mt-3 grid gap-3 md:grid-cols-3">
+              <select
+                className="w-full rounded-lg border border-slate-200 dark:border-slate-700 px-3 py-2 text-sm"
+                value={activeSession.runtimeBackoffStrategy}
+                onChange={(event) => updateSession({ runtimeBackoffStrategy: event.target.value })}
+                data-testid="discovery-runtime-backoff"
+              >
+                <option value="">Backoff strategy</option>
+                <option value="fixed">Fixed</option>
+                <option value="exponential">Exponential</option>
+                <option value="jitter">Exponential + jitter</option>
+              </select>
+              <input
+                className="w-full rounded-lg border border-slate-200 dark:border-slate-700 px-3 py-2 text-sm"
+                type="number"
+                min={1}
+                value={activeSession.runtimeConcurrencyLimit ?? ""}
+                onChange={(event) =>
+                  updateSession({ runtimeConcurrencyLimit: event.target.value ? Number(event.target.value) : null })
+                }
+                placeholder="Concurrency limit"
+                data-testid="discovery-runtime-concurrency"
+              />
+              <label className="flex items-center gap-2 text-xs text-slate-600 dark:text-slate-300">
+                <input
+                  type="checkbox"
+                  checked={activeSession.runtimeFailFast}
+                  onChange={(event) => updateSession({ runtimeFailFast: event.target.checked })}
+                  data-testid="discovery-runtime-fail-fast"
+                />
+                Fail fast on critical errors
+              </label>
+            </div>
+          </div>
+          <div className="mt-4 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 p-4">
+            <p className="text-xs font-semibold uppercase tracking-[0.18em] text-slate-400 dark:text-slate-500">
+              Debug & Trace
+            </p>
+            <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">
+              Define how runtime logs should be traced and correlated.
+            </p>
+            <div className="mt-3 grid gap-3 md:grid-cols-2">
+              <select
+                className="w-full rounded-lg border border-slate-200 dark:border-slate-700 px-3 py-2 text-sm"
+                value={activeSession.debugTraceLevel}
+                onChange={(event) => updateSession({ debugTraceLevel: event.target.value })}
+                data-testid="discovery-debug-trace-level"
+              >
+                <option value="">Trace level</option>
+                <option value="minimal">Minimal</option>
+                <option value="standard">Standard</option>
+                <option value="verbose">Verbose</option>
+              </select>
+              <label className="flex items-center gap-2 text-xs text-slate-600 dark:text-slate-300">
+                <input
+                  type="checkbox"
+                  checked={activeSession.debugTraceCorrelationId}
+                  onChange={(event) => updateSession({ debugTraceCorrelationId: event.target.checked })}
+                  data-testid="discovery-debug-trace-correlation"
+                />
+                Require correlation IDs in logs
+              </label>
+            </div>
+            <textarea
+              className="mt-3 min-h-[100px] w-full rounded-lg border border-slate-200 dark:border-slate-700 px-3 py-2 text-sm"
+              value={activeSession.debugTraceNotes}
+              onChange={(event) => updateSession({ debugTraceNotes: event.target.value })}
+              placeholder="Logging destinations, alerting hooks, or tracing notes."
+              data-testid="discovery-debug-trace-notes"
+            />
+          </div>
+          <div
+            className="mt-4 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 p-4"
+            data-testid="discovery-guardrail-panel"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-xs font-semibold uppercase tracking-[0.18em] text-slate-400 dark:text-slate-500">
+                Guardrail checks
+              </p>
+              <div className="flex flex-wrap items-center gap-2">
+                {aiEnabled && (
+                  <button
+                    className="rounded-lg border border-slate-200 dark:border-slate-700 px-3 py-1 text-[11px] font-semibold uppercase tracking-[0.14em] text-slate-700 dark:text-slate-200 disabled:opacity-60"
+                    onClick={requestAiGuardrailLint}
+                    disabled={aiGuardrailBusy || fieldDisabled}
+                    data-testid="discovery-ai-guardrail-generate"
+                  >
+                    {aiGuardrailBusy ? "Generating..." : "AI lint"}
+                  </button>
+                )}
+                <span
+                  className={`rounded-full px-3 py-1 text-[11px] font-semibold uppercase tracking-[0.14em] ${
+                    guardrailIssues.length === 0
+                      ? "bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-200"
+                      : guardrailOverrideActive
+                        ? "bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-200"
+                        : "bg-rose-100 text-rose-700 dark:bg-rose-900/30 dark:text-rose-200"
+                  }`}
+                  data-testid="discovery-guardrail-status"
+                >
+                  {guardrailStatusLabel}
+                </span>
+              </div>
+            </div>
+            {guardrailIssues.length === 0 ? (
+              <p className="mt-3 text-xs text-slate-500 dark:text-slate-400">
+                Guardrails look good based on the current planning notes.
+              </p>
+            ) : (
+              <ul className="mt-3 space-y-2 text-xs text-slate-600 dark:text-slate-300">
+                {guardrailIssues.map((issue) => (
+                  <li key={issue.id} className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-3">
+                    <div className="font-semibold text-slate-700 dark:text-slate-200">{issue.label}</div>
+                    <div className="mt-1 text-slate-500 dark:text-slate-400">{issue.detail}</div>
+                  </li>
+                ))}
+              </ul>
+            )}
+            {aiEnabled && aiGuardrailSuggestion && (
+              <div
+                className="mt-4 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-3 text-xs text-slate-600 dark:text-slate-300"
+                data-testid="discovery-ai-guardrail-card"
+              >
+                <p className="font-semibold text-slate-700 dark:text-slate-200">AI lint notes</p>
+                <p className="mt-2">{aiGuardrailSuggestion.lintNotes ?? "AI lint generated."}</p>
+                {aiGuardrailSuggestion.lintItems && aiGuardrailSuggestion.lintItems.length > 0 && (
+                  <ul className="mt-2 list-disc pl-4">
+                    {aiGuardrailSuggestion.lintItems.map((item, index) => (
+                      <li key={`${item}-${index}`}>{item}</li>
+                    ))}
+                  </ul>
+                )}
+                <div className="mt-3 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 p-3 text-[11px]" data-testid="discovery-ai-guardrail-patch">
+                  <p className="font-semibold text-slate-600 dark:text-slate-300">Proposed patch (preview)</p>
+                  <pre className="mt-2 whitespace-pre-wrap text-slate-600 dark:text-slate-300">
+                    {aiGuardrailSuggestion.lintItems && aiGuardrailSuggestion.lintItems.length > 0
+                      ? aiGuardrailSuggestion.lintItems
+                          .map((item) => `+ ${item}`)
+                          .join("\n")
+                      : "+ No changes proposed"}
+                  </pre>
+                  <div className="mt-3 flex flex-wrap gap-2">
+                    <button
+                      className="rounded-lg border border-slate-200 dark:border-slate-700 px-3 py-1 text-[11px] font-semibold text-slate-700 dark:text-slate-200"
+                      onClick={() => setAiGuardrailSuggestion(null)}
+                      disabled={fieldDisabled}
+                      data-testid="discovery-ai-guardrail-dismiss"
+                    >
+                      Dismiss
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
+            <div
+              className="mt-4 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-3 text-xs text-slate-600 dark:text-slate-300"
+              data-testid="discovery-guardrail-prerun"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="font-semibold text-slate-700 dark:text-slate-200">Pre-run validation</p>
+                <span
+                  className={`rounded-full px-2 py-1 text-[11px] font-semibold uppercase tracking-[0.12em] ${
+                    activeSession.guardrailPreRunStatus === "pass"
+                      ? "bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-200"
+                      : activeSession.guardrailPreRunStatus === "overridden"
+                        ? "bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-200"
+                        : activeSession.guardrailPreRunStatus === "warn"
+                          ? "bg-rose-100 text-rose-700 dark:bg-rose-900/30 dark:text-rose-200"
+                          : "bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300"
+                  }`}
+                >
+                  {activeSession.guardrailPreRunStatus || "not run"}
+                </span>
+              </div>
+              <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">
+                Run guardrail validation before execution. Default is WARN with logging; overrides require a reason.
+              </p>
+              <div className="mt-3 flex flex-wrap gap-2">
+                <button
+                  className="rounded-lg border border-slate-200 dark:border-slate-700 px-3 py-1 text-xs font-semibold text-slate-700 dark:text-slate-200 disabled:opacity-60"
+                  onClick={() => runGuardrailPrecheck()}
+                  disabled={guardrailPrecheckBusy || fieldDisabled}
+                  data-testid="discovery-guardrail-prerun-run"
+                >
+                  {guardrailPrecheckBusy ? "Running..." : "Run pre-check"}
+                </button>
+                <button
+                  className="rounded-lg border border-amber-200 dark:border-amber-700 px-3 py-1 text-xs font-semibold text-amber-700 dark:text-amber-200 disabled:opacity-60"
+                  onClick={() => runGuardrailPrecheck(activeSession.guardrailPreRunOverrideReason)}
+                  disabled={
+                    guardrailPrecheckBusy ||
+                    fieldDisabled ||
+                    guardrailIssues.length === 0 ||
+                    !activeSession.guardrailPreRunOverrideReason.trim()
+                  }
+                  data-testid="discovery-guardrail-prerun-override"
+                >
+                  Approve override
+                </button>
+              </div>
+              {guardrailIssues.length > 0 && (
+                <textarea
+                  className="mt-3 min-h-[80px] w-full rounded-lg border border-slate-200 dark:border-slate-700 px-3 py-2 text-xs"
+                  value={activeSession.guardrailPreRunOverrideReason}
+                  onChange={(event) => updateSession({ guardrailPreRunOverrideReason: event.target.value })}
+                  placeholder="Override reason for this pre-run check."
+                  disabled={fieldDisabled}
+                  data-testid="discovery-guardrail-prerun-reason"
+                />
+              )}
+              {guardrailPrecheckError && (
+                <p className="mt-2 text-xs text-rose-600 dark:text-rose-300">{guardrailPrecheckError}</p>
+              )}
+              {activeSession.guardrailPreRunAt && (
+                <p className="mt-2 text-[11px] text-slate-400">
+                  Last run {new Date(activeSession.guardrailPreRunAt).toLocaleString()}.
+                </p>
+              )}
+            </div>
+            <div className="mt-4 space-y-2">
+              <label className="flex items-center gap-2 text-xs text-slate-600 dark:text-slate-300">
+                <input
+                  type="checkbox"
+                  checked={activeSession.guardrailOverrideEnabled}
+                  onChange={(event) =>
+                    updateSession({
+                      guardrailOverrideEnabled: event.target.checked,
+                      guardrailOverrideReason: event.target.checked ? activeSession.guardrailOverrideReason : "",
+                      guardrailOverrideAt: event.target.checked ? activeSession.guardrailOverrideAt : null,
+                    })
+                  }
+                  disabled={fieldDisabled || guardrailIssues.length === 0}
+                  data-testid="discovery-guardrail-override-toggle"
+                />
+                Override guardrail warnings (requires reason)
+              </label>
+              {activeSession.guardrailOverrideEnabled && (
+                <textarea
+                  className="min-h-[90px] w-full rounded-lg border border-slate-200 dark:border-slate-700 px-3 py-2 text-xs"
+                  value={activeSession.guardrailOverrideReason}
+                  onChange={(event) => updateSession({ guardrailOverrideReason: event.target.value })}
+                  placeholder="Explain why these warnings are acceptable for this workflow."
+                  disabled={fieldDisabled}
+                  data-testid="discovery-guardrail-override-reason"
+                />
+              )}
+              {activeSession.guardrailOverrideEnabled && activeSession.guardrailOverrideAt && (
+                <p className="text-[11px] text-slate-400">
+                  Override recorded {new Date(activeSession.guardrailOverrideAt).toLocaleString()}.
+                </p>
+              )}
+            </div>
+          </div>
+        </section>
+      )}
+
+      {variant === "internal" && (
+        <section className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-5">
           <h2 className="text-sm font-semibold uppercase tracking-[0.2em] text-slate-500 dark:text-slate-400">AI Assistance</h2>
           <p className="mt-2 text-sm text-slate-500 dark:text-slate-400">
             Generate draft summaries and workflow ideas. Suggestions are stored separately until you apply them.
@@ -4200,6 +5521,16 @@ export const DiscoveryStudioPage = ({
             >
               Generate Draft
             </button>
+            {aiGuardrailSuggestion && (
+              <button
+                className="rounded-xl border border-slate-200 dark:border-slate-700 px-4 py-2 text-sm"
+                onClick={applyAiGuardrailLint}
+                disabled={fieldDisabled}
+                data-testid="discovery-ai-guardrail-apply"
+              >
+                Insert Guardrail Lint
+              </button>
+            )}
             <button
               className="rounded-xl bg-slate-900 px-4 py-2 text-sm font-semibold text-white"
               onClick={saveSession}
@@ -4209,11 +5540,27 @@ export const DiscoveryStudioPage = ({
             </button>
           </div>
           <textarea
-            className="mt-4 min-h-[220px] w-full rounded-xl border border-slate-200 dark:border-slate-700 px-4 py-3 text-sm"
+            className="mt-4 min-h-[220px] w-full rounded-xl border border-slate-200 dark:border-slate-700 px-4 py-3 text-sm font-mono"
             value={activeSession.reportSummary}
             onChange={(event) => updateSession({ reportSummary: event.target.value })}
-            placeholder="Write the discovery report summary..."
+            placeholder="Write the discovery report summary (Markdown supported)..."
           />
+          <label className="mt-3 flex items-center gap-2 text-sm text-slate-600 dark:text-slate-300">
+            <input
+              type="checkbox"
+              checked={activeSession.reportSummaryVisibleToClient}
+              onChange={(event) => updateSession({ reportSummaryVisibleToClient: event.target.checked })}
+            />
+            Publish report to client
+          </label>
+          {activeSession.reportSummary && (
+            <div className="mt-4 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 p-4">
+              <p className="text-xs font-semibold uppercase tracking-[0.18em] text-slate-400 dark:text-slate-500">
+                Preview
+              </p>
+              <div className="mt-3 flex flex-col gap-2">{renderMarkdownBlocks(activeSession.reportSummary)}</div>
+            </div>
+          )}
         </section>
       )}
 
