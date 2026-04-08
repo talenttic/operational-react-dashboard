@@ -122,6 +122,12 @@ jobs:
       - name: Web access-control tests
         run: npm run test -w @enterprise/web
 
+      - name: Install Playwright browsers
+        run: npx playwright install --with-deps
+
+      - name: End-to-end tests
+        run: npm run test:e2e
+
   qa-runner:
     needs: quality
     runs-on: ubuntu-latest
