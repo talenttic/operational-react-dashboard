@@ -11,10 +11,10 @@ export class PluginsQaPage {
   constructor(page: Page) {
     this.page = page;
     this.allPluginsHeading = page.getByRole("heading", { name: /all plugins/i });
-    this.statusActiveFilter = page.getByRole("button", { name: /active \(/i });
-    this.statusInactiveFilter = page.getByRole("button", { name: /inactive \(/i });
-    this.typeCoreFilter = page.getByRole("button", { name: /core \(/i });
-    this.typeOptionalFilter = page.getByRole("button", { name: /optional \(/i });
+    this.statusActiveFilter = page.getByRole("button", { name: /^active \(/i });
+    this.statusInactiveFilter = page.getByRole("button", { name: /^inactive \(/i });
+    this.typeCoreFilter = page.getByRole("button", { name: /^core \(/i });
+    this.typeOptionalFilter = page.getByRole("button", { name: /^optional \(/i });
   }
 
   async gotoSystemPlugins(): Promise<void> {

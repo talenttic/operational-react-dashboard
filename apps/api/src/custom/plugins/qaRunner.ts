@@ -33,6 +33,11 @@ import {
   buildE2eUiTestCommand,
   readQaRunnerRuntimeConfig,
 } from "../services/qaRunnerRuntimeConfig";
+import {
+  getQaSelectorRegistry,
+  resolveQaButtonSelectors,
+  resolveQaFieldSelectors,
+} from "../services/qaRunnerSelectorRegistry";
 import { createQaRunnerRouter } from "../services/qaRunnerRouter";
 import {
   buildManualRunReport,
@@ -415,6 +420,10 @@ class QaRunnerService {
   private readonly executionTimeoutMs: number;
   private readonly workspaceRoot: string;
   private readonly casesRoot: string;
+  private readonly playwrightUiUrl: string;
+  private readonly e2eBaseUrl: string;
+  private readonly e2eApiUrl: string;
+  private readonly credentialsSource: string;
   private readonly pomRuleMode: QaPomRuleMode;
   private readonly pomDirectLocatorThreshold: number;
   private readonly scheduledAlertOnlyEnabled: boolean;
@@ -434,6 +443,10 @@ class QaRunnerService {
     executionTimeoutMs: number;
     workspaceRoot?: string;
     casesRoot?: string;
+    playwrightUiUrl?: string;
+    e2eBaseUrl?: string;
+    e2eApiUrl?: string;
+    credentialsSource?: string;
     pomRuleMode: QaPomRuleMode;
     pomDirectLocatorThreshold: number;
     scheduledAlertOnlyEnabled?: boolean;
@@ -451,6 +464,10 @@ class QaRunnerService {
     this.executionTimeoutMs = input.executionTimeoutMs;
     this.workspaceRoot = this.resolveWorkspaceRoot(input.workspaceRoot, input.sqlitePath);
     this.casesRoot = this.resolveCasesRoot(input.casesRoot);
+    this.playwrightUiUrl = asString(input.playwrightUiUrl).trim() || "http://127.0.0.1:9323";
+    this.e2eBaseUrl = asString(input.e2eBaseUrl).trim() || "http://localhost:4173";
+    this.e2eApiUrl = asString(input.e2eApiUrl).trim() || "http://localhost:4301";
+    this.credentialsSource = asString(input.credentialsSource).trim() || "env:E2E_EMAIL/E2E_PASSWORD";
     this.pomRuleMode = input.pomRuleMode;
     this.pomDirectLocatorThreshold = input.pomDirectLocatorThreshold;
     this.scheduledAlertOnlyEnabled = Boolean(input.scheduledAlertOnlyEnabled);
@@ -543,6 +560,15 @@ class QaRunnerService {
     executionTimeoutMs: number;
     workspaceRoot: string;
     casesRoot: string;
+    playwrightUiUrl: string;
+    e2eBaseUrl: string;
+    e2eApiUrl: string;
+    credentialsSource: string;
+    usesXvfbWhenHeadless: boolean;
+    selectorRegistry: {
+      fields: Record<string, string[]>;
+      buttons: Record<string, string[]>;
+    };
     pomRuleMode: QaPomRuleMode;
     pomDirectLocatorThreshold: number;
     scheduledAlertOnlyEnabled: boolean;
@@ -563,6 +589,12 @@ class QaRunnerService {
       executionTimeoutMs: this.executionTimeoutMs,
       workspaceRoot: this.workspaceRoot,
       casesRoot: this.casesRoot,
+      playwrightUiUrl: this.playwrightUiUrl,
+      e2eBaseUrl: this.e2eBaseUrl,
+      e2eApiUrl: this.e2eApiUrl,
+      credentialsSource: this.credentialsSource,
+      usesXvfbWhenHeadless: true,
+      selectorRegistry: getQaSelectorRegistry(),
       pomRuleMode: this.pomRuleMode,
       pomDirectLocatorThreshold: this.pomDirectLocatorThreshold,
       scheduledAlertOnlyEnabled: this.scheduledAlertOnlyEnabled,
@@ -807,6 +839,7 @@ class QaRunnerService {
       expectedResult: string;
       priority: QaPriority;
       steps: string[];
+      playwrightMap?: Record<string, unknown>;
     }> = [
       {
         id: "qa-case-login",
@@ -815,6 +848,18 @@ class QaRunnerService {
         expectedResult: "User is redirected to Operations Home and session is active.",
         priority: "high",
         steps: ["Open /login", "Submit valid credentials", "Verify redirect off /login"],
+        playwrightMap: {
+          selectorRegistryVersion: "v1",
+          selectors: {
+            fields: {
+              Email: resolveQaFieldSelectors("Email"),
+              Password: resolveQaFieldSelectors("Password"),
+            },
+            buttons: {
+              Login: resolveQaButtonSelectors("Login"),
+            },
+          },
+        },
       },
       {
         id: "qa-case-plugin-status",
@@ -840,7 +885,7 @@ class QaRunnerService {
           `INSERT INTO qa_cases (
               id, suite_id, title, use_case, expected_result, priority, tags_json, playwright_map_json,
               order_index, created_at, updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, '[]', '{}', ?, ?, ?)`,
+            ) VALUES (?, ?, ?, ?, ?, ?, '[]', ?, ?, ?, ?)`,
         )
         .run(
           testCase.id,
@@ -849,6 +894,7 @@ class QaRunnerService {
           testCase.useCase,
           testCase.expectedResult,
           testCase.priority,
+          JSON.stringify(testCase.playwrightMap ?? {}),
           index,
           now,
           now,
@@ -3637,6 +3683,10 @@ export const qaRunnerApiPlugin: ApiPluginDefinition = {
       executionTimeoutMs: runtime.playwrightTimeoutMs,
       workspaceRoot: runtime.workspaceRoot,
       casesRoot: runtime.casesRoot,
+      playwrightUiUrl: runtime.playwrightUiUrl,
+      e2eBaseUrl: runtime.e2eBaseUrl,
+      e2eApiUrl: runtime.e2eApiUrl,
+      credentialsSource: runtime.credentialsSource,
       pomRuleMode: runtime.pomRuleMode,
       pomDirectLocatorThreshold: runtime.pomDirectLocatorThreshold,
       scheduledAlertOnlyEnabled: runtime.scheduleAlertOnlyEnabled,

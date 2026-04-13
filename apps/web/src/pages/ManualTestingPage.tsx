@@ -84,6 +84,132 @@ const formatDurationMinutes = (durationMs?: number): string => {
   return `${hours}h ${remainderMinutes}m`;
 };
 
+type QaExecutionFailureCategory =
+  | "infrastructure"
+  | "selector"
+  | "timing"
+  | "assertion"
+  | "permission"
+  | "unknown";
+
+interface QaExecutionFailureDiagnostics {
+  category: QaExecutionFailureCategory;
+  summary: string;
+  suggestedActions: string[];
+  autoFixSupported: boolean;
+}
+
+const classifyQaExecutionFailure = (rawError?: string | null): QaExecutionFailureDiagnostics | null => {
+  const normalized = (rawError ?? "").trim().toLowerCase();
+  if (!normalized) {
+    return null;
+  }
+  if (
+    normalized.includes("econnrefused") ||
+    normalized.includes("enotfound") ||
+    normalized.includes("eaddrinuse") ||
+    normalized.includes("process from config.webserver was not able to start") ||
+    normalized.includes("operation not permitted") ||
+    normalized.includes("xvfb") ||
+    normalized.includes("database is locked") ||
+    normalized.includes("playwright_spawn_failed")
+  ) {
+    return {
+      category: "infrastructure",
+      summary: "Infrastructure/runtime failure detected. Self-healing does not auto-edit infra.",
+      suggestedActions: [
+        "Verify web/api servers and required ports are available.",
+        "Check CI/container permissions (IPC sockets, xvfb/headless dependencies).",
+        "Validate env configuration (BASE_URL, E2E_API_URL, credentials, workspace paths).",
+      ],
+      autoFixSupported: false,
+    };
+  }
+  if (normalized.includes("unauthorized") || normalized.includes("forbidden") || normalized.includes("permission")) {
+    return {
+      category: "permission",
+      summary: "Auth or permission failure detected.",
+      suggestedActions: [
+        "Confirm test account credentials and role grants.",
+        "Re-authenticate and retry execution after session refresh.",
+      ],
+      autoFixSupported: false,
+    };
+  }
+  if (normalized.includes("timeout")) {
+    return {
+      category: "timing",
+      summary: "Timing/ready-state failure detected.",
+      suggestedActions: [
+        "Add deterministic wait conditions before interaction/assertion.",
+        "Confirm prerequisite UI states complete before advancing workflow steps.",
+      ],
+      autoFixSupported: true,
+    };
+  }
+  if (normalized.includes("element(s) not found") || normalized.includes("locator") || normalized.includes("not found")) {
+    return {
+      category: "selector",
+      summary: "Selector/locator drift detected.",
+      suggestedActions: [
+        "Prefer data-testid or resilient role/name fallbacks in page objects.",
+        "Update stale labels/assertions to match current UI copy.",
+      ],
+      autoFixSupported: true,
+    };
+  }
+  if (normalized.includes("expect(") || normalized.includes("assert")) {
+    return {
+      category: "assertion",
+      summary: "Assertion mismatch detected.",
+      suggestedActions: [
+        "Review expected content/state against current product behavior.",
+        "Adjust assertion target to stable contract fields.",
+      ],
+      autoFixSupported: true,
+    };
+  }
+  return {
+    category: "unknown",
+    summary: "Execution failed with an unclassified error signature.",
+    suggestedActions: [
+      "Open trace/video and inspect first failing action in detail.",
+      "Use Refresh Status to capture final failure details before retrying.",
+    ],
+    autoFixSupported: false,
+  };
+};
+
+const buildAiExecutionConfirmationMessage = (runtimeStatus: QaRuntimeStatus | null): string => {
+  const baseUrl = runtimeStatus?.e2eBaseUrl ?? "http://localhost:4173";
+  const apiUrl = runtimeStatus?.e2eApiUrl ?? "http://localhost:4301";
+  const credentialsSource = runtimeStatus?.credentialsSource ?? "env:E2E_EMAIL/E2E_PASSWORD";
+  return [
+    "Start AI checklist execution?",
+    "",
+    `Web Base URL: ${baseUrl}`,
+    `API Base URL: ${apiUrl}`,
+    `Credentials Source: ${credentialsSource}`,
+    "",
+    "This launches a real Playwright run and may change session/auth state.",
+  ].join("\n");
+};
+
+const resolveExecutionArtifactHref = (artifactRef: string): string | null => {
+  const trimmed = artifactRef.trim();
+  if (!trimmed) {
+    return null;
+  }
+  if (trimmed.startsWith("http://") || trimmed.startsWith("https://") || trimmed.startsWith("/")) {
+    return trimmed;
+  }
+  if (trimmed.startsWith("file:")) {
+    const relative = trimmed.slice("file:".length).replace(/^\/+/, "");
+    return `/${relative}`;
+  }
+  return null;
+};
+
 const quickFixForValidationCode = (code: string): string => {
   if (code === "filename.invalid_pattern") {
     return "Rename file to: YYYY-MM-DD__feature-name.md";
@@ -200,6 +326,7 @@ type ManualTestingPageContentProps = {
 
 type CaseFilterMode = "incomplete" | "all" | "completed";
 type QaDestructiveAction = "archive" | "delete";
+type AiViewTab = "execute" | "generate" | "history";
 
 const ManualTestingPageContent = ({
   aiModeEnabled,
@@ -245,6 +372,9 @@ const ManualTestingPageContent = ({
   const [runtimeStatus, setRuntimeStatus] = useState<QaRuntimeStatus | null>(null);
   const [runtimeLoading, setRuntimeLoading] = useState(false);
   const [runtimeAutoRefresh, setRuntimeAutoRefresh] = useState(false);
+  const [showRuntimeDetails, setShowRuntimeDetails] = useState(false);
+  const [showAdvancedActions, setShowAdvancedActions] = useState(false);
+  const [aiViewTab, setAiViewTab] = useState<AiViewTab>("execute");
   const [destructiveModalAction, setDestructiveModalAction] = useState<QaDestructiveAction | null>(null);
   const [destructiveReason, setDestructiveReason] = useState("");
   const destructiveModalRef = useRef<HTMLDivElement | null>(null);
@@ -259,6 +389,36 @@ const ManualTestingPageContent = ({
     }
     return runDetail.cases.find((item) => item.id === selectedCaseId) ?? null;
   }, [runDetail, selectedCaseId]);
+
+  const executionDiagnostics = useMemo(() => {
+    const message = executeResult?.error || aiPollError;
+    return classifyQaExecutionFailure(message);
+  }, [executeResult?.error, aiPollError]);
+
+  const healingActivitySummary = useMemo(() => {
+    const proposals = generationJob?.result?.intelligentFixProposals ?? [];
+    if (proposals.length === 0) {
+      return null;
+    }
+    const applied = proposals.filter((item) => item.status === "applied");
+    const failed = proposals.filter((item) => item.status === "failed");
+    const retestPassed = proposals.filter((item) => item.retestStatus === "passed");
+    const retestFailed = proposals.filter((item) => item.retestStatus === "failed");
+    const affectedFiles = Array.from(new Set(applied.map((item) => item.filePath))).sort();
+    return {
+      total: proposals.length,
+      appliedCount: applied.length,
+      failedCount: failed.length,
+      retestPassedCount: retestPassed.length,
+      retestFailedCount: retestFailed.length,
+      affectedFiles,
+      latestAppliedAt: applied
+        .map((item) => item.appliedAt || "")
+        .filter(Boolean)
+        .sort((a, b) => (a < b ? 1 : -1))[0] ?? null,
+      recentApplied: applied.slice(0, 5),
+    };
+  }, [generationJob?.result?.intelligentFixProposals]);
 
   const filteredCases = useMemo<QaCase[]>(() => {
     if (!runDetail) {
@@ -309,6 +469,57 @@ const ManualTestingPageContent = ({
       }))
       .sort((a, b) => a.filePath.localeCompare(b.filePath));
   }, [validationReport]);
+
+  const aiRunHistory = useMemo(
+    () => runHistory.filter((run) => run.mode === "ai"),
+    [runHistory],
+  );
+
+  const aiFlakinessDashboard = useMemo(() => {
+    const chronological = [...aiRunHistory].reverse();
+    if (chronological.length < 4) {
+      return {
+        hasData: false,
+        reason: `Need at least 4 AI runs to calculate stability trends (currently ${chronological.length}).`,
+      };
+    }
+
+    const transitions = chronological.slice(1).map((run, index) => ({
+      previous: chronological[index]!,
+      current: run,
+    }));
+    const unstableTransitions = transitions.filter(({ previous, current }) => previous.status !== current.status);
+    const passAfterFailure = transitions.filter(
+      ({ previous, current }) =>
+        (previous.status === "failed" || previous.status === "blocked") && current.status === "passed",
+    );
+    const failAfterPass = transitions.filter(
+      ({ previous, current }) =>
+        previous.status === "passed" && (current.status === "failed" || current.status === "blocked"),
+    );
+    const completedRuns = chronological.filter(
+      (run) => run.status === "passed" || run.status === "failed" || run.status === "blocked",
+    );
+    const failedOrBlockedRuns = completedRuns.filter((run) => run.status === "failed" || run.status === "blocked");
+    const score = Math.max(
+      0,
+      Math.round(
+        100 -
+          (unstableTransitions.length / Math.max(1, transitions.length)) * 50 -
+          (failAfterPass.length / Math.max(1, transitions.length)) * 50,
+      ),
+    );
+
+    return {
+      hasData: true,
+      runCount: chronological.length,
+      score,
+      unstableTransitions: unstableTransitions.length,
+      passAfterFailure: passAfterFailure.length,
+      failAfterPass: failAfterPass.length,
+      failureRatePercent: Math.round((failedOrBlockedRuns.length / Math.max(1, completedRuns.length)) * 100),
+    };
+  }, [aiRunHistory]);
 
   const loadSuites = async (): Promise<void> => {
     setLoading(true);
@@ -1018,6 +1229,9 @@ const ManualTestingPageContent = ({
       setError("Load or generate tests before executing.");
       return;
     }
+    if (!window.confirm(buildAiExecutionConfirmationMessage(runtimeStatus))) {
+      return;
+    }
     setBusy(true);
     setError("");
     try {
@@ -1380,9 +1594,60 @@ const ManualTestingPageContent = ({
             </p>
           ) : (
             <>
-              <div className="rounded-lg border border-surface-300 bg-surface-50 p-3 text-sm text-ink-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200">
+              <div className="flex flex-wrap gap-2">
+                {([
+                  { id: "execute", label: "Execute" },
+                  { id: "generate", label: "Generate" },
+                  { id: "history", label: "History & Insights" },
+                ] as Array<{ id: AiViewTab; label: string }>).map((tab) => (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => setAiViewTab(tab.id)}
+                    className={`rounded-lg px-3 py-1.5 text-sm font-semibold ${
+                      aiViewTab === tab.id
+                        ? "bg-brand-500 text-white"
+                        : "border border-surface-300 text-ink-700 dark:border-slate-700 dark:text-slate-200"
+                    }`}
+                  >
+                    {tab.label}
+                  </button>
+                ))}
+              </div>
+
+              {aiViewTab === "execute" ? (
+                <div className="rounded-lg border border-emerald-300 bg-emerald-50 p-3 text-xs text-emerald-900 dark:border-emerald-900/50 dark:bg-emerald-950/30 dark:text-emerald-200">
+                  <p className="font-semibold">Self-Healing Status</p>
+                  <p className="mt-1">
+                    {executionDiagnostics
+                      ? `Latest failure category: ${executionDiagnostics.category} · auto-fix ${
+                          executionDiagnostics.autoFixSupported ? "supported" : "not supported"
+                        }.`
+                      : "No active failure diagnostics. Run tests to populate healing insights."}
+                  </p>
+                  {healingActivitySummary ? (
+                    <>
+                      <p className="mt-1">
+                        Proposals {healingActivitySummary.total} · Applied {healingActivitySummary.appliedCount} · Retest
+                        passed {healingActivitySummary.retestPassedCount} · Retest failed{" "}
+                        {healingActivitySummary.retestFailedCount}
+                      </p>
+                      {healingActivitySummary.affectedFiles.length > 0 ? (
+                        <p className="mt-1">
+                          Files healed: <code>{healingActivitySummary.affectedFiles.join(", ")}</code>
+                        </p>
+                      ) : null}
+                    </>
+                  ) : (
+                    <p className="mt-1">No healing proposals captured for the current AI job yet.</p>
+                  )}
+                </div>
+              ) : null}
+
+              {aiViewTab === "execute" ? (
+                <div className="rounded-lg border border-surface-300 bg-surface-50 p-3 text-sm text-ink-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <p className="font-semibold">What Will Run</p>
+                  <p className="font-semibold">Runtime Status</p>
                   <div className="flex items-center gap-2">
                     <label className="inline-flex items-center gap-1 text-xs text-ink-600 dark:text-slate-300">
                       <input
@@ -1404,75 +1669,123 @@ const ManualTestingPageContent = ({
                   </div>
                 </div>
                 <p className="mt-1">
-                  AI execution currently runs the full Playwright suite (no tag filtering). Selected profiles are
-                  used for planning context only. Current backend mode:{" "}
-                  <span className="font-semibold">
-                    {runtimeStatus?.executionMode ?? "unknown"}
-                  </span>
-                  {runtimeStatus?.executionMode === "shell"
-                    ? " (real Playwright command execution)"
-                    : " (simulated completion/stub mode)"}.
+                  Runs execute in the background. Click <span className="font-semibold">Run Tests</span> to start one
+                  execution cycle and stream status here.
                 </p>
                 <p className="mt-1 text-xs text-ink-600 dark:text-slate-300">
-                  To run real UI tests, set <code>QA_RUNNER_PLAYWRIGHT_EXECUTION_MODE=shell</code> and restart API.
+                  Web target <code>{runtimeStatus?.e2eBaseUrl ?? "http://localhost:4173"}</code> · API target{" "}
+                  <code>{runtimeStatus?.e2eApiUrl ?? "http://localhost:4301"}</code>.
                 </p>
                 <p className="mt-1 text-xs text-ink-600 dark:text-slate-300">
-                  Playwright UI bridge:{" "}
-                  <span className="font-semibold">{playwrightUiBridgeEnabled ? "enabled" : "disabled"}</span>. Control
-                  with <code>QA_RUNNER_PLAYWRIGHT_UI_ENABLED</code>.
+                  Mode <span className="font-semibold">{runtimeStatus?.executionMode ?? "unknown"}</span> · Credentials{" "}
+                  <code>{runtimeStatus?.credentialsSource ?? "env:E2E_EMAIL/E2E_PASSWORD"}</code> · UI bridge{" "}
+                  <span className="font-semibold">{playwrightUiBridgeEnabled ? "enabled" : "disabled"}</span>.
                 </p>
-                <p className="mt-1 text-xs text-ink-600 dark:text-slate-300">
-                  Optional timeout: <code>QA_RUNNER_PLAYWRIGHT_TIMEOUT_MS</code> (current{" "}
-                  {runtimeStatus?.executionTimeoutMs ?? "n/a"} ms).
-                </p>
-                <p className="mt-1 text-xs text-ink-600 dark:text-slate-300">
-                  Runner workspace root: <code>{runtimeStatus?.workspaceRoot ?? "auto-detected"}</code>. Set{" "}
-                  <code>QA_RUNNER_WORKSPACE_ROOT</code> if your API process is started from a nested directory.
-                </p>
-                <p className="mt-1 text-xs text-ink-600 dark:text-slate-300">
-                  Manual case folder: <code>{runtimeStatus?.casesRoot ?? "docs/qa-cases"}</code>. Configure with{" "}
-                  <code>QA_RUNNER_CASES_DIR</code> (relative to workspace root).
-                </p>
-                <p className="mt-1 text-xs text-ink-600 dark:text-slate-300">
-                  Evidence storage: <code>{runtimeStatus?.evidenceStorageMode ?? "metadata_only"}</code>. Store only
-                  artifact references (for example <code>qa://...</code> or <code>file:...</code>), not raw binary payloads.
-                </p>
-                <p className="mt-1 text-xs text-ink-600 dark:text-slate-300">
-                  Execution isolation: <code>{runtimeStatus?.executionIsolationMode ?? "local_worker"}</code> · QA data
-                  scope: <code>{runtimeStatus?.qaDataScopeMode ?? "global"}</code>.
-                </p>
-                <p className="mt-1 text-xs text-ink-600 dark:text-slate-300">
-                  Extraction timing: <code>{runtimeStatus?.extractionTiming ?? "in_repo_until_v1"}</code> (QA runner
-                  stays plugin-scoped in this repo through v1 template release).
-                </p>
-                <p className="mt-1 text-xs text-ink-600 dark:text-slate-300">
-                  POM rules: mode <code>{runtimeStatus?.pomRuleMode ?? "warn"}</code> with direct-locator threshold{" "}
-                  <code>{runtimeStatus?.pomDirectLocatorThreshold ?? 8}</code>. Configure with{" "}
-                  <code>QA_RUNNER_POM_RULE_MODE</code> and <code>QA_RUNNER_POM_DIRECT_LOCATOR_THRESHOLD</code>.
-                </p>
-                <p className="mt-1 text-xs text-ink-600 dark:text-slate-300">
-                  Scheduled alert-only checks:{" "}
-                  <span className="font-semibold">
-                    {runtimeStatus?.scheduledAlertOnlyEnabled ? "enabled" : "disabled"}
-                  </span>
-                  {runtimeStatus?.scheduledAlertOnlyEnabled ? (
-                    <>
-                      {" "}
-                      every <code>{formatDurationMinutes(runtimeStatus?.scheduledAlertOnlyIntervalMs)}</code> (
-                      <code>{runtimeStatus?.scheduledAlertOnlyIntervalMs ?? 3600000}ms</code>) as actor{" "}
-                      <code>{runtimeStatus?.scheduledAlertOnlyActorId ?? "qa-scheduler"}</code>, max iterations{" "}
-                      <code>{runtimeStatus?.scheduledAlertOnlyMaxIterations ?? 15}</code>.
-                    </>
-                  ) : (
-                    <>
-                      {" "}
-                      Enable with <code>QA_RUNNER_SCHEDULE_ALERT_ONLY_ENABLED=true</code>.
-                    </>
-                  )}
-                </p>
-              </div>
+                <button
+                  type="button"
+                  onClick={() => setShowRuntimeDetails((prev) => !prev)}
+                  title="Shows full runtime/env configuration and advanced execution settings."
+                  aria-label="Toggle technical runtime details"
+                  className="mt-2 rounded-lg border border-surface-300 px-2 py-1 text-xs font-semibold text-ink-700 dark:border-slate-700 dark:text-slate-200"
+                >
+                  {showRuntimeDetails ? "Hide Technical Runtime Details" : "Show Technical Runtime Details"}
+                </button>
+                {showRuntimeDetails ? (
+                  <>
+                    <p className="mt-2 text-xs text-ink-600 dark:text-slate-300">
+                      Current backend mode:{" "}
+                      <span className="font-semibold">{runtimeStatus?.executionMode ?? "unknown"}</span>
+                      {runtimeStatus?.executionMode === "shell"
+                        ? " (real Playwright command execution)"
+                        : " (simulated completion/stub mode)"}.
+                    </p>
+                    <p className="mt-1 text-xs text-ink-600 dark:text-slate-300">
+                      To run real UI tests, set <code>QA_RUNNER_PLAYWRIGHT_EXECUTION_MODE=shell</code> and restart API.
+                    </p>
+                    <p className="mt-1 text-xs text-ink-600 dark:text-slate-300">
+                      Playwright UI bridge:{" "}
+                      <span className="font-semibold">{playwrightUiBridgeEnabled ? "enabled" : "disabled"}</span>. Control
+                      with <code>QA_RUNNER_PLAYWRIGHT_UI_ENABLED</code>.
+                    </p>
+                    <p className="mt-1 text-xs text-ink-600 dark:text-slate-300">
+                      Playwright UI URL: <code>{runtimeStatus?.playwrightUiUrl ?? "http://127.0.0.1:9323"}</code>.
+                    </p>
+                    <p className="mt-1 text-xs text-ink-600 dark:text-slate-300">
+                      Optional timeout: <code>QA_RUNNER_PLAYWRIGHT_TIMEOUT_MS</code> (current{" "}
+                      {runtimeStatus?.executionTimeoutMs ?? "n/a"} ms).
+                    </p>
+                    <p className="mt-1 text-xs text-ink-600 dark:text-slate-300">
+                      Runtime targets: Web <code>{runtimeStatus?.e2eBaseUrl ?? "http://localhost:4173"}</code> · API{" "}
+                      <code>{runtimeStatus?.e2eApiUrl ?? "http://localhost:4301"}</code>.
+                    </p>
+                    <p className="mt-1 text-xs text-ink-600 dark:text-slate-300">
+                      Credentials source: <code>{runtimeStatus?.credentialsSource ?? "env:E2E_EMAIL/E2E_PASSWORD"}</code>.
+                    </p>
+                    <p className="mt-1 text-xs text-ink-600 dark:text-slate-300">
+                      Headless Linux support:{" "}
+                      <span className="font-semibold">
+                        {runtimeStatus?.usesXvfbWhenHeadless ? "xvfb-run auto-wrap enabled" : "disabled"}
+                      </span>{" "}
+                      when <code>DISPLAY</code> is missing.
+                    </p>
+                    {runtimeStatus?.selectorRegistry ? (
+                      <p className="mt-1 text-xs text-ink-600 dark:text-slate-300">
+                        Selector registry: <code>{Object.keys(runtimeStatus.selectorRegistry.fields).join(", ")}</code>{" "}
+                        fields · <code>{Object.keys(runtimeStatus.selectorRegistry.buttons).join(", ")}</code> buttons.
+                      </p>
+                    ) : null}
+                    <p className="mt-1 text-xs text-ink-600 dark:text-slate-300">
+                      Runner workspace root: <code>{runtimeStatus?.workspaceRoot ?? "auto-detected"}</code>. Set{" "}
+                      <code>QA_RUNNER_WORKSPACE_ROOT</code> if your API process is started from a nested directory.
+                    </p>
+                    <p className="mt-1 text-xs text-ink-600 dark:text-slate-300">
+                      Manual case folder: <code>{runtimeStatus?.casesRoot ?? "docs/qa-cases"}</code>. Configure with{" "}
+                      <code>QA_RUNNER_CASES_DIR</code> (relative to workspace root).
+                    </p>
+                    <p className="mt-1 text-xs text-ink-600 dark:text-slate-300">
+                      Evidence storage: <code>{runtimeStatus?.evidenceStorageMode ?? "metadata_only"}</code>. Store only
+                      artifact references (for example <code>qa://...</code> or <code>file:...</code>), not raw binary payloads.
+                    </p>
+                    <p className="mt-1 text-xs text-ink-600 dark:text-slate-300">
+                      Execution isolation: <code>{runtimeStatus?.executionIsolationMode ?? "local_worker"}</code> · QA data
+                      scope: <code>{runtimeStatus?.qaDataScopeMode ?? "global"}</code>.
+                    </p>
+                    <p className="mt-1 text-xs text-ink-600 dark:text-slate-300">
+                      Extraction timing: <code>{runtimeStatus?.extractionTiming ?? "in_repo_until_v1"}</code> (QA runner
+                      stays plugin-scoped in this repo through v1 template release).
+                    </p>
+                    <p className="mt-1 text-xs text-ink-600 dark:text-slate-300">
+                      POM rules: mode <code>{runtimeStatus?.pomRuleMode ?? "warn"}</code> with direct-locator threshold{" "}
+                      <code>{runtimeStatus?.pomDirectLocatorThreshold ?? 8}</code>. Configure with{" "}
+                      <code>QA_RUNNER_POM_RULE_MODE</code> and <code>QA_RUNNER_POM_DIRECT_LOCATOR_THRESHOLD</code>.
+                    </p>
+                    <p className="mt-1 text-xs text-ink-600 dark:text-slate-300">
+                      Scheduled alert-only checks:{" "}
+                      <span className="font-semibold">
+                        {runtimeStatus?.scheduledAlertOnlyEnabled ? "enabled" : "disabled"}
+                      </span>
+                      {runtimeStatus?.scheduledAlertOnlyEnabled ? (
+                        <>
+                          {" "}
+                          every <code>{formatDurationMinutes(runtimeStatus?.scheduledAlertOnlyIntervalMs)}</code> (
+                          <code>{runtimeStatus?.scheduledAlertOnlyIntervalMs ?? 3600000}ms</code>) as actor{" "}
+                          <code>{runtimeStatus?.scheduledAlertOnlyActorId ?? "qa-scheduler"}</code>, max iterations{" "}
+                          <code>{runtimeStatus?.scheduledAlertOnlyMaxIterations ?? 15}</code>.
+                        </>
+                      ) : (
+                        <>
+                          {" "}
+                          Enable with <code>QA_RUNNER_SCHEDULE_ALERT_ONLY_ENABLED=true</code>.
+                        </>
+                      )}
+                    </p>
+                  </>
+                ) : null}
+                </div>
+              ) : null}
 
-              <div>
+              {aiViewTab === "generate" ? (
+                <div>
                 <label className="block text-sm font-semibold text-ink-800 dark:text-slate-200">Feature Use Case Prompt</label>
                 <textarea
                   value={generatePrompt}
@@ -1481,7 +1794,8 @@ const ManualTestingPageContent = ({
                   placeholder="Example: Trello -> AI/RAG -> InDesign -> Canto pipeline runs."
                   className="mt-1 w-full rounded-lg border border-surface-300 bg-white px-3 py-2 text-sm text-ink-900 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
                 />
-              </div>
+                </div>
+              ) : null}
 
               <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
                 <select
@@ -1495,18 +1809,22 @@ const ManualTestingPageContent = ({
                     </option>
                   ))}
                 </select>
-                <input
-                  value={generatePlugins}
-                  onChange={(event) => setGeneratePlugins(event.target.value)}
-                  placeholder="plugin scope (comma separated)"
-                  className="rounded-lg border border-surface-300 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-900"
-                />
-                <input
-                  value={generateRoutes}
-                  onChange={(event) => setGenerateRoutes(event.target.value)}
-                  placeholder="route scope (comma separated)"
-                  className="rounded-lg border border-surface-300 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-900"
-                />
+                {aiViewTab === "generate" ? (
+                  <input
+                    value={generatePlugins}
+                    onChange={(event) => setGeneratePlugins(event.target.value)}
+                    placeholder="plugin scope (comma separated)"
+                    className="rounded-lg border border-surface-300 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-900"
+                  />
+                ) : null}
+                {aiViewTab === "generate" ? (
+                  <input
+                    value={generateRoutes}
+                    onChange={(event) => setGenerateRoutes(event.target.value)}
+                    placeholder="route scope (comma separated)"
+                    className="rounded-lg border border-surface-300 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-900"
+                  />
+                ) : null}
                 <input
                   value={existingTestDir}
                   onChange={(event) => setExistingTestDir(event.target.value)}
@@ -1521,7 +1839,8 @@ const ManualTestingPageContent = ({
                 />
               </div>
 
-              <div className="grid grid-cols-1 gap-2 md:grid-cols-2">
+              {aiViewTab !== "history" ? (
+                <div className="grid grid-cols-1 gap-2 md:grid-cols-2">
                 {testProfileOptions.map((profile) => (
                   <label
                     key={profile.id}
@@ -1559,9 +1878,73 @@ const ManualTestingPageContent = ({
                     </span>
                   </label>
                 ))}
-              </div>
+                </div>
+              ) : null}
 
-              <div className="flex flex-wrap gap-2">
+              {aiViewTab === "execute" ? (
+                <div className="rounded-lg border border-surface-300 bg-surface-50 p-3 text-sm text-ink-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200">
+                <p className="font-semibold">Beginner Workflow (Recommended)</p>
+                <p className="mt-1 text-xs text-ink-600 dark:text-slate-300">
+                  Step 1 loads existing Playwright specs into QA context. Step 2 runs one AI execution job. Step 3 runs
+                  one auto-fix/retest cycle and stops.
+                </p>
+                </div>
+              ) : null}
+
+              {aiViewTab === "execute" ? (
+                <div className="grid grid-cols-1 gap-2 md:grid-cols-3">
+                <button
+                  type="button"
+                  onClick={() => void loadExistingSuiteAction()}
+                  disabled={busy}
+                  title="Loads existing Playwright specs from the configured test directory into the QA job context."
+                  aria-label="Step 1: Load existing Playwright suite"
+                  className="rounded-lg border border-indigo-300 px-3 py-2 text-sm font-semibold text-indigo-700 disabled:opacity-60 dark:border-indigo-800 dark:text-indigo-300"
+                >
+                  1) Load Existing Suite
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void executeAiRunAction()}
+                  disabled={busy || !generationJob || !playwrightUiBridgeEnabled}
+                  title="Prepares and starts one AI test execution job, then streams status and artifacts here."
+                  aria-label="Step 2: Run tests with AI"
+                  className="rounded-lg bg-emerald-600 px-3 py-2 text-sm font-semibold text-white disabled:opacity-60"
+                >
+                  2) Run Tests (Prepare + Execute)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void runAutomationAction("continuous_fix")}
+                  disabled={busy || !generationJob}
+                  title="Runs one continuous auto-fix cycle: apply proposals, retest, then stop."
+                  aria-label="Step 3: Run one-time auto-fix and retest"
+                  className="rounded-lg border border-emerald-300 px-3 py-2 text-sm font-semibold text-emerald-800 disabled:opacity-60 dark:border-emerald-900/50 dark:text-emerald-300"
+                >
+                  3) Auto-Fix + Retest (One-Time)
+                </button>
+                </div>
+              ) : null}
+
+              {aiViewTab === "generate" ? (
+                <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setShowAdvancedActions((prev) => !prev)}
+                  title="Shows expert controls for manual phase-by-phase QA operations."
+                  aria-label="Toggle advanced QA workflow actions"
+                  className="rounded-lg border border-surface-300 px-3 py-2 text-sm font-semibold text-ink-700 dark:border-slate-700 dark:text-slate-200"
+                >
+                  {showAdvancedActions ? "Hide Advanced Actions" : "Show Advanced Actions"}
+                </button>
+                <p className="text-xs text-ink-600 dark:text-slate-300">
+                  Use advanced only if you need manual control of each phase.
+                </p>
+                </div>
+              ) : null}
+
+              {aiViewTab === "generate" && showAdvancedActions ? (
+                <div className="flex flex-wrap gap-2">
                 <button
                   type="button"
                   onClick={() => void runGeneration()}
@@ -1576,15 +1959,7 @@ const ManualTestingPageContent = ({
                   disabled={busy}
                   className="rounded-lg border border-brand-300 px-3 py-2 text-sm font-semibold text-brand-700 disabled:opacity-60 dark:border-brand-700 dark:text-brand-300"
                 >
-                  Generate Tests
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void loadExistingSuiteAction()}
-                  disabled={busy}
-                  className="rounded-lg border border-indigo-300 px-3 py-2 text-sm font-semibold text-indigo-700 disabled:opacity-60 dark:border-indigo-800 dark:text-indigo-300"
-                >
-                  Load Existing Suite
+                  Generate Tests (AI Draft)
                 </button>
                 <button
                   type="button"
@@ -1628,14 +2003,6 @@ const ManualTestingPageContent = ({
                 </button>
                 <button
                   type="button"
-                  onClick={() => void runAutomationAction("continuous_fix")}
-                  disabled={busy || !generationJob}
-                  className="rounded-lg border border-emerald-300 px-3 py-2 text-sm font-semibold text-emerald-800 disabled:opacity-60 dark:border-emerald-900/50 dark:text-emerald-300"
-                >
-                  Continuous Auto-Fix
-                </button>
-                <button
-                  type="button"
                   onClick={() => void runAutomationAction("alert_only")}
                   disabled={busy || !generationJob}
                   className="rounded-lg border border-amber-300 px-3 py-2 text-sm font-semibold text-amber-800 disabled:opacity-60 dark:border-amber-900/50 dark:text-amber-300"
@@ -1652,9 +2019,10 @@ const ManualTestingPageContent = ({
                     Refresh Job
                   </button>
                 ) : null}
-              </div>
+                </div>
+              ) : null}
 
-              {generationJob ? (
+              {generationJob && aiViewTab !== "execute" ? (
                 <div className="space-y-3 rounded-lg border border-surface-300 p-4 dark:border-slate-700">
                   <p className="text-sm text-ink-700 dark:text-slate-200">
                     Job <code>{generationJob.id}</code> · status <span className="font-semibold">{generationJob.status}</span>
@@ -1815,11 +2183,19 @@ const ManualTestingPageContent = ({
                             <p className="text-sm font-semibold text-ink-900 dark:text-white">{item.title}</p>
                             <p className="text-sm text-ink-600 dark:text-slate-300">{item.useCase}</p>
                             <p className="mt-1 text-xs text-ink-600 dark:text-slate-300">Expected: {item.expectedResult}</p>
-                            <ul className="mt-2 list-disc pl-5 text-xs text-ink-700 dark:text-slate-200">
+                            <div className="mt-2 space-y-1 text-xs text-ink-700 dark:text-slate-200">
                               {item.steps.map((step, stepIndex) => (
-                                <li key={`${item.title}-step-${stepIndex}`}>{step}</li>
+                                <label key={`${item.title}-step-${stepIndex}`} className="flex items-start gap-2">
+                                  <input
+                                    type="checkbox"
+                                    disabled
+                                    aria-hidden="true"
+                                    className="mt-0.5 h-3.5 w-3.5 rounded border-slate-300 text-brand-600 opacity-60"
+                                  />
+                                  <span>{step}</span>
+                                </label>
                               ))}
-                            </ul>
+                            </div>
                           </div>
                         ))}
                       </div>
@@ -1832,21 +2208,21 @@ const ManualTestingPageContent = ({
                 </div>
               ) : null}
 
-              {loadResult ? (
+              {aiViewTab === "execute" && loadResult ? (
                 <div className="rounded-lg border border-surface-300 bg-white p-3 text-sm dark:border-slate-700 dark:bg-slate-900">
                   Loaded <span className="font-semibold">{loadResult.loadedCount}</span> generated tests at{" "}
                   <code>{loadResult.loadedAt}</code>.
                 </div>
               ) : null}
 
-              {prepareResult ? (
+              {aiViewTab === "execute" && prepareResult ? (
                 <div className="rounded-lg border border-emerald-300 bg-emerald-50 p-3 text-sm text-emerald-900 dark:border-emerald-900/50 dark:bg-emerald-950/30 dark:text-emerald-200">
                   AI run prepared for <code>{prepareResult.runId}</code> with{" "}
                   <span className="font-semibold">{prepareResult.selectedTestTypes.join(", ")}</span>.
                 </div>
               ) : null}
 
-              {executeResult ? (
+              {aiViewTab === "execute" && executeResult ? (
                 <div
                   className={
                     executeResult.status === "failed"
@@ -1882,8 +2258,104 @@ const ManualTestingPageContent = ({
                     <code>{executeResult.artifacts.traceRef || "pending"}</code>,{" "}
                     <code>{executeResult.artifacts.videoRef || "pending"}</code>
                   </p>
+                  <div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
+                    {resolveExecutionArtifactHref(executeResult.artifacts.reportRef ?? "") ? (
+                      <a
+                        href={resolveExecutionArtifactHref(executeResult.artifacts.reportRef ?? "") ?? undefined}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="rounded border border-surface-300 px-2 py-1 font-semibold text-ink-700 hover:bg-surface-100 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
+                      >
+                        Open Report
+                      </a>
+                    ) : null}
+                    {resolveExecutionArtifactHref(executeResult.artifacts.traceRef ?? "") ? (
+                      <a
+                        href={resolveExecutionArtifactHref(executeResult.artifacts.traceRef ?? "") ?? undefined}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="rounded border border-surface-300 px-2 py-1 font-semibold text-ink-700 hover:bg-surface-100 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
+                      >
+                        Open Trace
+                      </a>
+                    ) : null}
+                    {resolveExecutionArtifactHref(executeResult.artifacts.videoRef ?? "") ? (
+                      <a
+                        href={resolveExecutionArtifactHref(executeResult.artifacts.videoRef ?? "") ?? undefined}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="rounded border border-surface-300 px-2 py-1 font-semibold text-ink-700 hover:bg-surface-100 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
+                      >
+                        Open Video
+                      </a>
+                    ) : null}
+                    {runtimeStatus?.playwrightUiUrl ? (
+                      <a
+                        href={runtimeStatus.playwrightUiUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="rounded border border-emerald-300 px-2 py-1 font-semibold text-emerald-800 hover:bg-emerald-50 dark:border-emerald-900/50 dark:text-emerald-300 dark:hover:bg-emerald-950/20"
+                      >
+                        Open Playwright UI
+                      </a>
+                    ) : null}
+                  </div>
                   {aiPollError ? <p className="mt-1 text-xs">Status warning: {aiPollError}</p> : null}
                   {executeResult.error ? <> · Error: {executeResult.error}</> : null}
+                  {executionDiagnostics ? (
+                    <div className="mt-3 rounded-lg border border-surface-300 bg-white p-3 text-xs text-ink-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200">
+                      <p className="font-semibold">
+                        Execution Diagnostics · <span className="uppercase">{executionDiagnostics.category}</span>
+                      </p>
+                      <p className="mt-1">{executionDiagnostics.summary}</p>
+                      <p className="mt-1">
+                        Auto-fix support:{" "}
+                        <span className="font-semibold">{executionDiagnostics.autoFixSupported ? "yes" : "no"}</span>
+                      </p>
+                      <ul className="mt-2 list-disc pl-5">
+                        {executionDiagnostics.suggestedActions.map((item) => (
+                          <li key={item}>{item}</li>
+                        ))}
+                      </ul>
+                    </div>
+                  ) : null}
+                  {healingActivitySummary ? (
+                    <div className="mt-3 rounded-lg border border-emerald-300 bg-emerald-50 p-3 text-xs text-emerald-900 dark:border-emerald-900/50 dark:bg-emerald-950/30 dark:text-emerald-200">
+                      <p className="font-semibold">Healing Activity</p>
+                      <p className="mt-1">
+                        Proposals: {healingActivitySummary.total} · Applied:{" "}
+                        <span className="font-semibold">{healingActivitySummary.appliedCount}</span> · Failed:{" "}
+                        <span className="font-semibold">{healingActivitySummary.failedCount}</span> · Retest passed:{" "}
+                        <span className="font-semibold">{healingActivitySummary.retestPassedCount}</span> · Retest failed:{" "}
+                        <span className="font-semibold">{healingActivitySummary.retestFailedCount}</span>
+                      </p>
+                      {healingActivitySummary.latestAppliedAt ? (
+                        <p className="mt-1">
+                          Last applied at <code>{healingActivitySummary.latestAppliedAt}</code>
+                        </p>
+                      ) : null}
+                      {healingActivitySummary.affectedFiles.length > 0 ? (
+                        <p className="mt-1">
+                          Files healed: <code>{healingActivitySummary.affectedFiles.join(", ")}</code>
+                        </p>
+                      ) : null}
+                      {healingActivitySummary.recentApplied.length > 0 ? (
+                        <ul className="mt-2 list-disc pl-5">
+                          {healingActivitySummary.recentApplied.map((proposal) => (
+                            <li key={proposal.id}>
+                              <code>{proposal.filePath}</code> · {proposal.title}
+                              {proposal.retestStatus ? (
+                                <>
+                                  {" "}
+                                  · retest <span className="font-semibold">{proposal.retestStatus}</span>
+                                </>
+                              ) : null}
+                            </li>
+                          ))}
+                        </ul>
+                      ) : null}
+                    </div>
+                  ) : null}
                   <div className="mt-2">
                     <button
                       type="button"
@@ -1929,6 +2401,118 @@ const ManualTestingPageContent = ({
                     </button>
                   </div>
                 </div>
+              ) : null}
+
+              {aiViewTab === "history" ? (
+                <>
+                  <div className="rounded-lg border border-surface-300 bg-white p-4 text-sm dark:border-slate-700 dark:bg-slate-900">
+                    <p className="text-sm font-semibold text-ink-900 dark:text-white">Flakiness Dashboard</p>
+                    {!aiFlakinessDashboard.hasData ? (
+                      <p className="mt-1 text-xs text-ink-600 dark:text-slate-300">{aiFlakinessDashboard.reason}</p>
+                    ) : (
+                      <>
+                        <p className="mt-1 text-xs text-ink-600 dark:text-slate-300">
+                          AI run stability score <span className="font-semibold">{aiFlakinessDashboard.score}/100</span>{" "}
+                          across <span className="font-semibold">{aiFlakinessDashboard.runCount}</span> runs.
+                        </p>
+                        <p className="mt-1 text-xs text-ink-600 dark:text-slate-300">
+                          Unstable transitions {aiFlakinessDashboard.unstableTransitions} · Pass-after-failure{" "}
+                          {aiFlakinessDashboard.passAfterFailure} · Fail-after-pass{" "}
+                          {aiFlakinessDashboard.failAfterPass} · Failure rate{" "}
+                          {aiFlakinessDashboard.failureRatePercent}%
+                        </p>
+                      </>
+                    )}
+                  </div>
+
+                  <div className="rounded-lg border border-emerald-300 bg-emerald-50 p-4 text-sm text-emerald-900 dark:border-emerald-900/50 dark:bg-emerald-950/30 dark:text-emerald-200">
+                    <p className="font-semibold">Self-Healing Timeline</p>
+                    {healingActivitySummary ? (
+                      <>
+                        <p className="mt-1 text-xs">
+                          Proposals {healingActivitySummary.total} · Applied {healingActivitySummary.appliedCount} · Failed{" "}
+                          {healingActivitySummary.failedCount} · Retest passed{" "}
+                          {healingActivitySummary.retestPassedCount} · Retest failed{" "}
+                          {healingActivitySummary.retestFailedCount}
+                        </p>
+                        {healingActivitySummary.latestAppliedAt ? (
+                          <p className="mt-1 text-xs">
+                            Last applied at <code>{healingActivitySummary.latestAppliedAt}</code>
+                          </p>
+                        ) : null}
+                        {healingActivitySummary.affectedFiles.length > 0 ? (
+                          <p className="mt-1 text-xs">
+                            Files healed: <code>{healingActivitySummary.affectedFiles.join(", ")}</code>
+                          </p>
+                        ) : null}
+                        {healingActivitySummary.recentApplied.length > 0 ? (
+                          <ul className="mt-2 list-disc pl-5 text-xs">
+                            {healingActivitySummary.recentApplied.map((proposal) => (
+                              <li key={proposal.id}>
+                                <code>{proposal.filePath}</code> · {proposal.title}
+                                {proposal.retestStatus ? (
+                                  <>
+                                    {" "}
+                                    · retest <span className="font-semibold">{proposal.retestStatus}</span>
+                                  </>
+                                ) : null}
+                              </li>
+                            ))}
+                          </ul>
+                        ) : null}
+                      </>
+                    ) : (
+                      <p className="mt-1 text-xs">No healing activity captured for current selection.</p>
+                    )}
+                  </div>
+
+                  <div className="rounded-lg border border-surface-300 bg-white p-4 dark:border-slate-700 dark:bg-slate-900">
+                    <div className="flex items-center justify-between">
+                      <h3 className="text-sm font-semibold uppercase tracking-wide text-ink-500 dark:text-slate-400">
+                        AI Run History
+                      </h3>
+                      <button
+                        type="button"
+                        onClick={() => void loadRunHistory()}
+                        disabled={busy || runHistoryLoading || !selectedSuiteId}
+                        className="rounded-lg border border-surface-300 px-2 py-1 text-xs font-semibold text-ink-700 disabled:opacity-60 dark:border-slate-700 dark:text-slate-200"
+                      >
+                        Refresh Runs
+                      </button>
+                    </div>
+                    {runHistoryLoading ? (
+                      <p className="mt-2 text-xs text-ink-600 dark:text-slate-300">Loading runs...</p>
+                    ) : aiRunHistory.length === 0 ? (
+                      <p className="mt-2 text-xs text-ink-600 dark:text-slate-300">No AI runs found for selected suite.</p>
+                    ) : (
+                      <div className="mt-2 max-h-64 space-y-2 overflow-auto">
+                        {aiRunHistory.map((run) => (
+                          <div
+                            key={run.id}
+                            className="flex items-center justify-between gap-2 rounded-lg border border-surface-200 bg-white px-2 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-900"
+                          >
+                            <div>
+                              <p className="font-semibold text-ink-900 dark:text-white">
+                                <code>{run.id}</code>
+                              </p>
+                              <p className="text-ink-600 dark:text-slate-300">
+                                {run.status} · {new Date(run.createdAt).toLocaleString()}
+                              </p>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => void openRunFromHistory(run.id, run.status)}
+                              disabled={busy}
+                              className="rounded-lg border border-brand-300 px-2 py-1 text-xs font-semibold text-brand-700 disabled:opacity-60 dark:border-brand-700 dark:text-brand-300"
+                            >
+                              Open
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </>
               ) : null}
             </>
           )}
@@ -2463,7 +3047,7 @@ date: 2026-03-28
                       </button>
                     </div>
                     {selectedCase.result?.testedBy || selectedCase.result?.completedAt ? (
-                      <p className="text-xs text-ink-600 dark:text-slate-300">
+                      <p className="text-xs text-ink-600 dark:text-slate-300" data-testid="qa-tester-summary">
                         Tester: <span className="font-semibold">{selectedCase.result?.testedBy ?? "n/a"}</span>{" "}
                         {selectedCase.result?.completedAt ? (
                           <>

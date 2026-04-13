@@ -46,6 +46,7 @@ export class UserManagementPage {
   async goto(): Promise<void> {
     await this.page.goto("/admin/users");
     await expect(this.page).toHaveURL(/\/admin\/users/);
+    await expect(this.refreshUsers).toBeVisible();
   }
 
   userRow(email: string): Locator {

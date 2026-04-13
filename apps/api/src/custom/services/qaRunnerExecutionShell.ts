@@ -1,4 +1,30 @@
-import { exec } from "node:child_process";
+import { exec, execSync } from "node:child_process";
+
+const XVFB_RUN_CHECK_COMMAND = "command -v xvfb-run >/dev/null 2>&1";
+let cachedXvfbRunAvailable: boolean | null = null;
+
+const isXvfbRunAvailable = (): boolean => {
+  if (cachedXvfbRunAvailable !== null) {
+    return cachedXvfbRunAvailable;
+  }
+  try {
+    execSync(XVFB_RUN_CHECK_COMMAND, { stdio: "ignore" });
+    cachedXvfbRunAvailable = true;
+    return true;
+  } catch {
+    cachedXvfbRunAvailable = false;
+    return false;
+  }
+};
+
+export const shouldWrapQaCommandWithXvfb = (input: {
+  platform: NodeJS.Platform;
+  display?: string;
+  xvfbRunAvailable: boolean;
+}): boolean => input.platform === "linux" && !input.display && input.xvfbRunAvailable;
+
+export const wrapQaCommandWithXvfb = (command: string): string =>
+  `xvfb-run -a sh -lc ${JSON.stringify(command)}`;
 
 export const runQaShellCommand = (
   command: string,
@@ -8,8 +34,15 @@ export const runQaShellCommand = (
   },
 ): Promise<{ stdout: string; stderr: string; exitCode: number | null }> =>
   new Promise((resolve, reject) => {
+    const resolvedCommand = shouldWrapQaCommandWithXvfb({
+      platform: process.platform,
+      display: process.env.DISPLAY,
+      xvfbRunAvailable: isXvfbRunAvailable(),
+    })
+      ? wrapQaCommandWithXvfb(command)
+      : command;
     const child = exec(
-      command,
+      resolvedCommand,
       {
         cwd: input.cwd,
         timeout: input.timeoutMs,

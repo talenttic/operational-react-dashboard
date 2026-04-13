@@ -247,6 +247,7 @@ export class SqliteUserStore {
   }
 
   deleteUserById(id: string): boolean {
+    this.db.prepare("DELETE FROM password_resets WHERE user_id = ?").run(id);
     const result = this.db.prepare("DELETE FROM app_users WHERE id = ?").run(id);
     return Number(result.changes ?? 0) > 0;
   }

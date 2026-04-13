@@ -57,6 +57,7 @@ test.describe("QA Generated Scaffold - Internal QA Module", () => {
     await qaPage.gotoAi();
     await expect(qaPage.qaRunnerHeading).toBeVisible();
     await expect(qaPage.aiModePrompt).toBeVisible();
+    await qaPage.expandTechnicalRuntimeDetails();
     await expect(qaPage.evidenceStorageLine).toContainText(/metadata_only/i);
     await expect(qaPage.executionIsolationLine).toContainText(/local_worker/i);
     await expect(qaPage.extractionTimingLine).toContainText(/in_repo_until_v1/i);

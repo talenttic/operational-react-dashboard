@@ -15,22 +15,26 @@ export class WebhooksPage {
   readonly overviewButton: Locator;
   readonly settingsButton: Locator;
   readonly infoButton: Locator;
+  readonly deleteConfirmButton: Locator;
+  readonly deleteCancelButton: Locator;
 
   constructor(page: Page) {
     this.page = page;
-    this.sectionHeader = page.locator('h1');
-    this.createEndpointButton = page.getByRole('button', { name: /Create Endpoint/i });
-    this.nameInput = page.locator('input[type="text"]').first();
-    this.urlInput = page.locator('input[type="url"]');
-    this.providerSelect = page.locator('select');
-    this.eventFiltersInput = page.locator('input[type="text"]').nth(1);
-    this.secretInput = page.locator('input[type="password"]');
-    this.maxAttemptsInput = page.locator('input[type="number"]');
-    this.endpointsTable = page.locator('table').first();
-    this.deliveriesTable = page.locator('table').nth(1);
-    this.overviewButton = page.getByRole('button', { name: /Overview/i });
-    this.settingsButton = page.getByRole('button', { name: /Settings/i });
-    this.infoButton = page.getByRole('button', { name: /App Info/i });
+    this.sectionHeader = page.getByRole('main').getByRole('heading', { name: 'Webhooks', exact: true });
+    this.createEndpointButton = page.getByTestId('webhooks-create');
+    this.nameInput = page.getByTestId('webhooks-name');
+    this.urlInput = page.getByTestId('webhooks-url');
+    this.providerSelect = page.getByTestId('webhooks-provider');
+    this.eventFiltersInput = page.getByTestId('webhooks-event-filters');
+    this.secretInput = page.getByTestId('webhooks-secret');
+    this.maxAttemptsInput = page.getByTestId('webhooks-max-attempts');
+    this.endpointsTable = page.getByTestId('webhooks-endpoints-table');
+    this.deliveriesTable = page.getByTestId('webhooks-deliveries-table');
+    this.overviewButton = page.getByTestId('webhooks-nav-overview');
+    this.settingsButton = page.getByTestId('webhooks-nav-settings');
+    this.infoButton = page.getByTestId('webhooks-nav-info');
+    this.deleteConfirmButton = page.getByTestId('webhooks-delete-confirm');
+    this.deleteCancelButton = page.getByTestId('webhooks-delete-cancel');
   }
 
   async goto() {
@@ -80,11 +84,11 @@ export class WebhooksPage {
   }
 
   async confirmDelete() {
-    await this.page.getByRole('button', { name: /^Delete$/i }).click();
+    await this.deleteConfirmButton.click();
   }
 
   async cancelDelete() {
-    await this.page.getByRole('button', { name: /Cancel/i }).click();
+    await this.deleteCancelButton.click();
   }
 
   async selectOverviewSection() {

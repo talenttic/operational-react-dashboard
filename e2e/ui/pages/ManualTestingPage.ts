@@ -13,8 +13,8 @@ export class ManualTestingPage {
     this.aiModeButton = page.getByRole('button', { name: 'AI Mode', exact: true });
     this.promptInput = page.getByPlaceholder('Example: Trello -> AI/RAG -> InDesign -> Canto pipeline runs.');
     this.routeScopeInput = page.getByPlaceholder('route scope (comma separated)');
-    this.generateTestsButton = page.getByRole('button', { name: 'Generate Tests', exact: true });
-    this.loadTestsButton = page.getByRole('button', { name: 'Load Tests', exact: true });
+    this.generateTestsButton = page.getByRole('button', { name: /Generate Tests|Run Tests \(Prepare \+ Execute\)|2\) Run Tests \(Prepare \+ Execute\)|Run tests with AI/ });
+    this.loadTestsButton = page.getByRole('button', { name: /Load Tests|Load Existing Suite|1\) Load Existing Suite|Step 1: Load existing Playwright suite/ });
   }
 
   async goto() {
@@ -36,6 +36,16 @@ export class ManualTestingPage {
   }
 
   async generateTests() {
+    await this.generateTestsButton.waitFor({ state: "visible", timeout: 10000 });
+    const loadExistingSuiteButton = this.page.getByRole('button', {
+      name: /Load Existing Suite|Step 1: Load existing Playwright suite|1\) Load Existing Suite/,
+    });
+    if (await loadExistingSuiteButton.isVisible().catch(() => false)) {
+      if (!(await loadExistingSuiteButton.isDisabled().catch(() => true))) {
+        await loadExistingSuiteButton.click();
+      }
+    }
+    await expect(this.generateTestsButton).toBeEnabled({ timeout: 15000 });
     await this.generateTestsButton.click();
   }
 
@@ -48,6 +58,6 @@ export class ManualTestingPage {
   }
 
   async expectLoadedTestsBanner() {
-    await expect(this.page.locator('div', { hasText: 'generated tests at' }).first()).toBeVisible({ timeout: 15000 });
+    await expect(this.page.locator('div', { hasText: /generated tests at|Loaded tests:/i }).first()).toBeVisible({ timeout: 15000 });
   }
 }

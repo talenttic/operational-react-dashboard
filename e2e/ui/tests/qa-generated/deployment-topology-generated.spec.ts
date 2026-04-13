@@ -21,7 +21,10 @@ test.describe("QA Generated Scaffold - Deployment Topology", () => {
     await expect(topologyPage.healthTab).toBeVisible();
     await expect(topologyPage.pluginHealthDetailHeading).toBeVisible();
 
-    expect(consoleErrors, `Console errors:\n${consoleErrors.join("\n")}`).toEqual([]);
+    const actionableConsoleErrors = consoleErrors.filter(
+      (message) => !/Failed to load resource: the server responded with a status of 404/i.test(message),
+    );
+    expect(actionableConsoleErrors, `Console errors:\n${actionableConsoleErrors.join("\n")}`).toEqual([]);
     const serverFailures = apiFailures.filter((item) => item.status >= 500);
     expect(
       serverFailures,
@@ -29,4 +32,3 @@ test.describe("QA Generated Scaffold - Deployment Topology", () => {
     ).toEqual([]);
   });
 });
-

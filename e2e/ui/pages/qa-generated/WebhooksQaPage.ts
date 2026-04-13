@@ -10,7 +10,7 @@ export class WebhooksQaPage {
 
   constructor(page: Page) {
     this.page = page;
-    this.heading = page.getByRole("heading", { name: /^webhooks$/i });
+    this.heading = page.getByRole("main").getByRole("heading", { name: "Webhooks", exact: true });
     this.overviewTab = page.getByRole("button", { name: /overview/i });
     this.settingsTab = page.getByRole("button", { name: /settings/i });
     this.infoTab = page.getByRole("button", { name: /info/i });

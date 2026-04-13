@@ -43,6 +43,18 @@ Result is exposed by:
   - QA AI mode toggles: `QA_RUNNER_AI_ENABLED=true`, `QA_RUNNER_PLAYWRIGHT_UI_ENABLED=true`.
   - When `QA_RUNNER_PLAYWRIGHT_UI_ENABLED=false`, AI Playwright bridge endpoints are disabled (`/runs/:runId/ai/prepare`, `/runs/:runId/ai/execute`, and execution status route).
   - QA AI execute runner mode: `QA_RUNNER_PLAYWRIGHT_EXECUTION_MODE=stub|shell`, timeout `QA_RUNNER_PLAYWRIGHT_TIMEOUT_MS=120000`, optional monorepo command root `QA_RUNNER_WORKSPACE_ROOT=/abs/path/to/repo`.
+  - QA Runner AI Mode UI now shows execution diagnostics and healing activity in-run:
+    - Classifies failures (`infrastructure`, `selector`, `timing`, `assertion`, `permission`, `unknown`).
+    - Shows whether auto-fix is supported for the detected class.
+    - Summarizes applied fix proposals and affected file paths so users can see what changed.
+    - Infrastructure failures are surfaced with actionable guidance and are not auto-edited.
+  - QA AI manual checklist execution (Playwright-driven step runner):
+    - Endpoint: `POST /plugin/qa/runs/:runId/ai/execute`
+    - Purpose: Execute markdown checklist steps in a run and auto-mark steps pass/fail.
+    - Runner command always enforces explicit config: `--config=playwright.config.ts`
+    - Playwright UI link target for watch-only panel: `QA_RUNNER_PLAYWRIGHT_UI_URL` (default `http://127.0.0.1:9323`)
+    - Credentials for AI-driven login steps: `E2E_EMAIL`, `E2E_PASSWORD`
+    - Headless Linux support: when `DISPLAY` is missing, Playwright UI is wrapped with `xvfb-run -a` automatically (requires `xvfb-run` installed).
   - Intelligent review metadata labels (persisted with generated suggestions): `QA_RUNNER_SUGGESTION_PROVIDER`, `QA_RUNNER_SUGGESTION_MODEL`, `QA_RUNNER_SUGGESTION_MODE=heuristic|llm|hybrid`.
   - Optional unattended alert-only automation scheduler:
     - `QA_RUNNER_SCHEDULE_ALERT_ONLY_ENABLED=true|false` (default `false`)

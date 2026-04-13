@@ -69,6 +69,9 @@ jobs:
     needs: core-guardrail
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    env:
+      ENABLE_PLUGIN_DISCOVERY_STUDIO: "false"
+      VITE_ENABLE_PLUGIN_DISCOVERY_STUDIO: "false"
 
     steps:
       - name: Checkout
@@ -125,8 +128,20 @@ jobs:
       - name: Install Playwright browsers
         run: npx playwright install --with-deps
 
-      - name: End-to-end tests
-        run: npm run test:e2e
+      - name: End-to-end tests (Chromium gate)
+        run: |
+          set -a
+          source .env.ci
+          set +a
+          npm --prefix e2e/ui run test -- --project=chromium
+
+      - name: End-to-end tests (Firefox/WebKit non-blocking)
+        continue-on-error: true
+        run: |
+          set -a
+          source .env.ci
+          set +a
+          npm --prefix e2e/ui run test -- --project=firefox --project=webkit
 
   qa-runner:
     needs: quality

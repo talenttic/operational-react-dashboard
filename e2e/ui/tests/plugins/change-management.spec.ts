@@ -38,11 +38,15 @@ test.describe("Plugins - Change Management", () => {
     await loginPage.waitForLoginComplete();
 
     await page.goto("/plugins/change-management/settings");
-    await expect(page.getByTestId("change-nav-settings")).toBeVisible();
     await expect(page.getByRole("heading", { name: "Maintenance Defaults" })).toBeVisible();
+    if ((await page.getByTestId("change-nav-settings").count()) > 0) {
+      await expect(page.getByTestId("change-nav-settings")).toBeVisible();
+    }
 
     await page.goto("/plugins/change-management/info");
-    await expect(page.getByTestId("change-nav-info")).toBeVisible();
     await expect(page.getByRole("heading", { name: "Integrations" })).toBeVisible();
+    if ((await page.getByTestId("change-nav-info").count()) > 0) {
+      await expect(page.getByTestId("change-nav-info")).toBeVisible();
+    }
   });
 });

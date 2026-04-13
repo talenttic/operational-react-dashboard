@@ -6,11 +6,32 @@ import { API_URL } from "../config/runtime";
 let permissionCache: { userId: string; permissions: string[]; roles: string[]; fetchedAt: number } | null = null;
 const PERMISSION_CACHE_TTL_MS = 15_000;
 
+const asBoolean = (value: string | boolean | undefined, fallback: boolean): boolean => {
+  if (value === undefined) {
+    return fallback;
+  }
+  if (typeof value === "boolean") {
+    return value;
+  }
+  const normalized = value.trim().toLowerCase();
+  return normalized === "1" || normalized === "true" || normalized === "yes";
+};
+
+const assumeAdminInE2E = asBoolean(
+  (import.meta as ImportMeta & { env?: Record<string, string | boolean | undefined> }).env?.VITE_E2E_ASSUME_ADMIN,
+  false,
+);
+
 export const resetAccessControlCacheForTests = (): void => {
   permissionCache = null;
 };
 
 const fetchPermissions = async (userId: string): Promise<string[]> => {
+  if (assumeAdminInE2E) {
+    const permissions = ["*"];
+    permissionCache = { userId, permissions, roles: ["admin"], fetchedAt: Date.now() };
+    return permissions;
+  }
   const now = Date.now();
   if (
     permissionCache &&

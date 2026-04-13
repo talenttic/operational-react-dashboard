@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { WebhooksPage } from '../../pages/WebhooksPage';
+import { LoginPage } from '../../pages/LoginPage';
 
 const e2eEmail = process.env.E2E_EMAIL || 'admin@enterprise.local';
 const e2ePassword = process.env.E2E_PASSWORD || 'admin123!';
@@ -11,105 +12,93 @@ test.describe('Webhooks Plugin', () => {
     webhooksPage = new WebhooksPage(page);
     
     // Login before each test
-    await page.goto('/login');
-    await page.fill('input[type="email"]', e2eEmail);
-    await page.fill('input[type="password"]', e2ePassword);
-    await page.click('button[type="submit"]');
-    await page.waitForURL('/');
+    const loginPage = new LoginPage(page);
+    await loginPage.login(e2eEmail, e2ePassword);
+    await loginPage.waitForLoginComplete();
   });
 
   test('should display webhooks page', async ({ page }) => {
-    await page.goto('/plugins/webhooks');
-    await expect(page.locator('h1')).toContainText('Webhooks');
+    await webhooksPage.goto();
+    await webhooksPage.waitForLoad();
+    await expect(webhooksPage.sectionHeader).toBeVisible();
   });
 
   test('should create a new webhook endpoint', async ({ page }) => {
-    await page.goto('/plugins/webhooks');
-    
-    // Fill in the form
-    await page.fill('input[placeholder*="Name"]', 'Test Webhook');
-    await page.fill('input[type="url"]', 'https://example.com/webhook');
-    
-    // Click create button
-    await page.click('button:has-text("Create Endpoint")');
-    
-    // Verify success message
-    await expect(page.locator('text=Webhook endpoint created')).toBeVisible();
+    await webhooksPage.goto();
+    await webhooksPage.waitForLoad();
+
+    const endpointName = `Test Webhook ${Date.now()}`;
+    await webhooksPage.createEndpoint(endpointName, 'https://example.com/webhook');
+
+    await expect(page.getByText('Webhook endpoint created.')).toBeVisible();
+    await expect(webhooksPage.endpointsTable.locator('tbody tr', { hasText: endpointName })).toBeVisible();
   });
 
   test('should toggle webhook endpoint enabled/disabled', async ({ page }) => {
-    await page.goto('/plugins/webhooks');
-    
-    // Wait for endpoints to load
-    await page.waitForSelector('table');
-    
-    // Find and click the Enable/Disable button
-    const toggleButton = page.locator('button:has-text("Disable"), button:has-text("Enable")').first();
-    await toggleButton.click();
-    
-    // Verify success message
-    await expect(page.locator('text=Endpoint')).toBeVisible();
+    await webhooksPage.goto();
+    await webhooksPage.waitForLoad();
+
+    const rows = webhooksPage.endpointsTable.locator('tbody tr');
+    if ((await rows.count()) === 0) {
+      await webhooksPage.createEndpoint(`Toggle Webhook ${Date.now()}`, 'https://example.com/webhook');
+      await expect(page.getByText('Webhook endpoint created.')).toBeVisible();
+    }
+
+    await webhooksPage.endpointsTable.getByTestId('webhooks-toggle').first().click();
+    await expect(page.getByText(/Endpoint (enabled|disabled)\./)).toBeVisible();
   });
 
   test('should delete webhook endpoint with confirmation', async ({ page }) => {
-    await page.goto('/plugins/webhooks');
-    
-    // Wait for endpoints to load
-    await page.waitForSelector('table');
-    
-    // Find and click the Delete button
-    const deleteButton = page.locator('button:has-text("Delete")').first();
-    await deleteButton.click();
-    
-    // Verify confirmation dialog appears
-    await expect(page.locator('text=Delete Webhook Endpoint')).toBeVisible();
-    
-    // Click confirm delete
-    await page.click('button:has-text("Delete"):not(:has-text("Delete Webhook"))');
-    
-    // Verify success message
-    await expect(page.locator('text=Endpoint deleted')).toBeVisible();
+    await webhooksPage.goto();
+    await webhooksPage.waitForLoad();
+
+    const rows = webhooksPage.endpointsTable.locator('tbody tr');
+    if ((await rows.count()) === 0) {
+      await webhooksPage.createEndpoint(`Delete Webhook ${Date.now()}`, 'https://example.com/webhook');
+      await expect(page.getByText('Webhook endpoint created.')).toBeVisible();
+    }
+
+    await webhooksPage.endpointsTable.getByTestId('webhooks-delete').first().click();
+    await expect(page.getByText('Delete Webhook Endpoint')).toBeVisible();
+    await webhooksPage.confirmDelete();
+    await expect(page.getByText('Endpoint deleted.')).toBeVisible();
   });
 
   test('should send test webhook', async ({ page }) => {
-    await page.goto('/plugins/webhooks');
-    
-    // Wait for endpoints to load
-    await page.waitForSelector('table');
-    
-    // Find and click the Test button
-    const testButton = page.locator('button:has-text("Test")').first();
-    await testButton.click();
-    
-    // Verify success message
-    await expect(page.locator('text=Test webhook queued')).toBeVisible();
+    await webhooksPage.goto();
+    await webhooksPage.waitForLoad();
+
+    const rows = webhooksPage.endpointsTable.locator('tbody tr');
+    if ((await rows.count()) === 0) {
+      await webhooksPage.createEndpoint(`Test Webhook ${Date.now()}`, 'https://example.com/webhook');
+      await expect(page.getByText('Webhook endpoint created.')).toBeVisible();
+    }
+
+    await webhooksPage.endpointsTable.getByTestId('webhooks-test').first().click();
+    await expect(page.getByText('Test webhook queued.')).toBeVisible();
   });
 
   test('should navigate between sections', async ({ page }) => {
-    await page.goto('/plugins/webhooks');
-    
-    // Click Settings section
-    await page.click('button:has-text("Settings")');
-    await expect(page.locator('text=Webhook Plugin Settings')).toBeVisible();
-    
-    // Click App Info section
-    await page.click('button:has-text("App Info")');
-    await expect(page.locator('text=About This Plugin')).toBeVisible();
-    
-    // Click Overview section
-    await page.click('button:has-text("Overview")');
-    await expect(page.locator('text=Create endpoint')).toBeVisible();
+    await webhooksPage.goto();
+    await webhooksPage.waitForLoad();
+
+    await webhooksPage.selectSettingsSection();
+    await expect(page.getByRole('heading', { name: 'Webhook Plugin Settings' })).toBeVisible();
+
+    await webhooksPage.selectInfoSection();
+    await expect(page.getByRole('heading', { name: 'About This Plugin' })).toBeVisible();
+
+    await webhooksPage.selectOverviewSection();
+    await expect(page.getByRole('heading', { name: 'Create endpoint' })).toBeVisible();
   });
 
   test('should display webhook deliveries', async ({ page }) => {
-    await page.goto('/plugins/webhooks');
-    
-    // Wait for deliveries table to load
-    await page.waitForSelector('table');
-    
-    // Verify deliveries table headers
-    await expect(page.locator('th:has-text("Endpoint")')).toBeVisible();
-    await expect(page.locator('th:has-text("Event")')).toBeVisible();
-    await expect(page.locator('th:has-text("Status")')).toBeVisible();
+    await webhooksPage.goto();
+    await webhooksPage.waitForLoad();
+
+    await expect(webhooksPage.deliveriesTable).toBeVisible();
+    await expect(webhooksPage.deliveriesTable.getByRole('columnheader', { name: 'Endpoint' })).toBeVisible();
+    await expect(webhooksPage.deliveriesTable.getByRole('columnheader', { name: 'Event' })).toBeVisible();
+    await expect(webhooksPage.deliveriesTable.getByRole('columnheader', { name: 'Status' })).toBeVisible();
   });
 });

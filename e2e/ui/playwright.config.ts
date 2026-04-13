@@ -47,17 +47,38 @@ export default defineConfig({
       dependencies: ['setup'],
     },
   ],
-  webServer: process.env.CI || !MANAGED_WEBSERVERS_ENABLED
-      ? undefined
-      : [
+  webServer: !MANAGED_WEBSERVERS_ENABLED
+    ? undefined
+    : [
         {
-          command: `cd ../.. && PORT=${E2E_API_PORT} WEB_URL=${E2E_BASE_URL} npm run dev:api`,
+          command: [
+            `PORT=${E2E_API_PORT}`,
+            `WEB_URL=${E2E_BASE_URL}`,
+            `AUTH_PROVIDERS=${process.env.AUTH_PROVIDERS || "direct"}`,
+            `DIRECT_AUTH_EMAIL=${process.env.DIRECT_AUTH_EMAIL || "admin@enterprise.local"}`,
+            `DIRECT_AUTH_PASSWORD=${process.env.DIRECT_AUTH_PASSWORD || "admin123!"}`,
+            `TEMPLATE_MODE=${process.env.TEMPLATE_MODE || "false"}`,
+            `ENABLE_PLUGIN_DISCOVERY_STUDIO=${process.env.ENABLE_PLUGIN_DISCOVERY_STUDIO || "false"}`,
+            `RATE_LIMIT_ENABLED=${process.env.RATE_LIMIT_ENABLED || "false"}`,
+            `npm run dev:api`,
+          ].join(" "),
+          cwd: '../..',
           url: `${E2E_API_URL}/health`,
           reuseExistingServer: REUSE_EXISTING_SERVER,
           timeout: 120 * 1000,
         },
         {
-          command: `cd ../.. && VITE_API_URL=${E2E_API_URL} VITE_ENABLE_MANUAL_TEST_DOCS=true VITE_QA_RUNNER_AI_ENABLED=true npm run dev -w @enterprise/web -- --port ${E2E_WEB_PORT}`,
+          command: [
+            `VITE_API_URL=${E2E_API_URL}`,
+            `VITE_ENABLE_MANUAL_TEST_DOCS=${process.env.VITE_ENABLE_MANUAL_TEST_DOCS || "true"}`,
+            `VITE_QA_RUNNER_AI_ENABLED=${process.env.VITE_QA_RUNNER_AI_ENABLED || "true"}`,
+            `VITE_TEMPLATE_MODE=${process.env.VITE_TEMPLATE_MODE || "false"}`,
+            `VITE_ENABLE_PLUGIN_DISCOVERY_STUDIO=${process.env.VITE_ENABLE_PLUGIN_DISCOVERY_STUDIO || "false"}`,
+            `VITE_E2E_FORCE_PLUGINS_ACTIVE=${process.env.VITE_E2E_FORCE_PLUGINS_ACTIVE || "true"}`,
+            `VITE_E2E_ASSUME_ADMIN=${process.env.VITE_E2E_ASSUME_ADMIN || "true"}`,
+            `npm run dev -w @enterprise/web -- --port ${E2E_WEB_PORT}`,
+          ].join(" "),
+          cwd: '../..',
           url: E2E_BASE_URL,
           reuseExistingServer: REUSE_EXISTING_SERVER,
           timeout: 120 * 1000,

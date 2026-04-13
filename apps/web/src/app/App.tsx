@@ -36,6 +36,23 @@ import { DiscoveryStudioPage } from "../custom/pages/DiscoveryStudioPage";
 import { DiscoveryPrivacyPage } from "../custom/pages/DiscoveryPrivacyPage";
 import { DiscoveryLogoutPage } from "../custom/pages/DiscoveryLogoutPage";
 
+const asBoolean = (value: string | boolean | undefined, fallback: boolean): boolean => {
+  if (value === undefined) {
+    return fallback;
+  }
+  if (typeof value === "boolean") {
+    return value;
+  }
+  const normalized = value.trim().toLowerCase();
+  return normalized === "1" || normalized === "true" || normalized === "yes";
+};
+
+const forcePluginsActive = asBoolean(
+  (import.meta as ImportMeta & { env?: Record<string, string | boolean | undefined> }).env
+    ?.VITE_E2E_FORCE_PLUGINS_ACTIVE,
+  false,
+);
+
 const DashboardIcon = () => (
   <svg viewBox="0 0 24 24" aria-hidden="true" className="h-5 w-5 fill-current">
     <path d="M4 4.75A1.75 1.75 0 0 1 5.75 3h4.5A1.75 1.75 0 0 1 12 4.75v4.5A1.75 1.75 0 0 1 10.25 11h-4.5A1.75 1.75 0 0 1 4 9.25v-4.5Zm8 0A1.75 1.75 0 0 1 13.75 3h4.5A1.75 1.75 0 0 1 20 4.75v4.5A1.75 1.75 0 0 1 18.25 11h-4.5A1.75 1.75 0 0 1 12 9.25v-4.5Zm-8 10A1.75 1.75 0 0 1 5.75 13h4.5A1.75 1.75 0 0 1 12 14.75v4.5A1.75 1.75 0 0 1 10.25 21h-4.5A1.75 1.75 0 0 1 4 19.25v-4.5Zm8 0A1.75 1.75 0 0 1 13.75 13h4.5A1.75 1.75 0 0 1 20 14.75v4.5A1.75 1.75 0 0 1 18.25 21h-4.5A1.75 1.75 0 0 1 12 19.25v-4.5Z" />
@@ -1116,6 +1133,11 @@ export const App = () => {
     }
 
     if (!getSession()?.user) {
+      return;
+    }
+
+    if (forcePluginsActive) {
+      setPluginStatuses({});
       return;
     }
 

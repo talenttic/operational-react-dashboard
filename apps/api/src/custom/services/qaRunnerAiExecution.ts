@@ -25,6 +25,12 @@ export const normalizeQaPlaywrightCommand = (workspaceRoot: string, command: str
     return buildE2eUiTestCommand(workspaceRoot, grepPatternRaw || undefined);
   }
 
+  if (trimmed.includes("npm --prefix") && trimmed.includes(" run test")) {
+    const grepMatch = trimmed.match(/--grep\s+("([^"]+)"|'([^']+)'|([^\s]+))/);
+    const grepPatternRaw = grepMatch?.[2] ?? grepMatch?.[3] ?? grepMatch?.[4] ?? "";
+    return buildE2eUiTestCommand(workspaceRoot, grepPatternRaw || undefined);
+  }
+
   if (trimmed.includes("--ui")) {
     return trimmed.replace(/\s--ui\b/g, "").trim() || fallback;
   }

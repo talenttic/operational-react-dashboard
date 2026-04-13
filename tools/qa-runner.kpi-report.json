@@ -1,0 +1,33 @@
+{
+  "generatedAt": "2026-04-11T10:12:34.022Z",
+  "window": {
+    "from": "",
+    "to": "",
+    "days": 0
+  },
+  "selfHealingReduction": {
+    "baselineFlakyFailRate": 0,
+    "currentFlakyFailRate": 0,
+    "value": 1,
+    "threshold": 0.6,
+    "pass": true
+  },
+  "manualGuideConfidence": {
+    "value": 0,
+    "threshold": 0.85,
+    "criticalSuiteFloor": 0.75,
+    "criticalSuiteMinObserved": 0,
+    "pass": false
+  },
+  "sample": {
+    "aiValidationFiles": 0,
+    "aiValidationSignals": 0,
+    "aiExecutionCount": 0
+  },
+  "overallPass": false,
+  "notes": [
+    "Baseline manifest missing flakiness records: /root/refine-react-dashboard/tools/qa-runner.manifest.baseline.json",
+    "No flaky failures detected in baseline or current dataset; self-healing reduction treated as passing.",
+    "No AI validation artifacts found under /root/refine-react-dashboard/e2e/generated"
+  ]
+}

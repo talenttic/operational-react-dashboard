@@ -1,0 +1,972 @@
+{
+  "config": {
+    "configFile": "/root/refine-react-dashboard/e2e/ui/playwright.config.ts",
+    "rootDir": "/root/refine-react-dashboard/e2e/ui/tests",
+    "forbidOnly": false,
+    "fullyParallel": true,
+    "globalSetup": null,
+    "globalTeardown": null,
+    "globalTimeout": 0,
+    "grep": {},
+    "grepInvert": null,
+    "maxFailures": 0,
+    "metadata": {
+      "actualWorkers": 1
+    },
+    "preserveOutput": "always",
+    "projects": [
+      {
+        "outputDir": "/root/refine-react-dashboard/e2e/ui/test-results",
+        "repeatEach": 1,
+        "retries": 0,
+        "metadata": {
+          "actualWorkers": 1
+        },
+        "id": "setup",
+        "name": "setup",
+        "testDir": "/root/refine-react-dashboard/e2e/ui/tests",
+        "testIgnore": [],
+        "testMatch": [
+          "/.*\\.setup\\.ts/"
+        ],
+        "timeout": 30000
+      },
+      {
+        "outputDir": "/root/refine-react-dashboard/e2e/ui/test-results",
+        "repeatEach": 1,
+        "retries": 0,
+        "metadata": {
+          "actualWorkers": 1
+        },
+        "id": "chromium",
+        "name": "chromium",
+        "testDir": "/root/refine-react-dashboard/e2e/ui/tests",
+        "testIgnore": [],
+        "testMatch": [
+          "**/*.@(spec|test).?(c|m)[jt]s?(x)"
+        ],
+        "timeout": 30000
+      },
+      {
+        "outputDir": "/root/refine-react-dashboard/e2e/ui/test-results",
+        "repeatEach": 1,
+        "retries": 0,
+        "metadata": {
+          "actualWorkers": 1
+        },
+        "id": "firefox",
+        "name": "firefox",
+        "testDir": "/root/refine-react-dashboard/e2e/ui/tests",
+        "testIgnore": [],
+        "testMatch": [
+          "**/*.@(spec|test).?(c|m)[jt]s?(x)"
+        ],
+        "timeout": 30000
+      },
+      {
+        "outputDir": "/root/refine-react-dashboard/e2e/ui/test-results",
+        "repeatEach": 1,
+        "retries": 0,
+        "metadata": {
+          "actualWorkers": 1
+        },
+        "id": "webkit",
+        "name": "webkit",
+        "testDir": "/root/refine-react-dashboard/e2e/ui/tests",
+        "testIgnore": [],
+        "testMatch": [
+          "**/*.@(spec|test).?(c|m)[jt]s?(x)"
+        ],
+        "timeout": 30000
+      }
+    ],
+    "quiet": false,
+    "reporter": [
+      [
+        "list"
+      ],
+      [
+        "json"
+      ]
+    ],
+    "reportSlowTests": {
+      "max": 5,
+      "threshold": 300000
+    },
+    "runAgents": "none",
+    "shard": null,
+    "tags": [],
+    "updateSnapshots": "missing",
+    "updateSourceMethod": "patch",
+    "version": "1.58.2",
+    "workers": 1,
+    "webServer": null
+  },
+  "suites": [
+    {
+      "title": "plugins/api-gateway-manager.spec.ts",
+      "file": "plugins/api-gateway-manager.spec.ts",
+      "column": 0,
+      "line": 0,
+      "specs": [],
+      "suites": [
+        {
+          "title": "Plugins - API Gateway Manager",
+          "file": "plugins/api-gateway-manager.spec.ts",
+          "line": 9,
+          "column": 6,
+          "specs": [
+            {
+              "title": "supports profile management, OpenAPI import, publish, policy update, and route test flows",
+              "ok": false,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 30000,
+                  "annotations": [],
+                  "expectedStatus": "passed",
+                  "projectId": "chromium",
+                  "projectName": "chromium",
+                  "results": [
+                    {
+                      "workerIndex": 0,
+                      "parallelIndex": 0,
+                      "status": "failed",
+                      "duration": 1529,
+                      "error": {
+                        "message": "Error: apiRequestContext.get: connect ECONNREFUSED 127.0.0.1:4301\nCall log:\n\u001b[2m  - → GET http://localhost:4301/plugin/api-gateway-manager/providers\u001b[22m\n\u001b[2m    - user-agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/145.0.7632.6 Safari/537.36\u001b[22m\n\u001b[2m    - accept: */*\u001b[22m\n\u001b[2m    - accept-encoding: gzip,deflate,br\u001b[22m\n\u001b[2m    - cookie: enterprise_session=68e10a16-8953-433a-9c29-50bbfb4aea9a; enterprise_csrf=03ef7138-287b-443a-9126-b25b49f2556d55ed6975-44c7-46ed-8a6f-33bc1db488b3\u001b[22m\n",
+                        "stack": "Error: apiRequestContext.get: connect ECONNREFUSED 127.0.0.1:4301\nCall log:\n\u001b[2m  - → GET http://localhost:4301/plugin/api-gateway-manager/providers\u001b[22m\n\u001b[2m    - user-agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/145.0.7632.6 Safari/537.36\u001b[22m\n\u001b[2m    - accept: */*\u001b[22m\n\u001b[2m    - accept-encoding: gzip,deflate,br\u001b[22m\n\u001b[2m    - cookie: enterprise_session=68e10a16-8953-433a-9c29-50bbfb4aea9a; enterprise_csrf=03ef7138-287b-443a-9126-b25b49f2556d55ed6975-44c7-46ed-8a6f-33bc1db488b3\u001b[22m\n\n    at /root/refine-react-dashboard/e2e/ui/tests/plugins/api-gateway-manager.spec.ts:168:50",
+                        "location": {
+                          "file": "/root/refine-react-dashboard/e2e/ui/tests/plugins/api-gateway-manager.spec.ts",
+                          "column": 50,
+                          "line": 168
+                        },
+                        "snippet": "  166 |     const apiRow = gatewayPage.apiRow(apiName);\n  167 |\n> 168 |     const providersResponse = await page.request.get(`${e2eApiUrl}/plugin/api-gateway-manager/providers`);\n      |                                                  ^\n  169 |     expect(providersResponse.ok()).toBeTruthy();\n  170 |     const providersJson = (await providersResponse.json()) as {\n  171 |       data?: Array<{ id: string; name: string }>;"
+                      },
+                      "errors": [
+                        {
+                          "location": {
+                            "file": "/root/refine-react-dashboard/e2e/ui/tests/plugins/api-gateway-manager.spec.ts",
+                            "column": 50,
+                            "line": 168
+                          },
+                          "message": "Error: apiRequestContext.get: connect ECONNREFUSED 127.0.0.1:4301\nCall log:\n\u001b[2m  - → GET http://localhost:4301/plugin/api-gateway-manager/providers\u001b[22m\n\u001b[2m    - user-agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/145.0.7632.6 Safari/537.36\u001b[22m\n\u001b[2m    - accept: */*\u001b[22m\n\u001b[2m    - accept-encoding: gzip,deflate,br\u001b[22m\n\u001b[2m    - cookie: enterprise_session=68e10a16-8953-433a-9c29-50bbfb4aea9a; enterprise_csrf=03ef7138-287b-443a-9126-b25b49f2556d55ed6975-44c7-46ed-8a6f-33bc1db488b3\u001b[22m\n\n\n  166 |     const apiRow = gatewayPage.apiRow(apiName);\n  167 |\n> 168 |     const providersResponse = await page.request.get(`${e2eApiUrl}/plugin/api-gateway-manager/providers`);\n      |                                                  ^\n  169 |     expect(providersResponse.ok()).toBeTruthy();\n  170 |     const providersJson = (await providersResponse.json()) as {\n  171 |       data?: Array<{ id: string; name: string }>;\n    at /root/refine-react-dashboard/e2e/ui/tests/plugins/api-gateway-manager.spec.ts:168:50"
+                        }
+                      ],
+                      "stdout": [],
+                      "stderr": [],
+                      "retry": 0,
+                      "startTime": "2026-04-11T13:17:34.675Z",
+                      "annotations": [],
+                      "attachments": [
+                        {
+                          "name": "screenshot",
+                          "contentType": "image/png",
+                          "path": "/root/refine-react-dashboard/e2e/ui/test-results/plugins-api-gateway-manage-0219c-update-and-route-test-flows-chromium/test-failed-1.png"
+                        },
+                        {
+                          "name": "video",
+                          "contentType": "video/webm",
+                          "path": "/root/refine-react-dashboard/e2e/ui/test-results/plugins-api-gateway-manage-0219c-update-and-route-test-flows-chromium/video.webm"
+                        },
+                        {
+                          "name": "error-context",
+                          "contentType": "text/markdown",
+                          "path": "/root/refine-react-dashboard/e2e/ui/test-results/plugins-api-gateway-manage-0219c-update-and-route-test-flows-chromium/error-context.md"
+                        }
+                      ],
+                      "errorLocation": {
+                        "file": "/root/refine-react-dashboard/e2e/ui/tests/plugins/api-gateway-manager.spec.ts",
+                        "column": 50,
+                        "line": 168
+                      }
+                    }
+                  ],
+                  "status": "unexpected"
+                }
+              ],
+              "id": "7c6128882174826841ca-6334ef4d97d0e4444787",
+              "file": "plugins/api-gateway-manager.spec.ts",
+              "line": 143,
+              "column": 7
+            },
+            {
+              "title": "supports profile management, OpenAPI import, publish, policy update, and route test flows",
+              "ok": true,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 30000,
+                  "annotations": [
+                    {
+                      "type": "skip",
+                      "description": "Lifecycle write flow is executed once on Chromium to avoid SQLite cross-project lock contention.",
+                      "location": {
+                        "file": "/root/refine-react-dashboard/e2e/ui/tests/plugins/api-gateway-manager.spec.ts",
+                        "line": 144,
+                        "column": 10
+                      }
+                    }
+                  ],
+                  "expectedStatus": "skipped",
+                  "projectId": "firefox",
+                  "projectName": "firefox",
+                  "results": [
+                    {
+                      "workerIndex": 3,
+                      "parallelIndex": 0,
+                      "status": "skipped",
+                      "duration": 1128,
+                      "errors": [],
+                      "stdout": [],
+                      "stderr": [],
+                      "retry": 0,
+                      "startTime": "2026-04-11T13:17:48.115Z",
+                      "annotations": [
+                        {
+                          "type": "skip",
+                          "description": "Lifecycle write flow is executed once on Chromium to avoid SQLite cross-project lock contention.",
+                          "location": {
+                            "file": "/root/refine-react-dashboard/e2e/ui/tests/plugins/api-gateway-manager.spec.ts",
+                            "line": 144,
+                            "column": 10
+                          }
+                        }
+                      ],
+                      "attachments": []
+                    }
+                  ],
+                  "status": "skipped"
+                }
+              ],
+              "id": "7c6128882174826841ca-eb96e60bc2cb4cc05017",
+              "file": "plugins/api-gateway-manager.spec.ts",
+              "line": 143,
+              "column": 7
+            },
+            {
+              "title": "supports profile management, OpenAPI import, publish, policy update, and route test flows",
+              "ok": true,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 30000,
+                  "annotations": [
+                    {
+                      "type": "skip",
+                      "description": "Lifecycle write flow is executed once on Chromium to avoid SQLite cross-project lock contention.",
+                      "location": {
+                        "file": "/root/refine-react-dashboard/e2e/ui/tests/plugins/api-gateway-manager.spec.ts",
+                        "line": 144,
+                        "column": 10
+                      }
+                    }
+                  ],
+                  "expectedStatus": "skipped",
+                  "projectId": "webkit",
+                  "projectName": "webkit",
+                  "results": [
+                    {
+                      "workerIndex": 5,
+                      "parallelIndex": 0,
+                      "status": "skipped",
+                      "duration": 447,
+                      "errors": [],
+                      "stdout": [],
+                      "stderr": [],
+                      "retry": 0,
+                      "startTime": "2026-04-11T13:18:04.272Z",
+                      "annotations": [
+                        {
+                          "type": "skip",
+                          "description": "Lifecycle write flow is executed once on Chromium to avoid SQLite cross-project lock contention.",
+                          "location": {
+                            "file": "/root/refine-react-dashboard/e2e/ui/tests/plugins/api-gateway-manager.spec.ts",
+                            "line": 144,
+                            "column": 10
+                          }
+                        }
+                      ],
+                      "attachments": []
+                    }
+                  ],
+                  "status": "skipped"
+                }
+              ],
+              "id": "7c6128882174826841ca-a43b5e1bf72b2f7db003",
+              "file": "plugins/api-gateway-manager.spec.ts",
+              "line": 143,
+              "column": 7
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "title": "qa-generated/discovery-invite-reliability-generated.spec.ts",
+      "file": "qa-generated/discovery-invite-reliability-generated.spec.ts",
+      "column": 0,
+      "line": 0,
+      "specs": [],
+      "suites": [
+        {
+          "title": "QA Generated Scaffold - Discovery Invite Reliability",
+          "file": "qa-generated/discovery-invite-reliability-generated.spec.ts",
+          "line": 128,
+          "column": 6,
+          "specs": [
+            {
+              "title": "covers discovery workbench automation fields",
+              "ok": false,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 30000,
+                  "annotations": [],
+                  "expectedStatus": "passed",
+                  "projectId": "chromium",
+                  "projectName": "chromium",
+                  "results": [
+                    {
+                      "workerIndex": 1,
+                      "parallelIndex": 0,
+                      "status": "failed",
+                      "duration": 1052,
+                      "error": {
+                        "message": "Error: apiRequestContext.put: connect ECONNREFUSED 127.0.0.1:4301\nCall log:\n\u001b[2m  - → PUT http://localhost:4301/plugin/discovery-studio/sessions/e2e-ui-automation-1775913458264-1xq5r1\u001b[22m\n\u001b[2m    - user-agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/145.0.7632.6 Safari/537.36\u001b[22m\n\u001b[2m    - accept: */*\u001b[22m\n\u001b[2m    - accept-encoding: gzip,deflate,br\u001b[22m\n\u001b[2m    - x-csrf-token: 4966a138-8274-45ba-8b5c-7a67ecc02824dbd2c45d-462c-4daf-95fc-24ce2a74a4a8\u001b[22m\n\u001b[2m    - content-type: application/json\u001b[22m\n\u001b[2m    - content-length: 130\u001b[22m\n\u001b[2m    - cookie: enterprise_session=89e5bac6-3ee8-4fab-ab0b-bce5a25178b0; enterprise_csrf=4966a138-8274-45ba-8b5c-7a67ecc02824dbd2c45d-462c-4daf-95fc-24ce2a74a4a8\u001b[22m\n",
+                        "stack": "Error: apiRequestContext.put: connect ECONNREFUSED 127.0.0.1:4301\nCall log:\n\u001b[2m  - → PUT http://localhost:4301/plugin/discovery-studio/sessions/e2e-ui-automation-1775913458264-1xq5r1\u001b[22m\n\u001b[2m    - user-agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/145.0.7632.6 Safari/537.36\u001b[22m\n\u001b[2m    - accept: */*\u001b[22m\n\u001b[2m    - accept-encoding: gzip,deflate,br\u001b[22m\n\u001b[2m    - x-csrf-token: 4966a138-8274-45ba-8b5c-7a67ecc02824dbd2c45d-462c-4daf-95fc-24ce2a74a4a8\u001b[22m\n\u001b[2m    - content-type: application/json\u001b[22m\n\u001b[2m    - content-length: 130\u001b[22m\n\u001b[2m    - cookie: enterprise_session=89e5bac6-3ee8-4fab-ab0b-bce5a25178b0; enterprise_csrf=4966a138-8274-45ba-8b5c-7a67ecc02824dbd2c45d-462c-4daf-95fc-24ce2a74a4a8\u001b[22m\n\n    at createDiscoverySession (/root/refine-react-dashboard/e2e/ui/tests/qa-generated/discovery-invite-reliability-generated.spec.ts:31:41)\n    at /root/refine-react-dashboard/e2e/ui/tests/qa-generated/discovery-invite-reliability-generated.spec.ts:162:21",
+                        "location": {
+                          "file": "/root/refine-react-dashboard/e2e/ui/tests/qa-generated/discovery-invite-reliability-generated.spec.ts",
+                          "column": 41,
+                          "line": 31
+                        },
+                        "snippet": "  29 |\n  30 |   for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {\n> 31 |     const response = await page.request.put(`${e2eApiUrl}/plugin/discovery-studio/sessions/${id}`, {\n     |                                         ^\n  32 |       headers: {\n  33 |         \"x-csrf-token\": csrfToken,\n  34 |       },"
+                      },
+                      "errors": [
+                        {
+                          "location": {
+                            "file": "/root/refine-react-dashboard/e2e/ui/tests/qa-generated/discovery-invite-reliability-generated.spec.ts",
+                            "column": 41,
+                            "line": 31
+                          },
+                          "message": "Error: apiRequestContext.put: connect ECONNREFUSED 127.0.0.1:4301\nCall log:\n\u001b[2m  - → PUT http://localhost:4301/plugin/discovery-studio/sessions/e2e-ui-automation-1775913458264-1xq5r1\u001b[22m\n\u001b[2m    - user-agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/145.0.7632.6 Safari/537.36\u001b[22m\n\u001b[2m    - accept: */*\u001b[22m\n\u001b[2m    - accept-encoding: gzip,deflate,br\u001b[22m\n\u001b[2m    - x-csrf-token: 4966a138-8274-45ba-8b5c-7a67ecc02824dbd2c45d-462c-4daf-95fc-24ce2a74a4a8\u001b[22m\n\u001b[2m    - content-type: application/json\u001b[22m\n\u001b[2m    - content-length: 130\u001b[22m\n\u001b[2m    - cookie: enterprise_session=89e5bac6-3ee8-4fab-ab0b-bce5a25178b0; enterprise_csrf=4966a138-8274-45ba-8b5c-7a67ecc02824dbd2c45d-462c-4daf-95fc-24ce2a74a4a8\u001b[22m\n\n\n  29 |\n  30 |   for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {\n> 31 |     const response = await page.request.put(`${e2eApiUrl}/plugin/discovery-studio/sessions/${id}`, {\n     |                                         ^\n  32 |       headers: {\n  33 |         \"x-csrf-token\": csrfToken,\n  34 |       },\n    at createDiscoverySession (/root/refine-react-dashboard/e2e/ui/tests/qa-generated/discovery-invite-reliability-generated.spec.ts:31:41)\n    at /root/refine-react-dashboard/e2e/ui/tests/qa-generated/discovery-invite-reliability-generated.spec.ts:162:21"
+                        }
+                      ],
+                      "stdout": [],
+                      "stderr": [],
+                      "retry": 0,
+                      "startTime": "2026-04-11T13:17:37.479Z",
+                      "annotations": [],
+                      "attachments": [
+                        {
+                          "name": "screenshot",
+                          "contentType": "image/png",
+                          "path": "/root/refine-react-dashboard/e2e/ui/test-results/qa-generated-discovery-inv-74363-workbench-automation-fields-chromium/test-failed-1.png"
+                        },
+                        {
+                          "name": "video",
+                          "contentType": "video/webm",
+                          "path": "/root/refine-react-dashboard/e2e/ui/test-results/qa-generated-discovery-inv-74363-workbench-automation-fields-chromium/video.webm"
+                        },
+                        {
+                          "name": "error-context",
+                          "contentType": "text/markdown",
+                          "path": "/root/refine-react-dashboard/e2e/ui/test-results/qa-generated-discovery-inv-74363-workbench-automation-fields-chromium/error-context.md"
+                        }
+                      ],
+                      "errorLocation": {
+                        "file": "/root/refine-react-dashboard/e2e/ui/tests/qa-generated/discovery-invite-reliability-generated.spec.ts",
+                        "column": 41,
+                        "line": 31
+                      }
+                    }
+                  ],
+                  "status": "unexpected"
+                }
+              ],
+              "id": "33b86ceadc9dfd15e6b0-c44b5c3250be119191af",
+              "file": "qa-generated/discovery-invite-reliability-generated.spec.ts",
+              "line": 150,
+              "column": 7
+            },
+            {
+              "title": "covers discovery workbench automation fields",
+              "ok": false,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 30000,
+                  "annotations": [],
+                  "expectedStatus": "passed",
+                  "projectId": "firefox",
+                  "projectName": "firefox",
+                  "results": [
+                    {
+                      "workerIndex": 3,
+                      "parallelIndex": 0,
+                      "status": "failed",
+                      "duration": 1653,
+                      "error": {
+                        "message": "Error: apiRequestContext.put: connect ECONNREFUSED 127.0.0.1:4301\nCall log:\n\u001b[2m  - → PUT http://localhost:4301/plugin/discovery-studio/sessions/e2e-ui-automation-1775913470786-wa89v8\u001b[22m\n\u001b[2m    - user-agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:146.0.1) Gecko/20100101 Firefox/146.0.1\u001b[22m\n\u001b[2m    - accept: */*\u001b[22m\n\u001b[2m    - accept-encoding: gzip,deflate,br\u001b[22m\n\u001b[2m    - x-csrf-token: 7b094fd1-6012-4309-a98e-325630af15f7c1e0969c-d97d-4c02-ab2e-ee8b8d61419d\u001b[22m\n\u001b[2m    - content-type: application/json\u001b[22m\n\u001b[2m    - content-length: 130\u001b[22m\n\u001b[2m    - cookie: enterprise_session=7c27ca86-52af-4fcc-bae7-531a57e202e7; enterprise_csrf=7b094fd1-6012-4309-a98e-325630af15f7c1e0969c-d97d-4c02-ab2e-ee8b8d61419d\u001b[22m\n",
+                        "stack": "Error: apiRequestContext.put: connect ECONNREFUSED 127.0.0.1:4301\nCall log:\n\u001b[2m  - → PUT http://localhost:4301/plugin/discovery-studio/sessions/e2e-ui-automation-1775913470786-wa89v8\u001b[22m\n\u001b[2m    - user-agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:146.0.1) Gecko/20100101 Firefox/146.0.1\u001b[22m\n\u001b[2m    - accept: */*\u001b[22m\n\u001b[2m    - accept-encoding: gzip,deflate,br\u001b[22m\n\u001b[2m    - x-csrf-token: 7b094fd1-6012-4309-a98e-325630af15f7c1e0969c-d97d-4c02-ab2e-ee8b8d61419d\u001b[22m\n\u001b[2m    - content-type: application/json\u001b[22m\n\u001b[2m    - content-length: 130\u001b[22m\n\u001b[2m    - cookie: enterprise_session=7c27ca86-52af-4fcc-bae7-531a57e202e7; enterprise_csrf=7b094fd1-6012-4309-a98e-325630af15f7c1e0969c-d97d-4c02-ab2e-ee8b8d61419d\u001b[22m\n\n    at createDiscoverySession (/root/refine-react-dashboard/e2e/ui/tests/qa-generated/discovery-invite-reliability-generated.spec.ts:31:41)\n    at /root/refine-react-dashboard/e2e/ui/tests/qa-generated/discovery-invite-reliability-generated.spec.ts:162:21",
+                        "location": {
+                          "file": "/root/refine-react-dashboard/e2e/ui/tests/qa-generated/discovery-invite-reliability-generated.spec.ts",
+                          "column": 41,
+                          "line": 31
+                        },
+                        "snippet": "  29 |\n  30 |   for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {\n> 31 |     const response = await page.request.put(`${e2eApiUrl}/plugin/discovery-studio/sessions/${id}`, {\n     |                                         ^\n  32 |       headers: {\n  33 |         \"x-csrf-token\": csrfToken,\n  34 |       },"
+                      },
+                      "errors": [
+                        {
+                          "location": {
+                            "file": "/root/refine-react-dashboard/e2e/ui/tests/qa-generated/discovery-invite-reliability-generated.spec.ts",
+                            "column": 41,
+                            "line": 31
+                          },
+                          "message": "Error: apiRequestContext.put: connect ECONNREFUSED 127.0.0.1:4301\nCall log:\n\u001b[2m  - → PUT http://localhost:4301/plugin/discovery-studio/sessions/e2e-ui-automation-1775913470786-wa89v8\u001b[22m\n\u001b[2m    - user-agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:146.0.1) Gecko/20100101 Firefox/146.0.1\u001b[22m\n\u001b[2m    - accept: */*\u001b[22m\n\u001b[2m    - accept-encoding: gzip,deflate,br\u001b[22m\n\u001b[2m    - x-csrf-token: 7b094fd1-6012-4309-a98e-325630af15f7c1e0969c-d97d-4c02-ab2e-ee8b8d61419d\u001b[22m\n\u001b[2m    - content-type: application/json\u001b[22m\n\u001b[2m    - content-length: 130\u001b[22m\n\u001b[2m    - cookie: enterprise_session=7c27ca86-52af-4fcc-bae7-531a57e202e7; enterprise_csrf=7b094fd1-6012-4309-a98e-325630af15f7c1e0969c-d97d-4c02-ab2e-ee8b8d61419d\u001b[22m\n\n\n  29 |\n  30 |   for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {\n> 31 |     const response = await page.request.put(`${e2eApiUrl}/plugin/discovery-studio/sessions/${id}`, {\n     |                                         ^\n  32 |       headers: {\n  33 |         \"x-csrf-token\": csrfToken,\n  34 |       },\n    at createDiscoverySession (/root/refine-react-dashboard/e2e/ui/tests/qa-generated/discovery-invite-reliability-generated.spec.ts:31:41)\n    at /root/refine-react-dashboard/e2e/ui/tests/qa-generated/discovery-invite-reliability-generated.spec.ts:162:21"
+                        }
+                      ],
+                      "stdout": [],
+                      "stderr": [],
+                      "retry": 0,
+                      "startTime": "2026-04-11T13:17:49.691Z",
+                      "annotations": [],
+                      "attachments": [
+                        {
+                          "name": "screenshot",
+                          "contentType": "image/png",
+                          "path": "/root/refine-react-dashboard/e2e/ui/test-results/qa-generated-discovery-inv-74363-workbench-automation-fields-firefox/test-failed-1.png"
+                        },
+                        {
+                          "name": "video",
+                          "contentType": "video/webm",
+                          "path": "/root/refine-react-dashboard/e2e/ui/test-results/qa-generated-discovery-inv-74363-workbench-automation-fields-firefox/video.webm"
+                        },
+                        {
+                          "name": "error-context",
+                          "contentType": "text/markdown",
+                          "path": "/root/refine-react-dashboard/e2e/ui/test-results/qa-generated-discovery-inv-74363-workbench-automation-fields-firefox/error-context.md"
+                        }
+                      ],
+                      "errorLocation": {
+                        "file": "/root/refine-react-dashboard/e2e/ui/tests/qa-generated/discovery-invite-reliability-generated.spec.ts",
+                        "column": 41,
+                        "line": 31
+                      }
+                    }
+                  ],
+                  "status": "unexpected"
+                }
+              ],
+              "id": "33b86ceadc9dfd15e6b0-f4883f9a4ef2eaa5ce97",
+              "file": "qa-generated/discovery-invite-reliability-generated.spec.ts",
+              "line": 150,
+              "column": 7
+            },
+            {
+              "title": "covers discovery workbench automation fields",
+              "ok": false,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 30000,
+                  "annotations": [],
+                  "expectedStatus": "passed",
+                  "projectId": "webkit",
+                  "projectName": "webkit",
+                  "results": [
+                    {
+                      "workerIndex": 5,
+                      "parallelIndex": 0,
+                      "status": "failed",
+                      "duration": 1921,
+                      "error": {
+                        "message": "Error: apiRequestContext.put: connect ECONNREFUSED 127.0.0.1:4301\nCall log:\n\u001b[2m  - → PUT http://localhost:4301/plugin/discovery-studio/sessions/e2e-ui-automation-1775913486067-pj1wuq\u001b[22m\n\u001b[2m    - user-agent: Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15\u001b[22m\n\u001b[2m    - accept: */*\u001b[22m\n\u001b[2m    - accept-encoding: gzip,deflate,br\u001b[22m\n\u001b[2m    - x-csrf-token: f79676d3-e304-4c0c-a258-0da4a7d7584542a92de2-e356-4949-bcee-1b786e704e6a\u001b[22m\n\u001b[2m    - content-type: application/json\u001b[22m\n\u001b[2m    - content-length: 130\u001b[22m\n\u001b[2m    - cookie: enterprise_session=3df0a655-40f8-4b97-8f8e-4fbdda46a9d2; enterprise_csrf=f79676d3-e304-4c0c-a258-0da4a7d7584542a92de2-e356-4949-bcee-1b786e704e6a\u001b[22m\n",
+                        "stack": "Error: apiRequestContext.put: connect ECONNREFUSED 127.0.0.1:4301\nCall log:\n\u001b[2m  - → PUT http://localhost:4301/plugin/discovery-studio/sessions/e2e-ui-automation-1775913486067-pj1wuq\u001b[22m\n\u001b[2m    - user-agent: Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15\u001b[22m\n\u001b[2m    - accept: */*\u001b[22m\n\u001b[2m    - accept-encoding: gzip,deflate,br\u001b[22m\n\u001b[2m    - x-csrf-token: f79676d3-e304-4c0c-a258-0da4a7d7584542a92de2-e356-4949-bcee-1b786e704e6a\u001b[22m\n\u001b[2m    - content-type: application/json\u001b[22m\n\u001b[2m    - content-length: 130\u001b[22m\n\u001b[2m    - cookie: enterprise_session=3df0a655-40f8-4b97-8f8e-4fbdda46a9d2; enterprise_csrf=f79676d3-e304-4c0c-a258-0da4a7d7584542a92de2-e356-4949-bcee-1b786e704e6a\u001b[22m\n\n    at createDiscoverySession (/root/refine-react-dashboard/e2e/ui/tests/qa-generated/discovery-invite-reliability-generated.spec.ts:31:41)\n    at /root/refine-react-dashboard/e2e/ui/tests/qa-generated/discovery-invite-reliability-generated.spec.ts:162:21",
+                        "location": {
+                          "file": "/root/refine-react-dashboard/e2e/ui/tests/qa-generated/discovery-invite-reliability-generated.spec.ts",
+                          "column": 41,
+                          "line": 31
+                        },
+                        "snippet": "  29 |\n  30 |   for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {\n> 31 |     const response = await page.request.put(`${e2eApiUrl}/plugin/discovery-studio/sessions/${id}`, {\n     |                                         ^\n  32 |       headers: {\n  33 |         \"x-csrf-token\": csrfToken,\n  34 |       },"
+                      },
+                      "errors": [
+                        {
+                          "location": {
+                            "file": "/root/refine-react-dashboard/e2e/ui/tests/qa-generated/discovery-invite-reliability-generated.spec.ts",
+                            "column": 41,
+                            "line": 31
+                          },
+                          "message": "Error: apiRequestContext.put: connect ECONNREFUSED 127.0.0.1:4301\nCall log:\n\u001b[2m  - → PUT http://localhost:4301/plugin/discovery-studio/sessions/e2e-ui-automation-1775913486067-pj1wuq\u001b[22m\n\u001b[2m    - user-agent: Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15\u001b[22m\n\u001b[2m    - accept: */*\u001b[22m\n\u001b[2m    - accept-encoding: gzip,deflate,br\u001b[22m\n\u001b[2m    - x-csrf-token: f79676d3-e304-4c0c-a258-0da4a7d7584542a92de2-e356-4949-bcee-1b786e704e6a\u001b[22m\n\u001b[2m    - content-type: application/json\u001b[22m\n\u001b[2m    - content-length: 130\u001b[22m\n\u001b[2m    - cookie: enterprise_session=3df0a655-40f8-4b97-8f8e-4fbdda46a9d2; enterprise_csrf=f79676d3-e304-4c0c-a258-0da4a7d7584542a92de2-e356-4949-bcee-1b786e704e6a\u001b[22m\n\n\n  29 |\n  30 |   for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {\n> 31 |     const response = await page.request.put(`${e2eApiUrl}/plugin/discovery-studio/sessions/${id}`, {\n     |                                         ^\n  32 |       headers: {\n  33 |         \"x-csrf-token\": csrfToken,\n  34 |       },\n    at createDiscoverySession (/root/refine-react-dashboard/e2e/ui/tests/qa-generated/discovery-invite-reliability-generated.spec.ts:31:41)\n    at /root/refine-react-dashboard/e2e/ui/tests/qa-generated/discovery-invite-reliability-generated.spec.ts:162:21"
+                        }
+                      ],
+                      "stdout": [],
+                      "stderr": [],
+                      "retry": 0,
+                      "startTime": "2026-04-11T13:18:04.846Z",
+                      "annotations": [],
+                      "attachments": [
+                        {
+                          "name": "screenshot",
+                          "contentType": "image/png",
+                          "path": "/root/refine-react-dashboard/e2e/ui/test-results/qa-generated-discovery-inv-74363-workbench-automation-fields-webkit/test-failed-1.png"
+                        },
+                        {
+                          "name": "video",
+                          "contentType": "video/webm",
+                          "path": "/root/refine-react-dashboard/e2e/ui/test-results/qa-generated-discovery-inv-74363-workbench-automation-fields-webkit/video.webm"
+                        },
+                        {
+                          "name": "error-context",
+                          "contentType": "text/markdown",
+                          "path": "/root/refine-react-dashboard/e2e/ui/test-results/qa-generated-discovery-inv-74363-workbench-automation-fields-webkit/error-context.md"
+                        }
+                      ],
+                      "errorLocation": {
+                        "file": "/root/refine-react-dashboard/e2e/ui/tests/qa-generated/discovery-invite-reliability-generated.spec.ts",
+                        "column": 41,
+                        "line": 31
+                      }
+                    }
+                  ],
+                  "status": "unexpected"
+                }
+              ],
+              "id": "33b86ceadc9dfd15e6b0-b23c7da6e04bd066c7b4",
+              "file": "qa-generated/discovery-invite-reliability-generated.spec.ts",
+              "line": 150,
+              "column": 7
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "title": "qa-generated/discovery-public-access.spec.ts",
+      "file": "qa-generated/discovery-public-access.spec.ts",
+      "column": 0,
+      "line": 0,
+      "specs": [],
+      "suites": [
+        {
+          "title": "Discovery Public Access",
+          "file": "qa-generated/discovery-public-access.spec.ts",
+          "line": 82,
+          "column": 6,
+          "specs": [
+            {
+              "title": "renders status and updated date in invite session list",
+              "ok": true,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 30000,
+                  "annotations": [
+                    {
+                      "type": "skip",
+                      "description": "Discovery invite UI is not available in this environment.",
+                      "location": {
+                        "file": "/root/refine-react-dashboard/e2e/ui/tests/qa-generated/discovery-public-access.spec.ts",
+                        "line": 268,
+                        "column": 12
+                      }
+                    }
+                  ],
+                  "expectedStatus": "skipped",
+                  "projectId": "chromium",
+                  "projectName": "chromium",
+                  "results": [
+                    {
+                      "workerIndex": 2,
+                      "parallelIndex": 0,
+                      "status": "skipped",
+                      "duration": 670,
+                      "errors": [],
+                      "stdout": [],
+                      "stderr": [],
+                      "retry": 0,
+                      "startTime": "2026-04-11T13:17:39.841Z",
+                      "annotations": [
+                        {
+                          "type": "skip",
+                          "description": "Discovery invite UI is not available in this environment.",
+                          "location": {
+                            "file": "/root/refine-react-dashboard/e2e/ui/tests/qa-generated/discovery-public-access.spec.ts",
+                            "line": 268,
+                            "column": 12
+                          }
+                        }
+                      ],
+                      "attachments": []
+                    }
+                  ],
+                  "status": "skipped"
+                }
+              ],
+              "id": "aae946bebd98885aea65-4e93d0dc3cbc16b32d45",
+              "file": "qa-generated/discovery-public-access.spec.ts",
+              "line": 224,
+              "column": 7
+            },
+            {
+              "title": "renders status and updated date in invite session list",
+              "ok": true,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 30000,
+                  "annotations": [
+                    {
+                      "type": "skip",
+                      "description": "Discovery invite UI is not available in this environment.",
+                      "location": {
+                        "file": "/root/refine-react-dashboard/e2e/ui/tests/qa-generated/discovery-public-access.spec.ts",
+                        "line": 268,
+                        "column": 12
+                      }
+                    }
+                  ],
+                  "expectedStatus": "skipped",
+                  "projectId": "firefox",
+                  "projectName": "firefox",
+                  "results": [
+                    {
+                      "workerIndex": 4,
+                      "parallelIndex": 0,
+                      "status": "skipped",
+                      "duration": 1851,
+                      "errors": [],
+                      "stdout": [],
+                      "stderr": [],
+                      "retry": 0,
+                      "startTime": "2026-04-11T13:17:53.149Z",
+                      "annotations": [
+                        {
+                          "type": "skip",
+                          "description": "Discovery invite UI is not available in this environment.",
+                          "location": {
+                            "file": "/root/refine-react-dashboard/e2e/ui/tests/qa-generated/discovery-public-access.spec.ts",
+                            "line": 268,
+                            "column": 12
+                          }
+                        }
+                      ],
+                      "attachments": []
+                    }
+                  ],
+                  "status": "skipped"
+                }
+              ],
+              "id": "aae946bebd98885aea65-e42be803ccae61cd36fb",
+              "file": "qa-generated/discovery-public-access.spec.ts",
+              "line": 224,
+              "column": 7
+            },
+            {
+              "title": "renders status and updated date in invite session list",
+              "ok": true,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 30000,
+                  "annotations": [
+                    {
+                      "type": "skip",
+                      "description": "Discovery invite UI is not available in this environment.",
+                      "location": {
+                        "file": "/root/refine-react-dashboard/e2e/ui/tests/qa-generated/discovery-public-access.spec.ts",
+                        "line": 268,
+                        "column": 12
+                      }
+                    }
+                  ],
+                  "expectedStatus": "skipped",
+                  "projectId": "webkit",
+                  "projectName": "webkit",
+                  "results": [
+                    {
+                      "workerIndex": 6,
+                      "parallelIndex": 0,
+                      "status": "skipped",
+                      "duration": 1141,
+                      "errors": [],
+                      "stdout": [],
+                      "stderr": [],
+                      "retry": 0,
+                      "startTime": "2026-04-11T13:18:07.981Z",
+                      "annotations": [
+                        {
+                          "type": "skip",
+                          "description": "Discovery invite UI is not available in this environment.",
+                          "location": {
+                            "file": "/root/refine-react-dashboard/e2e/ui/tests/qa-generated/discovery-public-access.spec.ts",
+                            "line": 268,
+                            "column": 12
+                          }
+                        }
+                      ],
+                      "attachments": []
+                    }
+                  ],
+                  "status": "skipped"
+                }
+              ],
+              "id": "aae946bebd98885aea65-2891d597dec340815200",
+              "file": "qa-generated/discovery-public-access.spec.ts",
+              "line": 224,
+              "column": 7
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "title": "qa-generated/internal-qa-module-generated.spec.ts",
+      "file": "qa-generated/internal-qa-module-generated.spec.ts",
+      "column": 0,
+      "line": 0,
+      "specs": [],
+      "suites": [
+        {
+          "title": "QA Generated Scaffold - Internal QA Module",
+          "file": "qa-generated/internal-qa-module-generated.spec.ts",
+          "line": 9,
+          "column": 6,
+          "specs": [
+            {
+              "title": "covers AI mode runtime strategy visibility on /ai-testing",
+              "ok": false,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 30000,
+                  "annotations": [],
+                  "expectedStatus": "passed",
+                  "projectId": "chromium",
+                  "projectName": "chromium",
+                  "results": [
+                    {
+                      "workerIndex": 2,
+                      "parallelIndex": 0,
+                      "status": "failed",
+                      "duration": 6241,
+                      "error": {
+                        "message": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoContainText\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m)\u001b[22m failed\n\nLocator: getByText(/Evidence storage:/i)\nExpected pattern: \u001b[32m/metadata_only/i\u001b[39m\nTimeout: 5000ms\nError: element(s) not found\n\nCall log:\n\u001b[2m  - Expect \"toContainText\" with timeout 5000ms\u001b[22m\n\u001b[2m  - waiting for getByText(/Evidence storage:/i)\u001b[22m\n",
+                        "stack": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoContainText\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m)\u001b[22m failed\n\nLocator: getByText(/Evidence storage:/i)\nExpected pattern: \u001b[32m/metadata_only/i\u001b[39m\nTimeout: 5000ms\nError: element(s) not found\n\nCall log:\n\u001b[2m  - Expect \"toContainText\" with timeout 5000ms\u001b[22m\n\u001b[2m  - waiting for getByText(/Evidence storage:/i)\u001b[22m\n\n    at /root/refine-react-dashboard/e2e/ui/tests/qa-generated/internal-qa-module-generated.spec.ts:60:46",
+                        "location": {
+                          "file": "/root/refine-react-dashboard/e2e/ui/tests/qa-generated/internal-qa-module-generated.spec.ts",
+                          "column": 46,
+                          "line": 60
+                        },
+                        "snippet": "  58 |     await expect(qaPage.qaRunnerHeading).toBeVisible();\n  59 |     await expect(qaPage.aiModePrompt).toBeVisible();\n> 60 |     await expect(qaPage.evidenceStorageLine).toContainText(/metadata_only/i);\n     |                                              ^\n  61 |     await expect(qaPage.executionIsolationLine).toContainText(/local_worker/i);\n  62 |     await expect(qaPage.extractionTimingLine).toContainText(/in_repo_until_v1/i);\n  63 |"
+                      },
+                      "errors": [
+                        {
+                          "location": {
+                            "file": "/root/refine-react-dashboard/e2e/ui/tests/qa-generated/internal-qa-module-generated.spec.ts",
+                            "column": 46,
+                            "line": 60
+                          },
+                          "message": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoContainText\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m)\u001b[22m failed\n\nLocator: getByText(/Evidence storage:/i)\nExpected pattern: \u001b[32m/metadata_only/i\u001b[39m\nTimeout: 5000ms\nError: element(s) not found\n\nCall log:\n\u001b[2m  - Expect \"toContainText\" with timeout 5000ms\u001b[22m\n\u001b[2m  - waiting for getByText(/Evidence storage:/i)\u001b[22m\n\n\n  58 |     await expect(qaPage.qaRunnerHeading).toBeVisible();\n  59 |     await expect(qaPage.aiModePrompt).toBeVisible();\n> 60 |     await expect(qaPage.evidenceStorageLine).toContainText(/metadata_only/i);\n     |                                              ^\n  61 |     await expect(qaPage.executionIsolationLine).toContainText(/local_worker/i);\n  62 |     await expect(qaPage.extractionTimingLine).toContainText(/in_repo_until_v1/i);\n  63 |\n    at /root/refine-react-dashboard/e2e/ui/tests/qa-generated/internal-qa-module-generated.spec.ts:60:46"
+                        }
+                      ],
+                      "stdout": [],
+                      "stderr": [],
+                      "retry": 0,
+                      "startTime": "2026-04-11T13:17:40.617Z",
+                      "annotations": [],
+                      "attachments": [
+                        {
+                          "name": "screenshot",
+                          "contentType": "image/png",
+                          "path": "/root/refine-react-dashboard/e2e/ui/test-results/qa-generated-internal-qa-m-3673f-gy-visibility-on-ai-testing-chromium/test-failed-1.png"
+                        },
+                        {
+                          "name": "video",
+                          "contentType": "video/webm",
+                          "path": "/root/refine-react-dashboard/e2e/ui/test-results/qa-generated-internal-qa-m-3673f-gy-visibility-on-ai-testing-chromium/video.webm"
+                        },
+                        {
+                          "name": "error-context",
+                          "contentType": "text/markdown",
+                          "path": "/root/refine-react-dashboard/e2e/ui/test-results/qa-generated-internal-qa-m-3673f-gy-visibility-on-ai-testing-chromium/error-context.md"
+                        }
+                      ],
+                      "errorLocation": {
+                        "file": "/root/refine-react-dashboard/e2e/ui/tests/qa-generated/internal-qa-module-generated.spec.ts",
+                        "column": 46,
+                        "line": 60
+                      }
+                    }
+                  ],
+                  "status": "unexpected"
+                }
+              ],
+              "id": "40fb721f490dd46c823a-32c22a90f79853ca0f94",
+              "file": "qa-generated/internal-qa-module-generated.spec.ts",
+              "line": 48,
+              "column": 7
+            },
+            {
+              "title": "covers AI mode runtime strategy visibility on /ai-testing",
+              "ok": false,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 30000,
+                  "annotations": [],
+                  "expectedStatus": "passed",
+                  "projectId": "firefox",
+                  "projectName": "firefox",
+                  "results": [
+                    {
+                      "workerIndex": 4,
+                      "parallelIndex": 0,
+                      "status": "failed",
+                      "duration": 6924,
+                      "error": {
+                        "message": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoContainText\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m)\u001b[22m failed\n\nLocator: getByText(/Evidence storage:/i)\nExpected pattern: \u001b[32m/metadata_only/i\u001b[39m\nTimeout: 5000ms\nError: element(s) not found\n\nCall log:\n\u001b[2m  - Expect \"toContainText\" with timeout 5000ms\u001b[22m\n\u001b[2m  - waiting for getByText(/Evidence storage:/i)\u001b[22m\n",
+                        "stack": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoContainText\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m)\u001b[22m failed\n\nLocator: getByText(/Evidence storage:/i)\nExpected pattern: \u001b[32m/metadata_only/i\u001b[39m\nTimeout: 5000ms\nError: element(s) not found\n\nCall log:\n\u001b[2m  - Expect \"toContainText\" with timeout 5000ms\u001b[22m\n\u001b[2m  - waiting for getByText(/Evidence storage:/i)\u001b[22m\n\n    at /root/refine-react-dashboard/e2e/ui/tests/qa-generated/internal-qa-module-generated.spec.ts:60:46",
+                        "location": {
+                          "file": "/root/refine-react-dashboard/e2e/ui/tests/qa-generated/internal-qa-module-generated.spec.ts",
+                          "column": 46,
+                          "line": 60
+                        },
+                        "snippet": "  58 |     await expect(qaPage.qaRunnerHeading).toBeVisible();\n  59 |     await expect(qaPage.aiModePrompt).toBeVisible();\n> 60 |     await expect(qaPage.evidenceStorageLine).toContainText(/metadata_only/i);\n     |                                              ^\n  61 |     await expect(qaPage.executionIsolationLine).toContainText(/local_worker/i);\n  62 |     await expect(qaPage.extractionTimingLine).toContainText(/in_repo_until_v1/i);\n  63 |"
+                      },
+                      "errors": [
+                        {
+                          "location": {
+                            "file": "/root/refine-react-dashboard/e2e/ui/tests/qa-generated/internal-qa-module-generated.spec.ts",
+                            "column": 46,
+                            "line": 60
+                          },
+                          "message": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoContainText\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m)\u001b[22m failed\n\nLocator: getByText(/Evidence storage:/i)\nExpected pattern: \u001b[32m/metadata_only/i\u001b[39m\nTimeout: 5000ms\nError: element(s) not found\n\nCall log:\n\u001b[2m  - Expect \"toContainText\" with timeout 5000ms\u001b[22m\n\u001b[2m  - waiting for getByText(/Evidence storage:/i)\u001b[22m\n\n\n  58 |     await expect(qaPage.qaRunnerHeading).toBeVisible();\n  59 |     await expect(qaPage.aiModePrompt).toBeVisible();\n> 60 |     await expect(qaPage.evidenceStorageLine).toContainText(/metadata_only/i);\n     |                                              ^\n  61 |     await expect(qaPage.executionIsolationLine).toContainText(/local_worker/i);\n  62 |     await expect(qaPage.extractionTimingLine).toContainText(/in_repo_until_v1/i);\n  63 |\n    at /root/refine-react-dashboard/e2e/ui/tests/qa-generated/internal-qa-module-generated.spec.ts:60:46"
+                        }
+                      ],
+                      "stdout": [],
+                      "stderr": [],
+                      "retry": 0,
+                      "startTime": "2026-04-11T13:17:55.488Z",
+                      "annotations": [],
+                      "attachments": [
+                        {
+                          "name": "screenshot",
+                          "contentType": "image/png",
+                          "path": "/root/refine-react-dashboard/e2e/ui/test-results/qa-generated-internal-qa-m-3673f-gy-visibility-on-ai-testing-firefox/test-failed-1.png"
+                        },
+                        {
+                          "name": "video",
+                          "contentType": "video/webm",
+                          "path": "/root/refine-react-dashboard/e2e/ui/test-results/qa-generated-internal-qa-m-3673f-gy-visibility-on-ai-testing-firefox/video.webm"
+                        },
+                        {
+                          "name": "error-context",
+                          "contentType": "text/markdown",
+                          "path": "/root/refine-react-dashboard/e2e/ui/test-results/qa-generated-internal-qa-m-3673f-gy-visibility-on-ai-testing-firefox/error-context.md"
+                        }
+                      ],
+                      "errorLocation": {
+                        "file": "/root/refine-react-dashboard/e2e/ui/tests/qa-generated/internal-qa-module-generated.spec.ts",
+                        "column": 46,
+                        "line": 60
+                      }
+                    }
+                  ],
+                  "status": "unexpected"
+                }
+              ],
+              "id": "40fb721f490dd46c823a-e200784e70b8199d8e48",
+              "file": "qa-generated/internal-qa-module-generated.spec.ts",
+              "line": 48,
+              "column": 7
+            },
+            {
+              "title": "covers AI mode runtime strategy visibility on /ai-testing",
+              "ok": false,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 30000,
+                  "annotations": [],
+                  "expectedStatus": "passed",
+                  "projectId": "webkit",
+                  "projectName": "webkit",
+                  "results": [
+                    {
+                      "workerIndex": 6,
+                      "parallelIndex": 0,
+                      "status": "failed",
+                      "duration": 7163,
+                      "error": {
+                        "message": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoContainText\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m)\u001b[22m failed\n\nLocator: getByText(/Evidence storage:/i)\nExpected pattern: \u001b[32m/metadata_only/i\u001b[39m\nTimeout: 5000ms\nError: element(s) not found\n\nCall log:\n\u001b[2m  - Expect \"toContainText\" with timeout 5000ms\u001b[22m\n\u001b[2m  - waiting for getByText(/Evidence storage:/i)\u001b[22m\n",
+                        "stack": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoContainText\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m)\u001b[22m failed\n\nLocator: getByText(/Evidence storage:/i)\nExpected pattern: \u001b[32m/metadata_only/i\u001b[39m\nTimeout: 5000ms\nError: element(s) not found\n\nCall log:\n\u001b[2m  - Expect \"toContainText\" with timeout 5000ms\u001b[22m\n\u001b[2m  - waiting for getByText(/Evidence storage:/i)\u001b[22m\n\n    at /root/refine-react-dashboard/e2e/ui/tests/qa-generated/internal-qa-module-generated.spec.ts:60:46",
+                        "location": {
+                          "file": "/root/refine-react-dashboard/e2e/ui/tests/qa-generated/internal-qa-module-generated.spec.ts",
+                          "column": 46,
+                          "line": 60
+                        },
+                        "snippet": "  58 |     await expect(qaPage.qaRunnerHeading).toBeVisible();\n  59 |     await expect(qaPage.aiModePrompt).toBeVisible();\n> 60 |     await expect(qaPage.evidenceStorageLine).toContainText(/metadata_only/i);\n     |                                              ^\n  61 |     await expect(qaPage.executionIsolationLine).toContainText(/local_worker/i);\n  62 |     await expect(qaPage.extractionTimingLine).toContainText(/in_repo_until_v1/i);\n  63 |"
+                      },
+                      "errors": [
+                        {
+                          "location": {
+                            "file": "/root/refine-react-dashboard/e2e/ui/tests/qa-generated/internal-qa-module-generated.spec.ts",
+                            "column": 46,
+                            "line": 60
+                          },
+                          "message": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoContainText\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m)\u001b[22m failed\n\nLocator: getByText(/Evidence storage:/i)\nExpected pattern: \u001b[32m/metadata_only/i\u001b[39m\nTimeout: 5000ms\nError: element(s) not found\n\nCall log:\n\u001b[2m  - Expect \"toContainText\" with timeout 5000ms\u001b[22m\n\u001b[2m  - waiting for getByText(/Evidence storage:/i)\u001b[22m\n\n\n  58 |     await expect(qaPage.qaRunnerHeading).toBeVisible();\n  59 |     await expect(qaPage.aiModePrompt).toBeVisible();\n> 60 |     await expect(qaPage.evidenceStorageLine).toContainText(/metadata_only/i);\n     |                                              ^\n  61 |     await expect(qaPage.executionIsolationLine).toContainText(/local_worker/i);\n  62 |     await expect(qaPage.extractionTimingLine).toContainText(/in_repo_until_v1/i);\n  63 |\n    at /root/refine-react-dashboard/e2e/ui/tests/qa-generated/internal-qa-module-generated.spec.ts:60:46"
+                        }
+                      ],
+                      "stdout": [],
+                      "stderr": [],
+                      "retry": 0,
+                      "startTime": "2026-04-11T13:18:09.272Z",
+                      "annotations": [],
+                      "attachments": [
+                        {
+                          "name": "screenshot",
+                          "contentType": "image/png",
+                          "path": "/root/refine-react-dashboard/e2e/ui/test-results/qa-generated-internal-qa-m-3673f-gy-visibility-on-ai-testing-webkit/test-failed-1.png"
+                        },
+                        {
+                          "name": "video",
+                          "contentType": "video/webm",
+                          "path": "/root/refine-react-dashboard/e2e/ui/test-results/qa-generated-internal-qa-m-3673f-gy-visibility-on-ai-testing-webkit/video.webm"
+                        },
+                        {
+                          "name": "error-context",
+                          "contentType": "text/markdown",
+                          "path": "/root/refine-react-dashboard/e2e/ui/test-results/qa-generated-internal-qa-m-3673f-gy-visibility-on-ai-testing-webkit/error-context.md"
+                        }
+                      ],
+                      "errorLocation": {
+                        "file": "/root/refine-react-dashboard/e2e/ui/tests/qa-generated/internal-qa-module-generated.spec.ts",
+                        "column": 46,
+                        "line": 60
+                      }
+                    }
+                  ],
+                  "status": "unexpected"
+                }
+              ],
+              "id": "40fb721f490dd46c823a-11cfdfc98b8e048a1c4c",
+              "file": "qa-generated/internal-qa-module-generated.spec.ts",
+              "line": 48,
+              "column": 7
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "errors": [],
+  "stats": {
+    "startTime": "2026-04-11T13:17:30.931Z",
+    "duration": 45626.926,
+    "expected": 0,
+    "skipped": 5,
+    "unexpected": 7,
+    "flaky": 0
+  }
+}

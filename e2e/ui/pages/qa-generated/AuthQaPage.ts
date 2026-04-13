@@ -11,10 +11,10 @@ export class AuthQaPage {
   constructor(page: Page) {
     this.page = page;
     this.signInHeading = page.getByRole("heading", { name: /sign in/i });
-    this.emailInput = page.locator("#email");
-    this.passwordInput = page.locator("#password");
-    this.signInButton = page.locator('button[type="submit"]');
-    this.errorBanner = page.locator('[class*="rose"]');
+    this.emailInput = page.getByTestId("login-email");
+    this.passwordInput = page.getByTestId("login-password");
+    this.signInButton = page.getByTestId("login-submit");
+    this.errorBanner = page.getByTestId("login-error");
   }
 
   async gotoLogin(): Promise<void> {

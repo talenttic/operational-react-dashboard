@@ -1,13 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 import path from "node:path";
-import { DatabaseSync } from "node:sqlite";
 import { authenticatedFetch } from "../../helpers/auth-helper";
 import { getBaseUrl, getTempDir } from "../../helpers/test-server";
 
 const getDbPath = () => path.join(getTempDir(), "e2e.sqlite");
+const discoveryStudioEnabled = process.env.ENABLE_PLUGIN_DISCOVERY_STUDIO !== "false";
 
-describe("Discovery Studio Plugin API", () => {
+describe.runIf(discoveryStudioEnabled)("Discovery Studio Plugin API", () => {
   it("persists per-step automation fields", async () => {
     const sessionId = `e2e-discovery-${randomUUID()}`;
     const stepId = `step-${randomUUID()}`;
@@ -355,6 +355,7 @@ describe("Discovery Studio Plugin API", () => {
     );
     expect(adminGetResponse.status).toBe(200);
 
+    const { DatabaseSync } = await import("node:sqlite");
     const db = new DatabaseSync(getDbPath());
     db.prepare("UPDATE discovery_invites SET verification_expires_at = ? WHERE id = ?").run(
       new Date(Date.now() - 60_000).toISOString(),

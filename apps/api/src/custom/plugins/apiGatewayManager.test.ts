@@ -11,7 +11,7 @@ import {
   toCanonicalApi,
   toCanonicalOperation,
   withCapabilities,
-} from "./apiGatewayManager";
+} from "../services/apiGatewayManagerHelpers";
 
 test("capability matrix exposes expected flags per provider", () => {
   const azure = withCapabilities({

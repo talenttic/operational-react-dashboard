@@ -26,7 +26,7 @@ test.describe('Authentication - Login', () => {
   });
 
   test('should show error for invalid credentials', async () => {
-    await loginPage.login(e2eEmail, 'wrong-password');
+    await loginPage.submitCredentials(e2eEmail, 'wrong-password');
     await expect(loginPage.page).toHaveURL(/\/login$/);
     if (await loginPage.isErrorVisible()) {
       await expect(loginPage.errorMessage).toContainText(/invalid|credential|failed/i);
@@ -34,12 +34,12 @@ test.describe('Authentication - Login', () => {
   });
 
   test('should show error for empty email', async () => {
-    await loginPage.login('', 'password123');
+    await loginPage.submitCredentials('', 'password123');
     await expect(loginPage.page).toHaveURL(/\/login$/);
   });
 
   test('should show error for empty password', async () => {
-    await loginPage.login(e2eEmail, '');
+    await loginPage.submitCredentials(e2eEmail, '');
     await expect(loginPage.page).toHaveURL(/\/login$/);
   });
 

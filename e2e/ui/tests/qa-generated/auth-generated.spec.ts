@@ -7,6 +7,11 @@ test.describe("QA Generated Scaffold - Auth", () => {
     const authPage = new AuthQaPage(page);
     const { consoleErrors } = attachRuntimeCollectors(page);
 
+    await page.context().clearCookies();
+    await page.addInitScript(() => {
+      localStorage.clear();
+      sessionStorage.clear();
+    });
     await authPage.gotoLogin();
     await expect(authPage.signInHeading).toBeVisible();
     await expect(authPage.emailInput).toBeVisible();

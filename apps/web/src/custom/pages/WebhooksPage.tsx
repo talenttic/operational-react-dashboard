@@ -357,6 +357,7 @@ export const WebhooksPage = () => {
                 Name
                 <input
                   type="text"
+                  data-testid="webhooks-name"
                   className="mt-1 w-full rounded-xl border border-surface-200 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-900"
                   value={name}
                   onChange={(event) => setName(event.target.value)}
@@ -365,6 +366,7 @@ export const WebhooksPage = () => {
               <label className="text-sm text-ink-700 dark:text-slate-200">
                 Provider
                 <select
+                  data-testid="webhooks-provider"
                   className="mt-1 w-full rounded-xl border border-surface-200 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-900"
                   value={provider}
                   onChange={(event) => setProvider(event.target.value === "generic" ? "generic" : "discord")}
@@ -377,6 +379,7 @@ export const WebhooksPage = () => {
                 URL
                 <input
                   type="url"
+                  data-testid="webhooks-url"
                   className="mt-1 w-full rounded-xl border border-surface-200 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-900"
                   value={url}
                   onChange={(event) => setUrl(event.target.value)}
@@ -386,6 +389,7 @@ export const WebhooksPage = () => {
                 Event filters (comma separated; use <code>*</code> for all)
                 <input
                   type="text"
+                  data-testid="webhooks-event-filters"
                   className="mt-1 w-full rounded-xl border border-surface-200 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-900"
                   value={eventFilters}
                   onChange={(event) => setEventFilters(event.target.value)}
@@ -395,6 +399,7 @@ export const WebhooksPage = () => {
                 Secret (optional)
                 <input
                   type="password"
+                  data-testid="webhooks-secret"
                   className="mt-1 w-full rounded-xl border border-surface-200 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-900"
                   value={secret}
                   onChange={(event) => setSecret(event.target.value)}
@@ -406,6 +411,7 @@ export const WebhooksPage = () => {
                   type="number"
                   min={1}
                   max={10}
+                  data-testid="webhooks-max-attempts"
                   className="mt-1 w-full rounded-xl border border-surface-200 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-900"
                   value={maxAttempts}
                   onChange={(event) => setMaxAttempts(Number(event.target.value) || 3)}
@@ -418,6 +424,7 @@ export const WebhooksPage = () => {
                 <>
                   <button
                     type="button"
+                    data-testid="webhooks-update"
                     className="rounded-xl bg-brand-500 px-4 py-2 text-sm font-semibold text-white disabled:opacity-60"
                     disabled={!canUpdate?.can || isSaving || !name.trim() || !url.trim()}
                     onClick={() => void updateEndpoint()}
@@ -435,6 +442,7 @@ export const WebhooksPage = () => {
               ) : (
                 <button
                   type="button"
+                  data-testid="webhooks-create"
                   className="rounded-xl bg-brand-500 px-4 py-2 text-sm font-semibold text-white disabled:opacity-60"
                   disabled={!canUpdate?.can || isSaving || !name.trim() || !url.trim()}
                   onClick={() => void createEndpoint()}
@@ -461,7 +469,10 @@ export const WebhooksPage = () => {
                   pageSize={endpointsPageSize}
                   onPageChange={setEndpointsPage}
                 />
-                <table className="min-w-full text-left text-sm text-ink-800 dark:text-slate-200">
+                <table
+                  className="min-w-full text-left text-sm text-ink-800 dark:text-slate-200"
+                  data-testid="webhooks-endpoints-table"
+                >
                   <thead className="text-xs uppercase tracking-wide text-ink-500 dark:text-slate-400">
                     <tr>
                       <th className="px-2 py-2">Name</th>
@@ -494,6 +505,7 @@ export const WebhooksPage = () => {
                           <div className="flex flex-wrap gap-1">
                             <button
                               type="button"
+                              data-testid="webhooks-test"
                               className="rounded-lg border border-surface-300 px-2 py-1 text-xs font-semibold disabled:opacity-60 dark:border-slate-700"
                               disabled={!canUpdate?.can || testingId === endpoint.id}
                               onClick={() => void sendTest(endpoint.id)}
@@ -503,6 +515,7 @@ export const WebhooksPage = () => {
                             </button>
                             <button
                               type="button"
+                              data-testid="webhooks-edit"
                               className="rounded-lg border border-surface-300 px-2 py-1 text-xs font-semibold disabled:opacity-60 dark:border-slate-700"
                               disabled={!canUpdate?.can}
                               onClick={() => startEditing(endpoint)}
@@ -512,6 +525,7 @@ export const WebhooksPage = () => {
                             </button>
                             <button
                               type="button"
+                              data-testid="webhooks-toggle"
                               className={`rounded-lg border px-2 py-1 text-xs font-semibold disabled:opacity-60 ${
                                 endpoint.enabled
                                   ? "border-amber-300 text-amber-700 dark:border-amber-700 dark:text-amber-300"
@@ -525,6 +539,7 @@ export const WebhooksPage = () => {
                             </button>
                             <button
                               type="button"
+                              data-testid="webhooks-delete"
                               className="rounded-lg border border-rose-300 px-2 py-1 text-xs font-semibold text-rose-700 disabled:opacity-60 dark:border-rose-700 dark:text-rose-300"
                               disabled={!canUpdate?.can || deletingId === endpoint.id}
                               onClick={() => setShowDeleteConfirm(endpoint.id)}
@@ -556,7 +571,10 @@ export const WebhooksPage = () => {
                   pageSize={deliveriesPageSize}
                   onPageChange={setDeliveriesPage}
                 />
-                <table className="min-w-full text-left text-sm text-ink-800 dark:text-slate-200">
+                <table
+                  className="min-w-full text-left text-sm text-ink-800 dark:text-slate-200"
+                  data-testid="webhooks-deliveries-table"
+                >
                   <thead className="text-xs uppercase tracking-wide text-ink-500 dark:text-slate-400">
                     <tr>
                       <th className="px-2 py-2">Endpoint</th>
@@ -706,6 +724,7 @@ export const WebhooksPage = () => {
           <div className="mt-3 space-y-2">
             <button
               type="button"
+              data-testid="webhooks-nav-overview"
               onClick={() => goToSection("overview")}
               className={`w-full rounded-xl border px-3 py-2 text-left text-sm ${
                 activeSection === "overview"
@@ -720,6 +739,7 @@ export const WebhooksPage = () => {
             </button>
             <button
               type="button"
+              data-testid="webhooks-nav-settings"
               onClick={() => goToSection("settings")}
               className={`w-full rounded-xl border px-3 py-2 text-left text-sm ${
                 activeSection === "settings"
@@ -734,6 +754,7 @@ export const WebhooksPage = () => {
             </button>
             <button
               type="button"
+              data-testid="webhooks-nav-info"
               onClick={() => goToSection("info")}
               className={`w-full rounded-xl border px-3 py-2 text-left text-sm ${
                 activeSection === "info"
@@ -766,6 +787,7 @@ export const WebhooksPage = () => {
             <div className="mt-4 flex justify-end gap-3">
               <button
                 type="button"
+                data-testid="webhooks-delete-cancel"
                 className="rounded-xl border border-surface-300 px-4 py-2 text-sm font-semibold text-ink-700 dark:border-slate-700 dark:text-slate-200"
                 onClick={() => setShowDeleteConfirm(null)}
               >
@@ -773,6 +795,7 @@ export const WebhooksPage = () => {
               </button>
               <button
                 type="button"
+                data-testid="webhooks-delete-confirm"
                 className="rounded-xl bg-rose-500 px-4 py-2 text-sm font-semibold text-white disabled:opacity-60"
                 disabled={deletingId === showDeleteConfirm}
                 onClick={() => void deleteEndpoint(showDeleteConfirm)}

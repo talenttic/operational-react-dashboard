@@ -196,6 +196,7 @@ export const LoginPage = () => {
                   </span>
                   <input
                     id="email"
+                    data-testid="login-email"
                     type="email"
                     value={email}
                     onChange={(event) => setEmail(event.target.value)}
@@ -217,6 +218,7 @@ export const LoginPage = () => {
                   </span>
                   <input
                     id="password"
+                    data-testid="login-password"
                     type={showPassword ? "text" : "password"}
                     value={password}
                     onChange={(event) => setPassword(event.target.value)}
@@ -252,6 +254,7 @@ export const LoginPage = () => {
               </div>
               <button
                 type="submit"
+                data-testid="login-submit"
                 disabled={isLoading}
                 className="inline-flex w-full items-center justify-center rounded-2xl border border-brand-500 bg-brand-500 px-4 py-2.5 text-sm font-semibold text-white shadow-float transition hover:bg-brand-600 disabled:cursor-not-allowed disabled:opacity-50"
               >
@@ -294,7 +297,10 @@ export const LoginPage = () => {
           </div>
 
           {error ? (
-            <p className="mt-4 rounded-lg border border-rose-300/30 bg-rose-500/10 px-3 py-2 text-sm text-rose-100">
+            <p
+              className="mt-4 rounded-lg border border-rose-300/30 bg-rose-500/10 px-3 py-2 text-sm text-rose-100"
+              data-testid="login-error"
+            >
               {error}
             </p>
           ) : null}

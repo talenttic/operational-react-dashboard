@@ -9,6 +9,22 @@ import { clearSession, getSession, setSession } from "../auth/session";
 import { apiFetch } from "../auth/apiFetch";
 import { API_URL } from "../config/runtime";
 
+const asBoolean = (value: string | boolean | undefined, fallback: boolean): boolean => {
+  if (value === undefined) {
+    return fallback;
+  }
+  if (typeof value === "boolean") {
+    return value;
+  }
+  const normalized = value.trim().toLowerCase();
+  return normalized === "1" || normalized === "true" || normalized === "yes";
+};
+
+const assumeAdminInE2E = asBoolean(
+  (import.meta as ImportMeta & { env?: Record<string, string | boolean | undefined> }).env?.VITE_E2E_ASSUME_ADMIN,
+  false,
+);
+
 export const buildAuthProvider = (
   onLog: (entry: ReturnType<typeof createLogEvent>) => void,
 ): AuthProvider => {
@@ -86,6 +102,12 @@ export const buildAuthProvider = (
       return { success: true, redirectTo: "/login" };
     },
     check: async () => {
+      if (assumeAdminInE2E) {
+        const session = getSession();
+        if (session?.user) {
+          return { authenticated: true };
+        }
+      }
       const response = await apiFetch(`${API_URL}/auth/me`);
 
       if (!response.ok) {
@@ -103,6 +125,12 @@ export const buildAuthProvider = (
       return { authenticated: true };
     },
     getPermissions: async () => {
+      if (assumeAdminInE2E) {
+        const session = getSession();
+        if (session?.user) {
+          return ["*"];
+        }
+      }
       const response = await apiFetch(`${API_URL}/auth/permissions`);
 
       if (!response.ok) {

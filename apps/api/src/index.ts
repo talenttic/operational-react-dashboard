@@ -1171,7 +1171,32 @@ app.delete("/admin/users/:id", requirePermission("users:delete"), (req: AuthedRe
     return;
   }
 
-  const deleted = userStore.deleteUserById(userId);
+  let deleted = false;
+  try {
+    deleted = userStore.deleteUserById(userId);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "user_delete_failed";
+    writeAdminFailureActivityAudit({
+      req,
+      writeActivityAudit,
+      action: "admin.user.deleted",
+      actor: req.authUser,
+      targetUserId: existing.id,
+      targetEmail: existing.email,
+      payload: { error: message },
+    });
+    if (message.toLowerCase().includes("foreign key constraint failed")) {
+      sendError(
+        res,
+        409,
+        "admin_user_delete_blocked",
+        "User cannot be deleted because dependent records still reference this account",
+      );
+      return;
+    }
+    sendError(res, 500, "admin_user_delete_failed", "Unable to delete user");
+    return;
+  }
   if (!deleted) {
     sendError(res, 404, "admin_user_not_found", "User not found");
     return;

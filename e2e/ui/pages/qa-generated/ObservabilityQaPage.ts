@@ -12,7 +12,7 @@ export class ObservabilityQaPage {
     this.loggingCenterHeading = page.getByRole("heading", { name: /logging center/i });
     this.exportCsvButton = page.getByRole("button", { name: /export csv/i });
     this.exportJsonButton = page.getByRole("button", { name: /export json/i });
-    this.exportHistoryHeading = page.getByRole("heading", { name: /export history/i });
+    this.exportHistoryHeading = page.getByRole("heading", { name: "Export History", exact: true });
   }
 
   async goto(): Promise<void> {
@@ -20,4 +20,3 @@ export class ObservabilityQaPage {
     await expect(this.page).toHaveURL(/\/logs/);
   }
 }
-

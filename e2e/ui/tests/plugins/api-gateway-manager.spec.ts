@@ -4,7 +4,8 @@ import { ApiGatewayManagerPage } from "../../pages/ApiGatewayManagerPage";
 
 const e2eEmail = process.env.E2E_EMAIL || "admin@enterprise.local";
 const e2ePassword = process.env.E2E_PASSWORD || "admin123!";
-const e2eApiUrl = process.env.E2E_API_URL || "http://localhost:4301";
+const e2eApiPort = process.env.E2E_API_PORT || "4301";
+const e2eApiUrl = process.env.E2E_API_URL || `http://localhost:${e2eApiPort}`;
 
 test.describe("Plugins - API Gateway Manager", () => {
   test.describe.configure({ mode: "serial" });

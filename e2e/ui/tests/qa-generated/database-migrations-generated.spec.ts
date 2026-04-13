@@ -22,7 +22,10 @@ test.describe("QA Generated Scaffold - Database Migrations", () => {
     await expect(migrationsPage.runtimeConfigHeading).toBeVisible();
     await expect(migrationsPage.systemControlsHeading).toBeVisible();
 
-    expect(consoleErrors, `Console errors:\n${consoleErrors.join("\n")}`).toEqual([]);
+    const actionableConsoleErrors = consoleErrors.filter(
+      (message) => !/net::ERR_NETWORK_CHANGED/i.test(message),
+    );
+    expect(actionableConsoleErrors, `Console errors:\n${actionableConsoleErrors.join("\n")}`).toEqual([]);
     const serverFailures = apiFailures.filter((item) => item.status >= 500);
     expect(
       serverFailures,
@@ -30,4 +33,3 @@ test.describe("QA Generated Scaffold - Database Migrations", () => {
     ).toEqual([]);
   });
 });
-

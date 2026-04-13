@@ -47,9 +47,10 @@
     "qa:report": "qa-runner report"
   },
   "dependencies": {
+    "@talenttic/qa-runner": "file:../qa-runner/packages/qa-runner-cli",
     "@talenttic/qa-runner-cli": "^0.1.1",
     "@talenttic/qa-runner-core": "^0.1.1",
-    "@talenttic/qa-runner-daemon": "^0.1.1",
-    "@talenttic/qa-runner-ui": "^0.1.1"
+    "@talenttic/qa-runner-daemon": "file:../qa-runner/packages/qa-runner-daemon",
+    "@talenttic/qa-runner-ui": "file:../qa-runner/packages/qa-runner-ui"
   }
 }

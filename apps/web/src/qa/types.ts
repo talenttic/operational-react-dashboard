@@ -341,10 +341,19 @@ export interface QaMarkdownValidationReport {
 export interface QaRuntimeStatus {
   aiEnabled: boolean;
   playwrightUiEnabled?: boolean;
+  playwrightUiUrl?: string;
   executionMode: "stub" | "shell";
   executionTimeoutMs: number;
   workspaceRoot?: string;
   casesRoot?: string;
+  e2eBaseUrl?: string;
+  e2eApiUrl?: string;
+  credentialsSource?: string;
+  usesXvfbWhenHeadless?: boolean;
+  selectorRegistry?: {
+    fields: Record<string, string[]>;
+    buttons: Record<string, string[]>;
+  };
   pomRuleMode?: "off" | "warn" | "strict";
   pomDirectLocatorThreshold?: number;
   scheduledAlertOnlyEnabled?: boolean;

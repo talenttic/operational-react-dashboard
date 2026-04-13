@@ -95,9 +95,9 @@ export interface RuntimeConfigPatch {
   authProviders?: Partial<Record<AuthProviderKey, Partial<AuthProviderConfig>>>;
   branding?: Partial<Omit<BrandingConfig, "navLabels" | "theme">> & {
     navLabels?: Partial<BrandingConfig["navLabels"]>;
-    theme?: Partial<BrandingConfig["theme"]> & {
-      customLight?: Partial<BrandingConfig["theme"]["customLight"]>;
-      customDark?: Partial<BrandingConfig["theme"]["customDark"]>;
+    theme?: Partial<NonNullable<BrandingConfig["theme"]>> & {
+      customLight?: Partial<NonNullable<BrandingConfig["theme"]>["customLight"]>;
+      customDark?: Partial<NonNullable<BrandingConfig["theme"]>["customDark"]>;
     };
   };
   discovery?: Partial<DiscoveryConfig>;
